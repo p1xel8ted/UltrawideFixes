@@ -39,8 +39,14 @@ public static class DisplayMetrics
     /// </summary>
     public static void Initialize()
     {
+#if DEBUG
+        // Test 32:9 on a smaller monitor. The game is forced to this size windowed.
+        MainWidth = 3200;
+        MainHeight = 900;
+#else
         MainWidth = Display.main.systemWidth;
         MainHeight = Display.main.systemHeight;
+#endif
         MainAspect = MainWidth / (float)MainHeight;
         PositiveScaleFactor = MainAspect / NativeAspectRatio;
     }

@@ -7,7 +7,7 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.vampiresurvivors.ultrawide";
     private const string PluginName = "Vampire Survivors Ultra-Wide (BepInEx)";
-    private const string PluginVersion = "0.2.4";
+    private const string PluginVersion = "0.2.5";
 
     internal static ManualLogSource Logger { get; private set; }
     public static ConfigEntry<bool> ExpandSpawnZone { get; private set; }
@@ -44,7 +44,15 @@ public class Plugin : BasePlugin
     {
         private void LateUpdate()
         {
+#if DEBUG
+            // Keep the game at 3200x900 windowed for 32:9 testing, even if its settings change it.
+            if (Screen.width != 3200 || Screen.height != 900)
+            {
+                Screen.SetResolution(3200, 900, FullScreenMode.Windowed);
+            }
+#endif
             Patches.CheckToggleKey();
+            Patches.CheckSpawnType();
         }
     }
 }

@@ -11,6 +11,8 @@ namespace VampireSurvivors;
 public static class Patches
 {
     private static readonly Dictionary<int, StageRectsBackup> StageBackups = new();
+    private static Stage _currentStage;
+    private static SpawnType _lastSpawnType;
 
     /// <summary>
     /// Immutable backup of stage rectangles for restoration when spawn zone expansion is toggled off.
@@ -51,6 +53,21 @@ public static class Patches
         {
             Info($"Toggle ignored - please wait {ToggleDebounceTime:F1} seconds between toggles.");
         }
+    }
+
+    /// <summary>
+    /// Stages like Inlaid Library switch to side-only spawning after their areas are set up,
+    /// so re-apply the sizes when that happens.
+    /// </summary>
+    internal static void CheckSpawnType()
+    {
+        if (!_currentStage) return;
+
+        var spawnType = _currentStage.SpawnType;
+        if (spawnType == _lastSpawnType) return;
+
+        _lastSpawnType = spawnType;
+        ModifyStage(_currentStage);
     }
 
     /// <summary>
@@ -115,6 +132,8 @@ public static class Patches
     [HarmonyPatch(typeof(Stage), nameof(Stage.InitRects))]
     public static void Stage_InitRects(Stage __instance)
     {
+        _currentStage = __instance;
+        _lastSpawnType = __instance.SpawnType;
         ModifyStage(__instance);
     }
 
@@ -135,7 +154,10 @@ public static class Patches
         {
             var backup = StageBackups[id];
             stage._spawnInnerRect = AdjustRect(backup.SpawnInnerRect);
-            stage._spawnOuterRect = AdjustRect(backup.SpawnOuterRect);
+            // Side-only stages stop spawning enemies if the outer area is padded too.
+            stage._spawnOuterRect = stage.SpawnType == SpawnType.HORIZONTAL
+                ? ScaleRect(backup.SpawnOuterRect)
+                : AdjustRect(backup.SpawnOuterRect);
             stage._containmentExactRect = AdjustRect(backup.ContainmentExactRect);
             stage._containmentScreenRect = AdjustRect(backup.ContainmentScreenRect);
             stage._tiledInnerRect = AdjustRect(backup.TiledInnerRect);
@@ -156,14 +178,23 @@ public static class Patches
     /// <returns>The adjusted rectangle.</returns>
     private static Rect AdjustRect(Rect rect)
     {
-        var originalCenter = rect.center;
-        rect.width *= PositiveScaleFactor;
-        rect.center = originalCenter;
+        rect = ScaleRect(rect);
 
         var padding = rect.width * PaddingMultiplier / 2f;
         rect.xMin -= padding;
         rect.xMax += padding;
 
+        return rect;
+    }
+
+    /// <summary>
+    /// Widens a rectangle to match the screen, keeping it centred.
+    /// </summary>
+    private static Rect ScaleRect(Rect rect)
+    {
+        var originalCenter = rect.center;
+        rect.width *= PositiveScaleFactor;
+        rect.center = originalCenter;
         return rect;
     }
 

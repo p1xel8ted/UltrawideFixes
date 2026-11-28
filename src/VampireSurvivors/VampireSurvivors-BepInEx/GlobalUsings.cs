@@ -10,5 +10,6 @@ global using Doozy.Engine.UI;
 global using HarmonyLib;
 global using UnityEngine;
 global using UnityEngine.UI;
+global using VampireSurvivors.Data;
 global using VampireSurvivors.Objects;
 global using VampireSurvivors.UI;

@@ -4,7 +4,7 @@
         <TargetFramework>net6.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Product>Vampire Survivors Ultra-Wide (BepInEx)</Product>
-        <Version>0.2.4</Version>
+        <Version>0.2.5</Version>
         <AssemblyName>Vampire Survivors Ultra-Wide (BepInEx)</AssemblyName>
         <AssemblyVersion>$(Version)</AssemblyVersion>
         <FileVersion>$(Version)</FileVersion>
@@ -39,7 +39,7 @@
     <Import Project="../zip.target"/>
 
     <ItemGroup>
-        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.754" IncludeAssets="compile"/>
+        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.793" IncludeAssets="compile"/>
     </ItemGroup>
 
     <ItemGroup>
