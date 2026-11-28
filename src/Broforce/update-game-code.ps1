@@ -35,7 +35,7 @@ if (-not (Get-Command ilspycmd -ErrorAction SilentlyContinue)) {
 
 # Plain assembly names only, so nothing outside libs/game_code can be cleared.
 function Assert-AssemblyName([string]$name) {
-    if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or $name -match '\.\.') {
+    if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9 ._-]*$' -or $name -match '\.\.') {
         throw "'$name' is not a plain assembly name"
     }
 }
