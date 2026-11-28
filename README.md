@@ -315,7 +315,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="L"/>
-<details><summary>L (9)</summary>
+<details><summary>L (10)</summary>
 
 ## [Laika: Aged Through Blood](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LaikaAgedThroughBlood)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LaikaAgedThroughBlood/total?label=downloads&style=for-the-badge)
@@ -356,6 +356,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LoreleiLaserEyes/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/b89db593-2651-469e-a193-88b65ab25adf) ![main_game](https://github.com/user-attachments/assets/68c42c4e-9e2e-449b-8471-9e275fdf9191)
+
+## [LumenTale: Memories of Trey](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LumenTale)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LumenTale/total?label=downloads&style=for-the-badge)
 
 ## [Lunacid](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Lunacid)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Lunacid/total?label=downloads&style=for-the-badge)
