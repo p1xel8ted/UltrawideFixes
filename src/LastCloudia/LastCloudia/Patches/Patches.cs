@@ -28,7 +28,7 @@ public static class Patches
     [HarmonyPostfix]
     [HarmonyPatch(typeof(BtlMagicMenuPanel), nameof(BtlMagicMenuPanel.Activate))]
     [HarmonyPatch(typeof(BtlMagicMenuPanel), nameof(BtlMagicMenuPanel.Show), typeof(bool))]
-    [HarmonyPatch(typeof(BtlMagicMenuPanel), nameof(BtlMagicMenuPanel.Show), typeof(PlayerUnit), typeof(Il2CppSystem.Action), typeof(BtlUnitSelect))]
+    [HarmonyPatch(typeof(BtlMagicMenuPanel), nameof(BtlMagicMenuPanel.Show), typeof(PlayerUnit), typeof(Il2CppSystem.Action<bool>), typeof(BtlUnitSelect))]
     public static void BtlMagicMenuPanel_Show(ref BtlMagicMenuPanel __instance)
     {
         var deco = __instance.transform.FindChild("window/deco_flame");
@@ -280,7 +280,8 @@ public static class Patches
     [HarmonyPostfix]
     [HarmonyPatch(typeof(TiledBg), nameof(TiledBg.OnPopulateMesh))]
     [HarmonyPatch(typeof(TiledBg), nameof(TiledBg.GetModifiedMaterial))]
-    [HarmonyPatch(typeof(TiledBg), nameof(TiledBg.ChangeBg))]
+    [HarmonyPatch(typeof(TiledBg), nameof(TiledBg.Init))]
+    [HarmonyPatch(typeof(TiledBg), nameof(TiledBg.ApplyParam))]
     public static void TiledBg_OnEnable(ref TiledBg __instance)
     {
         var newVector = new Vector3(Plugin.PositiveScaleFactor, Plugin.PositiveScaleFactor, 1f);

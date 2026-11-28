@@ -9,7 +9,7 @@ public static class ScreenResolution
     {
         width = Plugin.MainWidth;
         height = Plugin.MainHeight;
-        preferredRefreshRate = Plugin.MaxRefresh;
+        preferredRefreshRate = Plugin.DisplayRefreshRounded;
         if(Plugin.FullScreenModeConfig.Value == FullScreenMode.ExclusiveFullScreen || Plugin.FullScreenModeConfig.Value == FullScreenMode.FullScreenWindow)
             fullscreen = true;
         else
@@ -28,22 +28,14 @@ public static class ScreenResolution
             fullscreen = false;
     }
     
+    // In Unity 6 the FullScreenMode overloads without a RefreshRate just call this one.
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution),typeof(int), typeof(int), typeof(FullScreenMode))]
-    public static void Screen_SetResolution_Three(  ref int width, ref int height, ref FullScreenMode fullscreenMode)
+    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), typeof(int), typeof(int), typeof(FullScreenMode), typeof(RefreshRate))]
+    public static void Screen_SetResolution_Three(ref int width, ref int height, ref FullScreenMode fullscreenMode, ref RefreshRate preferredRefreshRate)
     {
         width = Plugin.MainWidth;
         height = Plugin.MainHeight;
         fullscreenMode = Plugin.FullScreenModeConfig.Value;
+        preferredRefreshRate = Plugin.DisplayRefresh;
     }
-    
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution),typeof(int), typeof(int), typeof(FullScreenMode), typeof(int))]
-    public static void Screen_SetResolution_Four(ref int width, ref int height, ref FullScreenMode fullscreenMode, ref int preferredRefreshRate)
-    {
-        width = Plugin.MainWidth;
-        height = Plugin.MainHeight;
-        fullscreenMode = Plugin.FullScreenModeConfig.Value;
-        preferredRefreshRate = Plugin.MaxRefresh;
-    } 
 }

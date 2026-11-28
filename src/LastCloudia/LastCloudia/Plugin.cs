@@ -6,7 +6,7 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.lastcloudia.ultrawide";
     private const string PluginName = "Last Cloudia Ultra-Wide";
-    private const string PluginVersion = "0.1.2";
+    private const string PluginVersion = "0.1.3";
 
     internal const float SuperWideAspectRatio = 32f / 9f;
     internal const float BaseAspectRatio = 16f / 9f;
@@ -20,7 +20,9 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<FullScreenMode> FullScreenModeConfig { get; private set; }
     internal static int MainWidth => Display.displays[DisplayToUse.Value].systemWidth;
     internal static int MainHeight => Display.displays[DisplayToUse.Value].systemHeight;
-    internal static int MaxRefresh => Screen.resolutions.Max(a => a.refreshRate);
+    // Screen.resolutions throws under Unity 6 IL2CPP, so use the display's current refresh rate.
+    internal static RefreshRate DisplayRefresh => Screen.currentResolution.refreshRateRatio;
+    internal static int DisplayRefreshRounded => (int) Math.Round(DisplayRefresh.value);
     private static ConfigEntry<bool> RunInBackground { get; set; }
     private static ConfigEntry<bool> MuteInBackground { get; set; }
     private static ConfigEntry<int> DisplayToUse { get; set; }
@@ -189,8 +191,8 @@ public class Plugin : BasePlugin
     private static void UpdateDisplay()
     {
         Display.displays[DisplayToUse.Value].Activate();
-        Screen.SetResolution(MainWidth, MainHeight, FullScreenModeConfig.Value, MaxRefresh);
-        Application.targetFrameRate = MaxRefresh;
+        Screen.SetResolution(MainWidth, MainHeight, FullScreenModeConfig.Value, DisplayRefresh);
+        Application.targetFrameRate = DisplayRefreshRounded;
     }
 
     internal enum HudLayout
