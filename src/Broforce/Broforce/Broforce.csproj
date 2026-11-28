@@ -29,34 +29,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Broforce game assembly -->
-        <Reference Include="Assembly-CSharp">
-            <HintPath>$(ManagedPath)\Assembly-CSharp.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-
-        <!-- Core Unity modules -->
-        <Reference Include="UnityEngine">
-            <HintPath>$(ManagedPath)\UnityEngine.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.CoreModule">
-            <HintPath>$(ManagedPath)\UnityEngine.CoreModule.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.IMGUIModule">
-            <HintPath>$(ManagedPath)\UnityEngine.IMGUIModule.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.UI">
-            <HintPath>$(ManagedPath)\UnityEngine.UI.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.AudioModule">
-            <HintPath>$(ManagedPath)\UnityEngine.AudioModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.AnimationModule">
-            <HintPath>$(ManagedPath)\UnityEngine.AnimationModule.dll</HintPath>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
         </Reference>
     </ItemGroup>
 
