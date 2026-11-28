@@ -7,6 +7,7 @@ global using System.Reflection;
 global using BepInEx;
 global using BepInEx.Configuration;
 global using BepInEx.Logging;
+global using CameraUtils;
 global using Dialogue;
 global using HarmonyLib;
 global using JetBrains.Annotations;

@@ -5,31 +5,61 @@ public static class Patches
 {
     private const string RootCanvas = "RootCanvas";
     private const string ScreenFade = "Screen Fade";
+    private const string CinematicBlinds = "Cinematic Blinds";
     private const string Sinai = "sinai";
-    private static readonly List<ContentSizeFitter> Fitters = [];
+    private const string LoadingCanvas = "Loading Canvas";
+    private const string StartLoadingState = "Start Loading";
+    private const string MainMenuCanvas = "Main Menu";
+    private const string SettingsCanvas = "Settings";
+    private static readonly List<Canvas> MenuCanvases = [];
+    private static Canvas HudCanvas { get; set; }
+    private static readonly Dictionary<RectTransform, (Vector2 min, Vector2 max)> OriginalAnchors = [];
 
-    internal static void UpdateFitters()
+    // The HUD canvas also holds the shop, excavation and teleport screens, so those follow the menu option.
+    private static bool IsMenuPart(string name) => name.Contains("Menu") || name.Contains("Map") || name.Contains("Shop");
+
+    // The game's UI canvases are full-screen canvases that Unity sizes itself, so they can't be made narrower.
+    // Instead pull the left and right anchors of everything directly inside them towards the middle, so
+    // edge-pinned buttons move into the 16:9 area. The original anchors are kept for switching back.
+    internal static void UpdateLayout()
     {
-        foreach (var fitter in Fitters.Where(fitter => fitter))
+        foreach (var canvas in MenuCanvases.Where(canvas => canvas))
         {
-            fitter.horizontalFit = Plugin.ExpandHUD.Value ? ContentSizeFitter.FitMode.Unconstrained : ContentSizeFitter.FitMode.PreferredSize;
+            foreach (Transform child in canvas.transform)
+            {
+                Squeeze(child, !Plugin.ExpandMenus.Value);
+            }
         }
 
-        if (MenuCanvas && MenuCanvas.gameObject.activeSelf)
+        if (!HudCanvas) return;
+        foreach (Transform child in HudCanvas.transform)
         {
-            if (Plugin.ExpandHUD.Value)
-            {
-                Utils.DisablePillarBoxing();
-            }
-            else
-            {
-                Utils.EnablePillarBoxing();
-            }
+            // Full-screen layers stay full width.
+            if (child.name is ScreenFade or CinematicBlinds) continue;
+            Squeeze(child, IsMenuPart(child.name) ? !Plugin.ExpandMenus.Value : !Plugin.ExpandHUD.Value);
         }
-        else
+    }
+
+    private static void Squeeze(Transform child, bool constrain)
+    {
+        if (child is not RectTransform rect) return;
+
+        if (!OriginalAnchors.TryGetValue(rect, out var original))
         {
-            Utils.DisablePillarBoxing();
+            original = (rect.anchorMin, rect.anchorMax);
+            OriginalAnchors[rect] = original;
         }
+
+        var share = Mathf.Min(1f, 16f / 9f / ((float)Plugin.MainWidth / Plugin.MainHeight));
+        rect.anchorMin = constrain ? original.min with { x = 0.5f + (original.min.x - 0.5f) * share } : original.min;
+        rect.anchorMax = constrain ? original.max with { x = 0.5f + (original.max.x - 0.5f) * share } : original.max;
+    }
+
+    private static void AddMenuCanvas(Canvas canvas)
+    {
+        if (!canvas || MenuCanvases.Contains(canvas)) return;
+        MenuCanvases.Add(canvas);
+        UpdateLayout();
     }
 
     [HarmonyPostfix]
@@ -38,12 +68,23 @@ public static class Patches
     {
         if (__instance.name == RootCanvas)
         {
-            AddContentSizeFitter(__instance.gameObject);
+            HudCanvas = __instance.GetComponent<Canvas>();
+            UpdateLayout();
 
             var fader = __instance.transform.Find(ScreenFade);
             if (fader)
             {
                 fader.transform.localScale = fader.transform.localScale with { x = 50 };
+            }
+        }
+
+        // The main menu and the in-game settings screen are their own canvases.
+        if (__instance.name is MainMenuCanvas or SettingsCanvas)
+        {
+            var canvas = __instance.GetComponent<Canvas>();
+            if (canvas && canvas.isRootCanvas)
+            {
+                AddMenuCanvas(canvas);
             }
         }
 
@@ -59,23 +100,14 @@ public static class Patches
     [HarmonyPatch(typeof(DialogueSystem), nameof(DialogueSystem.Start))]
     public static void DialogueSystem_Start(DialogueSystem __instance)
     {
-        AddContentSizeFitter(__instance.canvas.gameObject);
+        AddMenuCanvas(__instance.canvas);
     }
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(Menu), nameof(Menu.Start))]
     public static void Menu_Start(Menu __instance)
     {
-        AddContentSizeFitter(__instance.canvas.gameObject);
-    }
-
-    private static Canvas MenuCanvas { get; set; }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Menu), nameof(Menu.Update))]
-    public static void Menu_Update(Menu __instance)
-    {
-        MenuCanvas = __instance.canvas;
+        AddMenuCanvas(__instance.canvas);
     }
 
     [HarmonyPrefix]
@@ -83,36 +115,46 @@ public static class Patches
     [HarmonyPatch(typeof(Menu), nameof(Menu.Open), typeof(InputActionEventData))]
     public static void Menu_Open(Menu __instance)
     {
-        if (Plugin.ExpandHUD.Value)
-        {
-            Utils.DisablePillarBoxing();
-        }
-        else
-        {
-            Utils.EnablePillarBoxing();
-        }
+        // Pick up any pages the menu has created since it last opened.
+        UpdateLayout();
     }
 
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Menu), nameof(Menu.Close))]
-    public static void Menu_Close(Menu __instance)
+    // The start-up graph plays the publisher logo, the Kwalee video and the save warning before it starts loading.
+    // Jump straight to the loading step.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(PlayMakerFSM), nameof(PlayMakerFSM.Start))]
+    public static void PlayMakerFSM_Start(PlayMakerFSM __instance)
     {
-        Utils.DisablePillarBoxing();
+        if (__instance.name != LoadingCanvas || __instance.FsmName != "FSM") return;
+        if (__instance.Fsm.States.All(s => s.Name != StartLoadingState)) return;
+
+        __instance.Fsm.SetState(StartLoadingState);
+        Plugin.Log.LogInfo("Skipped the start-up logos and save warning");
     }
 
-    private static void AddContentSizeFitter(GameObject go)
+    // The game's own FOV for each virtual camera, and the value we last set on it.
+    private static readonly Dictionary<int, (float gameFov, float ourFov)> LensFovs = [];
+
+    // Apply the Field of View setting to the gameplay camera. If the lens still has the value we set last frame
+    // the game hasn't changed it, so keep using the game's value instead of multiplying again.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(GameCamera), nameof(GameCamera.Update))]
+    public static void GameCamera_Update(GameCamera __instance)
     {
-        var le = go.TryAddComponent<LayoutElement>();
-        var csf = go.TryAddComponent<ContentSizeFitter>();
+        var vcam = __instance.cameraController;
+        if (!vcam) return;
 
-        if (le)
-        {
-            le.preferredWidth = 1920;
-        }
+        var lens = vcam.m_Lens;
+        if (lens.Orthographic) return;
 
-        if (!csf) return;
+        var id = vcam.GetInstanceID();
+        var current = lens.FieldOfView;
+        var gameFov = LensFovs.TryGetValue(id, out var last) && Mathf.Approximately(current, last.ourFov) ? last.gameFov : current;
+        var ourFov = gameFov * Plugin.FieldOfView.Value;
+        if (Mathf.Approximately(current, ourFov)) return;
 
-        csf.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-        Fitters.Add(csf);
+        lens.FieldOfView = ourFov;
+        vcam.m_Lens = lens;
+        LensFovs[id] = (gameFov, ourFov);
     }
 }
