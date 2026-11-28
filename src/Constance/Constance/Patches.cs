@@ -67,6 +67,33 @@ public static class Patches
         Object.Destroy(__instance);
     }
 
+    // The game camera renders at screen size but is forced to 16:9, which stretches gameplay.
+    // Swap "Camera.aspect = 16/9" for Camera.ResetAspect() so it uses the screen aspect again.
+    [HarmonyTranspiler]
+    [HarmonyPatch(typeof(CConGameCamera), nameof(CConGameCamera.RebuildRenderTexture))]
+    public static IEnumerable<CodeInstruction> CConGameCamera_RebuildRenderTexture_Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var codes = new List<CodeInstruction>(instructions);
+        var aspectSetter = AccessTools.PropertySetter(typeof(Camera), nameof(Camera.aspect));
+        var resetAspect = AccessTools.Method(typeof(Camera), nameof(Camera.ResetAspect));
+
+        for (var i = 0; i < codes.Count - 1; i++)
+        {
+            if (codes[i].opcode != OpCodes.Ldc_R4 || codes[i].operand is not float value || !Mathf.Approximately(value, Plugin.NativeAspect)) continue;
+            if (!codes[i + 1].Calls(aspectSetter)) continue;
+
+            // Keep the instructions in place so any labels on them stay valid.
+            codes[i].opcode = OpCodes.Nop;
+            codes[i].operand = null;
+            codes[i + 1].operand = resetAspect;
+            Plugin.Log.LogInfo("Patched CConGameCamera.RebuildRenderTexture: game camera now uses the screen aspect");
+            return codes;
+        }
+
+        Plugin.Log.LogWarning("CConGameCamera.RebuildRenderTexture: 16:9 aspect line not found, gameplay may be stretched");
+        return codes;
+    }
+
     // Helper method for confiner transpiler - returns 16:9 aspect when yAxis is Locked
     // Parameter order matches stack order: aspect is loaded first, then vcam
     public static float GetConfinerAspect(float originalAspect, CinemachineVirtualCameraBase vcam)
