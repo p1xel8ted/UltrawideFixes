@@ -53,6 +53,7 @@ public static class Patches
     [HarmonyPatch(typeof(CutsceneBorderPost), nameof(CutsceneBorderPost.OnRenderImage))]
     public static void CutsceneBorderPost_OnRenderImage(CutsceneBorderPost __instance)
     {
+        if (Plugin.CutsceneLetterbox.Value) return;
         __instance.enabled = false;
     }
 
@@ -189,7 +190,7 @@ public static class Patches
 
         if (__instance.name == "UI_Gameplay_Minimal")
         {
-            LayoutController.AddLayoutControllerRoot(__instance.transform, LayoutController.LayoutSize.ConfigBased, 0f, false);
+            HudLayout.Register(__instance.transform);
         }
 
         CanvasScalers.Add(__instance);
@@ -202,7 +203,7 @@ public static class Patches
     [HarmonyPatch(typeof(GameplayUIManager), nameof(GameplayUIManager.Start))]
     public static void GameplayUIManager_Start(GameplayUIManager __instance)
     {
-        LayoutController.AddLayoutControllerRoot(__instance.transform, LayoutController.LayoutSize.ConfigBased, 0f, false);
+        HudLayout.Register(__instance.transform);
     }
 
     [HarmonyPostfix]

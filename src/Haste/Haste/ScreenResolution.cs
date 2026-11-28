@@ -27,6 +27,7 @@ public static class ScreenResolution
     {
         Patches.UpdateScalers(Plugin.CurrentAspect);
         LayoutController.UpdateControllers();
+        HudLayout.Update();
         Plugin.UpdateCameraGateFit();
 #if DEBUG
         Screen.fullScreenMode = FullScreenMode.Windowed;

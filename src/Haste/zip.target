@@ -6,8 +6,17 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
-  
-<Target Name="ZipOutputPath" AfterTargets="Build">
+
+<Target Name="CleanPublicizerDlls" AfterTargets="Build">
+        <Delete Files="$(OutputPath)\AsmResolver.dll" ContinueOnError="true" />
+        <Delete Files="$(OutputPath)\AsmResolver.DotNet.dll" ContinueOnError="true" />
+        <Delete Files="$(OutputPath)\AsmResolver.PE.dll" ContinueOnError="true" />
+        <Delete Files="$(OutputPath)\AsmResolver.PE.File.dll" ContinueOnError="true" />
+        <Delete Files="$(OutputPath)\BepInEx.AssemblyPublicizer.dll" ContinueOnError="true" />
+        <Delete Files="$(OutputPath)\BepInEx.AssemblyPublicizer.MSBuild.dll" ContinueOnError="true" />
+    </Target>
+
+<Target Name="ZipOutputPath" AfterTargets="CleanPublicizerDlls">
         <PropertyGroup>
             <TempDir>$(MSBuildProjectDirectory)\temp</TempDir>
               <PluginDir>$(MSBuildProjectDirectory)\temp</PluginDir>

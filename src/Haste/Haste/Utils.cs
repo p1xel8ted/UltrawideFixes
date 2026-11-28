@@ -41,7 +41,15 @@ public static class Utils
     /// </summary>
     internal static float GetPreferredAspect()
     {
-        var width = Plugin.HUDAspect.Value switch
+        return AspectOf(Plugin.HUDAspect.Value);
+    }
+
+    /// <summary>
+    /// The aspect ratio for one of the UI Aspect options. Auto, or anything unknown, uses the screen's own.
+    /// </summary>
+    internal static float AspectOf(string option)
+    {
+        var width = option switch
         {
             "16:10" => 1.6f,
             "16:9" => 1.777777777777778f,
