@@ -335,6 +335,8 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ## [Life is Strange Remastered](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LifeIsStrangeRemastered)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LifeIsStrangeRemastered/total?label=downloads&style=for-the-badge)
 
+**Retired.** Use [TLin-Y's Life is Strange Remastered fix](https://github.com/TLin-Y/SteamAnyAspectRatioMods/tree/main/Life%20is%20Strange%20Remastered) instead.
+
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/aa3d8ac7-921a-4e93-8847-f5ed9a083386) ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/bb6cc856-8da2-4d7d-b7f2-9b1ab8b19d16)
 
 ## [Life is Strange: Before the Storm Remastered](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LifeIsStrangeBeforeTheStormRemastered)  
