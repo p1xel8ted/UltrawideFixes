@@ -5,26 +5,30 @@ namespace SeaOfStars;
 [Harmony]
 public static class Patches
 {
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(PlayerWorldMapState), nameof(PlayerWorldMapState.EndMovement))]
-    [HarmonyPatch(typeof(PlayerWorldMapState), nameof(PlayerWorldMapState.StopMovement))]
-    public static void PlayerWorldMapState_StopMovement(PlayerWorldMapState __instance)
-    {
-        Time.timeScale = 1f;
-    }
+    private static float _worldMapBaseSpeed;
+    private static float _worldMapSpeedWeSet = -1f;
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(PlayerWorldMapState), nameof(PlayerWorldMapState.BeginMovement))]
+    // World map movement reads the walk speed field directly every frame, so scale the field itself.
+    [HarmonyPrefix]
     [HarmonyPatch(typeof(PlayerWorldMapState), nameof(PlayerWorldMapState.ProcessInputs))]
     public static void PlayerWorldMapState_ProcessInputs(PlayerWorldMapState __instance)
     {
-        Time.timeScale = Configuration.Configuration.WorldMapRunSpeedMultiplier.Value;
+        var player = __instance.worldMapPlayer;
+        if (!player) return;
+
+        // Anything other than the value we last set is the game's own speed.
+        if (!Mathf.Approximately(player.walkSpeed, _worldMapSpeedWeSet))
+        {
+            _worldMapBaseSpeed = player.walkSpeed;
+        }
+
+        _worldMapSpeedWeSet = _worldMapBaseSpeed * Configuration.Configuration.WorldMapRunSpeedMultiplier.Value;
+        player.walkSpeed = _worldMapSpeedWeSet;
     }
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PlayerMovementProfile), nameof(PlayerMovementProfile.GetRunSpeed))]
     [HarmonyPatch(typeof(PlayerMovementProfile), nameof(PlayerMovementProfile.GetWalkSpeed))]
-    [HarmonyPatch(typeof(WorldMapPlayerController), nameof(WorldMapPlayerController.GetRunSpeed))]
     public static void PlayerMovementProfile_GetSpeed(ref float __result)
     {
         var speedMultiplier = Configuration.Configuration.GamePlayRunSpeedMultiplier.Value;
@@ -64,71 +68,33 @@ public static class Patches
         }
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(TitleScreen), nameof(TitleScreen.Start))]
-    [HarmonyPatch(typeof(TitleScreen), nameof(TitleScreen.OnEnable))]
-    public static void TitleScreen_Start(TitleScreen __instance)
+    // Skip the studio logos. Jumping past the last logo makes the game go straight on to the title screen.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(LogoTransitionScreen), nameof(LogoTransitionScreen.ShowNextImage))]
+    public static void LogoTransitionScreen_ShowNextImage(LogoTransitionScreen __instance)
     {
-        if (!DisplayManager.IsUltrawide) return;
-
-        Utilities.Utilities.UpdateScreenTransform(__instance.transform, false, Core.Constants.TransitionIn);
+        __instance.currentLogoIndex = __instance.logoList.Count;
     }
 
+    // Markers over characters (target hand, turn counters, damage numbers, menus) are placed as if the
+    // screen were still 16:9 wide, which pulls them towards the middle. Spread the position back out.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(GenericPopupScreen), nameof(GenericPopupScreen.Init))]
-    [HarmonyPatch(typeof(GenericPopupScreen), nameof(GenericPopupScreen.OnInDone))]
-    public static void GenericPopupScreen_Init(GenericPopupScreen __instance)
+    [HarmonyPatch(typeof(UIManager), nameof(UIManager.WorldToViewport))]
+    public static void UIManager_WorldToViewport(ref Vector3 __result)
     {
         if (!DisplayManager.IsUltrawide) return;
 
-        Utilities.Utilities.UpdateScreenTransform(__instance.transform, false, Core.Constants.Background);
+        __result.x = 0.5f + (__result.x - 0.5f) * DisplayManager.PositiveScaleFactor;
     }
 
+    // Every menu and transition screen opens through here, after its own setup has run.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(OptionsScreen), nameof(OptionsScreen.Init))]
-    [HarmonyPatch(typeof(OptionsScreen), nameof(OptionsScreen.OnInDone))]
-    [HarmonyPatch(typeof(SaveSelectionScreen), nameof(SaveSelectionScreen.OnEnable))]
-    [HarmonyPatch(typeof(SaveSelectionScreen), nameof(SaveSelectionScreen.Init))]
-    [HarmonyPatch(typeof(HowToPlayScreen), nameof(HowToPlayScreen.OnInDone))]
-    [HarmonyPatch(typeof(HowToPlayScreen), nameof(HowToPlayScreen.Init))]
-    public static void Overlay_Init(View __instance)
+    [HarmonyPatch(typeof(UIManager), nameof(UIManager.SetupScreen))]
+    public static void UIManager_SetupScreen(View screen)
     {
-        if (!DisplayManager.IsUltrawide) return;
+        if (!DisplayManager.IsUltrawide || !screen) return;
 
-        Utilities.Utilities.UpdateScreenTransform(__instance.transform, true, Core.Constants.Overlay);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(LoadingScreen), nameof(LoadingScreen.Init))]
-    [HarmonyPatch(typeof(SkipCutsceneTransitionScreen), nameof(SkipCutsceneTransitionScreen.Init))]
-    [HarmonyPatch(typeof(SkipCutsceneTransitionScreen), nameof(SkipCutsceneTransitionScreen.FadeIn))]
-    [HarmonyPatch(typeof(FishingPanelScreen), nameof(FishingPanelScreen.OnEnable))]
-    [HarmonyPatch(typeof(FishingPanelScreen), nameof(FishingPanelScreen.InitData))]
-    [HarmonyPatch(typeof(ShopMenu), nameof(ShopMenu.Init))]
-    [HarmonyPatch(typeof(ShopMenu), nameof(ShopMenu.OnInDone))]
-    [HarmonyPatch(typeof(GameMenu), nameof(GameMenu.Init))]
-    [HarmonyPatch(typeof(GameMenu), nameof(GameMenu.OnInDone))]
-    [HarmonyPatch(typeof(PauseMenu), nameof(PauseMenu.Init))]
-    [HarmonyPatch(typeof(AchievementScreen), nameof(AchievementScreen.Init))]
-    [HarmonyPatch(typeof(AchievementScreen), nameof(AchievementScreen.OnInDone))]
-    [HarmonyPatch(typeof(CookingScreen), nameof(CookingScreen.Init))]
-    [HarmonyPatch(typeof(CookingScreen), nameof(CookingScreen.OnInDone))]
-    [HarmonyPatch(typeof(AssignControllersScreen), nameof(AssignControllersScreen.Init))]
-    [HarmonyPatch(typeof(AssignControllersScreen), nameof(AssignControllersScreen.OnEnable))]
-    [HarmonyPatch(typeof(FishRewardScreen), nameof(FishRewardScreen.Init))]
-    [HarmonyPatch(typeof(FishRewardScreen), nameof(FishRewardScreen.OnInDone))]
-    [HarmonyPatch(typeof(MultipleChoiceDialog), nameof(MultipleChoiceDialog.Init))]
-    [HarmonyPatch(typeof(MultipleChoiceDialog), nameof(MultipleChoiceDialog.OnInDone))]
-    [HarmonyPatch(typeof(ConchScreen), nameof(ConchScreen.Init))]
-    [HarmonyPatch(typeof(ConchScreen), nameof(ConchScreen.OnInDone))]
-    [HarmonyPatch(typeof(ColorFadeTransitionScreen), nameof(ColorFadeTransitionScreen.Init))]
-    [HarmonyPatch(typeof(ColorFadeTransitionScreen), nameof(ColorFadeTransitionScreen.FadeIn))]
-    [HarmonyPatch(typeof(MapScreen), nameof(MapScreen.Init))]
-    public static void Screen_Init(View __instance)
-    {
-        if (!DisplayManager.IsUltrawide) return;
-
-        Utilities.Utilities.UpdateScreenTransform(__instance.transform, true, Core.Constants.Screen);
+        Utilities.Utilities.WidenScreenBackground(screen);
     }
 
     [HarmonyPostfix]
@@ -137,8 +103,6 @@ public static class Patches
     public static void PanelCutSceneScreen_Init(PanelCutsceneScreen __instance)
     {
         if (!DisplayManager.IsUltrawide) return;
-
-        Utilities.Utilities.UpdateScreenTransform(__instance.transform, true, Core.Constants.Screen);
 
         var cloudVision = __instance.transform.FindChild(Core.Constants.CloudVision);
 
@@ -181,11 +145,6 @@ public static class Patches
             __instance.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
         }
 
-        if (DisplayManager.IsUltrawide && __instance.name == Core.Constants.VideoPlayerUICanvas)
-        {
-            Utilities.Utilities.AddContentSizeFitter(__instance.gameObject, true);
-        }
-
         if (__instance.name == Core.Constants.CutsceneBars)
         {
             var screen = __instance.transform.FindChild(Core.Constants.Screen);
@@ -218,48 +177,50 @@ public static class Patches
         }
     }
 
+    // The fishing view renders at a fixed 640 pixels wide, so widen it and its camera to fit the screen.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(FishingPreviewRenderer), nameof(FishingPreviewRenderer.BeginFishingCamera))]
-    public static void FishingPreviewRenderer_BeginFishingCamera(FishingPreviewRenderer __instance)
+    [HarmonyPatch(typeof(FishingPreviewRenderer), nameof(FishingPreviewRenderer.CalculateCameraSettings))]
+    public static void FishingPreviewRenderer_CalculateCameraSettings(FishingPreviewRenderer __instance)
     {
-        if (!DisplayManager.IsUltrawide) return;
+        if (!DisplayManager.IsUltrawide || !FishingPreviewRenderer.useOneCamera) return;
+
+        var size = __instance.renderTextureSize;
+        var newWidth = Mathf.RoundToInt(size.x * DisplayManager.PositiveScaleFactor / 2f) * 2;
+        if (newWidth == size.x) return;
+
+        var camera = __instance.previewCamera;
+        var projection = camera.projectionMatrix;
+        projection.m00 *= size.x / (float)newWidth;
+        camera.projectionMatrix = projection;
+        __instance.previewStretch.UpdateMatrix(false);
+
         if (Configuration.Configuration.EnableDebugLogging.Value)
         {
-            Plugin.Logger.LogWarning("Fishing camera started");
-        }
-        var pixelPerfectCameras = Object.FindObjectsOfType<PixelPerfectCamera>(true);
-        foreach (var pp in pixelPerfectCameras.Where(pp => pp && pp.name == Core.Constants.FishingPreviewCamera))
-        {
-            var original = Mathf.RoundToInt(pp.refResolutionY * DisplayManager.NativeAspectRatio);
-            pp.refResolutionX = original;
-            if (Configuration.Configuration.EnableDebugLogging.Value)
-            {
-                Plugin.Logger.LogInfo($"Fishing camera PPC found: '{pp.name}' - setting resolution to {pp.refResolutionX}x{pp.refResolutionY} for native aspect ratio");
-            }
+            Plugin.Logger.LogInfo($"Fishing view widened: {size.x}x{size.y} -> {newWidth}x{size.y}");
         }
 
-        SoSuiManager.IsFishing = true;
-        SoSuiManager.ToggleContentFitter(false);
+        size.x = newWidth;
+        __instance.renderTextureSize = size;
     }
 
+    // The part of the fishing view shown on screen is a fixed 640x360 box around the player, so widen it to match.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(FishermanExitFishingState), nameof(FishermanExitFishingState.StateEnter))]
-    public static void FishermanExitFishingState_StateEnter(FishermanExitFishingState __instance)
+    [HarmonyPatch(typeof(FishingPreviewRenderer), nameof(FishingPreviewRenderer.UpdateOneCameraPixelRects))]
+    public static void FishingPreviewRenderer_UpdateOneCameraPixelRects(FishingPreviewRenderer __instance)
     {
-        if (!DisplayManager.IsUltrawide) return;
+        if (!DisplayManager.IsUltrawide || !FishingPreviewRenderer.useOneCamera) return;
 
-        if (Configuration.Configuration.EnableDebugLogging.Value)
-        {
-            Plugin.Logger.LogInfo("Fishing exited");
-        }
-        SoSuiManager.IsFishing = false;
-        SoSuiManager.ToggleContentFitter(true);
+        var main = __instance.fullscreenViewportMain;
+        var centre = main.center.x;
+        main.width *= DisplayManager.PositiveScaleFactor;
+        main.x = centre - main.width / 2f;
+        __instance.fullscreenViewportMain = main;
 
-        var pixelPerfectCameras = Object.FindObjectsOfType<PixelPerfectCamera>(true);
-        foreach (var pp in pixelPerfectCameras.Where(pp => pp && pp.name == Core.Constants.FishingPreviewCamera))
+        // The first area the fishing camera draws is the same box.
+        var viewports = __instance.previewCameraData.customViewports;
+        if (viewports.Count > 0)
         {
-            var ultraWideWidth = Mathf.RoundToInt(pp.refResolutionY * DisplayManager.MainAspectRatio);
-            pp.refResolutionX = ultraWideWidth;
+            viewports[0] = main;
         }
     }
 
@@ -267,23 +228,7 @@ public static class Patches
     [HarmonyPatch(typeof(PixelPerfectCamera), nameof(PixelPerfectCamera.OnEnable))]
     public static void PixelPerfectCamera_OnEnable(PixelPerfectCamera __instance)
     {
-        if (__instance.name == Core.Constants.FishingPreviewCamera) return;
-
-        SoSuiManager.RegisterPixelPerfectCamera(__instance);
-        SoSuiManager.PixelPerfectRefRes.Add(new Vector2(__instance.refResolutionX, __instance.refResolutionY));
-        SoSuiManager.InvalidatePixelPerfectCache();
-
         if (!DisplayManager.IsUltrawide) return;
-
-
-        if (SoSuiManager.IsFishing)
-        {
-            if (Configuration.Configuration.EnableDebugLogging.Value)
-            {
-                Plugin.Logger.LogWarning($"PixelPerfectCamera '{__instance.name}' Hor+ skipped- fishing active");
-            }
-            return;
-        }
 
         if (Configuration.Configuration.EnableDebugLogging.Value)
         {
@@ -298,31 +243,6 @@ public static class Patches
     {
         if (!DisplayManager.IsUltrawide) return;
         SoSuiManager.RegisterCanvasUpscaleViewport(__instance);
-
-        if (SoSuiManager.IsFishing)
-        {
-            if (Configuration.Configuration.EnableDebugLogging.Value)
-            {
-                Plugin.Logger.LogInfo($"CanvasUpscaleViewport '{__instance.name}' OnEnable skipped - fishing active");
-            }
-            return;
-        }
-
-        var pixelPerfectVector = SoSuiManager.GetPixelPerfectVector();
-        if (Configuration.Configuration.EnableDebugLogging.Value)
-        {
-            Plugin.Logger.LogInfo($"CanvasUpscaleViewport '{__instance.name}' sizeDelta set to {pixelPerfectVector}");
-        }
-        __instance.canvasRectTransform.sizeDelta = pixelPerfectVector;
-        Utilities.Utilities.AddContentSizeFitter(__instance.gameObject);
-    }
-
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(ScreenResolutionManager), nameof(ScreenResolutionManager.EnsureAspectRatio))]
-    public static void ScreenResolutionManager_EnsureAspectRatio(ref float targetAspect)
-    {
-        targetAspect = DisplayManager.MainAspectRatio;
     }
 
     private static bool ContainsResolution(Il2CppSystem.Collections.Generic.List<Resolution> resolutions, int width, int height)

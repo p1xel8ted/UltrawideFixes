@@ -17,10 +17,10 @@
         </RestoreAdditionalProjectSources>
     </PropertyGroup>
 
-    <Import Project="../../../zip.target"/>
+    <Import Project="../../zip.target"/>
 
     <ItemGroup>
-        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.755" IncludeAssets="compile"/>
+        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.793" IncludeAssets="compile"/>
     </ItemGroup>
 
     <ItemGroup>

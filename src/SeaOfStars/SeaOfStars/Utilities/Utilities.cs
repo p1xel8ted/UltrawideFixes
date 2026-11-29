@@ -4,17 +4,6 @@ namespace SeaOfStars.Utilities;
 
 public static class Utilities
 {
-    private static T TryAddComponent<T>(this GameObject go) where T : Component
-    {
-        var component = go.GetComponent<T>();
-        if (!component)
-        {
-            component = go.AddComponent<T>();
-        }
-
-        return component;
-    }
-
     internal static void SortByPixelCount(this List<Resolution> resolutions)
     {
         resolutions.Sort((a, b) => (a.width * a.height).CompareTo(b.width * b.height));
@@ -30,43 +19,39 @@ public static class Utilities
         }
     }
 
-    internal static void UpdateScreenTransform(Transform parent, bool cloneBackground, string name)
+    private static readonly string[] BackgroundNames = [Core.Constants.Screen, Core.Constants.Overlay, Core.Constants.Background, Core.Constants.TransitionIn];
+
+    /// <summary>
+    /// Widens a screen's full-screen background so it reaches the screen edges. Only the background
+    /// image is touched, the menu itself stays where it is.
+    /// </summary>
+    internal static void WidenScreenBackground(View screen)
     {
-        var screen = parent.FindChild(name);
-        if (!screen)
+        foreach (var name in BackgroundNames)
         {
-            Plugin.Logger.LogError($"Screen {name} not found in {parent.name}");
-            return;
-        }
+            var child = screen.transform.FindChild(name);
+            if (!child) continue;
 
-        if (cloneBackground)
-        {
-            ReplaceWithBackgroundImage(screen);
-        }
-        else
-        {
-            screen.localScale = new Vector3(DisplayManager.PositiveScaleFactor, 1f, 1f);
-        }
-    }
+            var image = child.GetComponent<Image>();
+            if (!image) continue;
 
-    internal static void AddContentSizeFitter(GameObject parent, bool ignore = false)
-    {
-        var width = SoSuiManager.GetPixelPerfectVector();
-        var le = parent.TryAddComponent<LayoutElement>();
-        le.preferredWidth = width.x;
+            var canvas = image.canvas ? image.canvas.rootCanvas.GetComponent<RectTransform>() : null;
+            if (!canvas) continue;
 
-        var csf = parent.TryAddComponent<ContentSizeFitter>();
-        csf.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            // Only full-screen backgrounds, not smaller panels that happen to share the name.
+            var size = image.rectTransform.rect.size;
+            var fullHeight = canvas.rect.height;
+            var covers = size.y >= fullHeight * 0.95f && size.x >= fullHeight * DisplayManager.NativeAspectRatio * 0.95f;
 
-        var lc = parent.TryAddComponent<LayoutController>();
-        lc.LayoutElement = le;
-        lc.ContentSizeFitter = csf;
-        lc.OriginalPreferredWidth = width.x;
-        lc.Ignore = ignore;
+            if (Configuration.Configuration.EnableDebugLogging.Value)
+            {
+                Plugin.Logger.LogInfo($"{screen.name}/{name}: {size.x:F0}x{size.y:F0} on a {canvas.rect.width:F0}x{fullHeight:F0} canvas -> {(covers ? "widened" : "left alone")}");
+            }
 
-        if (!SoSuiManager.LayoutControllers.Contains(lc))
-        {
-            SoSuiManager.LayoutControllers.Add(lc);
+            if (covers)
+            {
+                ReplaceWithBackgroundImage(child);
+            }
         }
     }
 
@@ -105,19 +90,6 @@ public static class Utilities
 
         // Remove the old Image component.
         Object.Destroy(existingImage);
-    }
-
-    public static float FindLowestFrameRateMultipleAboveFifty(float originalRate)
-    {
-        for (var rate = originalRate / 2; rate > 50; rate--)
-        {
-            if (originalRate % rate == 0)
-            {
-                return rate;
-            }
-        }
-
-        return originalRate;
     }
 
     public static List<T> FindIl2CppType<T>() where T : Object

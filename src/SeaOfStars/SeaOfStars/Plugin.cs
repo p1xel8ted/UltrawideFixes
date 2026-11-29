@@ -11,15 +11,12 @@ public class Plugin : BasePlugin
     {
         Logger = Log;
 
-        ClassInjector.RegisterTypeInIl2Cpp<LayoutController>();
         ClassInjector.RegisterTypeInIl2Cpp<EventSystemSwitcher>();
-        
-        DisplayManager.CaptureOriginalFixedDeltaTime();
+
         Configuration.Configuration.SetupConfig(Config);
         DisplayManager.RefreshDisplayInfo();
 
         SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>)SceneHandlers.OnSceneLoaded;
-        SceneManager.sceneUnloaded += (UnityAction<Scene>)SceneHandlers.OnSceneUnloaded;
 
         Logger.LogInfo($"Plugin {Core.Constants.PluginName} is loaded!");
         var harmony = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), Core.Constants.PluginGuid);

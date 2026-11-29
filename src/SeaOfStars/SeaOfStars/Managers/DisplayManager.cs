@@ -8,7 +8,6 @@ public static class DisplayManager
     private static int _mainWidth;
     private static int _mainHeight;
     private static int _maxRefresh;
-    private static readonly WriteOnceFloat OriginalFixedUpdateRate = new();
 
     private static int NativeWidth => Mathf.RoundToInt(MainHeight * NativeAspectRatio); // 2560
     internal static float PositiveScaleFactor => MainWidth / (float)NativeWidth; // 1.34375
@@ -36,36 +35,6 @@ public static class DisplayManager
         }
 
         _maxRefresh = maxRefresh;
-    }
-
-    internal static void CaptureOriginalFixedDeltaTime()
-    {
-        OriginalFixedUpdateRate.Value = Time.fixedDeltaTime;
-    }
-
-    internal static void UpdateFixedDeltaTime()
-    {
-        var refreshRate = Screen.currentResolution.refreshRate;
-
-        if (Configuration.Configuration.CorrectFixedUpdateRate.Value)
-        {
-            if (Configuration.Configuration.UseRefreshRateForFixedUpdateRate.Value)
-            {
-                Time.fixedDeltaTime = 1f / refreshRate;
-                Plugin.Logger.LogInfo($"Set fixed update rate to {refreshRate}Hz (monitor refresh rate).");
-            }
-            else
-            {
-                var newRate = Utilities.Utilities.FindLowestFrameRateMultipleAboveFifty(refreshRate);
-                Time.fixedDeltaTime = 1f / newRate;
-                Plugin.Logger.LogInfo($"Set fixed update rate to {newRate}Hz (lowest divisor of {refreshRate}Hz above 50).");
-            }
-        }
-        else
-        {
-            Time.fixedDeltaTime = OriginalFixedUpdateRate.Value;
-            Plugin.Logger.LogInfo($"Restored original fixed update rate to {Mathf.RoundToInt(1f / OriginalFixedUpdateRate.Value)}Hz.");
-        }
     }
 
     internal static void UpdateDisplay()
