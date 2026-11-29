@@ -190,8 +190,11 @@ public class Plugin : BasePlugin
 
     private static void CheckIntroSkip(Scene arg0)
     {
-        if (arg0.name.Equals(Const.LogosInit) && (SteamManager.Initialized || SteamManager.Instance is null))
+        // Steam has already started (or failed to) by the time this scene loads, so there's
+        // nothing to wait for. Epic copies never start Steam and need the skip too.
+        if (arg0.name.Equals(Const.LogosInit))
         {
+            Logger.LogInfo("Skipping intro logos.");
             SceneManager.LoadScene(Const.MenuInit);
         }
     }

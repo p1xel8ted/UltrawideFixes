@@ -12,7 +12,7 @@
             https://nuget.samboy.dev/v3/index.json
         </RestoreAdditionalProjectSources>
         <RootNamespace>TormentedSouls</RootNamespace>
-        <Version>0.1.5</Version>
+        <Version>0.1.6</Version>
         <AssemblyVersion>$(Version)</AssemblyVersion>
         <FileVersion>$(Version)</FileVersion>
         <OutputPath>$(ModsOutputPath)</OutputPath>
