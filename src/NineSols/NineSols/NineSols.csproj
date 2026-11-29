@@ -12,7 +12,7 @@
 
     <PropertyGroup>
         <TargetFramework>net481</TargetFramework>
-        <Version>0.1.3</Version>
+        <Version>0.1.4</Version>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <LangVersion>latest</LangVersion>
         <IsPackable>false</IsPackable>
@@ -27,6 +27,11 @@
         <Configurations>Steam;GamePass</Configurations>
         <Platforms>AnyCPU</Platforms>
         <appendTargetFrameworkToOutputPath>false</appendTargetFrameworkToOutputPath>
+    </PropertyGroup>
+
+    <!-- dotnet build -c Steam -p:Dev=true turns on the test resolution in Plugin.cs -->
+    <PropertyGroup Condition=" '$(Dev)' == 'true' ">
+        <DefineConstants>$(DefineConstants);DEV</DefineConstants>
     </PropertyGroup>
 
     <ItemDefinitionGroup>
@@ -51,18 +56,21 @@
     </ItemGroup>
 
 
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
+
     <PropertyGroup Condition=" '$(Configuration)' == 'Steam' ">
-        <OutputPath>G:\SteamLibrary\steamapps\common\Nine Sols\BepInEx\plugins</OutputPath>
+        <OutputPath>$(SteamGamePath)\BepInEx\plugins</OutputPath>
         <Optimize Condition=" '$(Optimize)' == '' ">true</Optimize>
     </PropertyGroup>
 
     <PropertyGroup Condition=" '$(Configuration)' == 'GamePass' ">
-        <OutputPath>G:\XboxGames\FE24536C-10ED-4D32-AFE5-9BF041C89519\Content\BepInEx\plugins</OutputPath>
+        <OutputPath>$(GamePassGamePath)\BepInEx\plugins</OutputPath>
         <Optimize Condition=" '$(Optimize)' == '' ">true</Optimize>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.*"/>
+        <PackageReference Remove="BepInEx.AssemblyPublicizer.MSBuild" />
     </ItemGroup>
 
     <ItemGroup>

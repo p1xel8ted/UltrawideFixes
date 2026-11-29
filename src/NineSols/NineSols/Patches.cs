@@ -4,27 +4,50 @@
 public static class Patches
 {
     private static readonly WriteOnce<Vector3> OriginalScale = new();
-    private static readonly Dictionary<int, CanvasScaler.ScreenMatchMode> OriginalScaleModes = new();
-    internal static readonly List<CanvasScaler> Scalers = [];
+    private static readonly Dictionary<int, (CanvasScaler.ScreenMatchMode mode, float match)> OriginalScalerSettings = new();
+    private static readonly List<CanvasScaler> Scalers = [];
 
-    internal static void ProcessScaler(CanvasScaler scaler)
+    // On wide screens, sizes every canvas the mod has seen by screen height, so the UI stays its 16:9 size
+    // instead of growing with the width. Otherwise puts back what the game had.
+    internal static void UpdateScalers()
     {
-        var instanceID = scaler.GetInstanceID();
-        if (!OriginalScaleModes.TryGetValue(instanceID, out var mode))
-        {
-            OriginalScaleModes.Add(instanceID, scaler.screenMatchMode);
-            mode = scaler.screenMatchMode;
-            Scalers.Add(scaler);
-        }
+        Scalers.RemoveAll(scaler => !scaler);
 
-        scaler.screenMatchMode = Plugin.MainAspectRatio > Plugin.NativeAspectRatio ? CanvasScaler.ScreenMatchMode.Expand : mode;
+        foreach (var scaler in Scalers)
+        {
+            if (!OriginalScalerSettings.TryGetValue(scaler.GetInstanceID(), out var original))
+            {
+                original = (scaler.screenMatchMode, scaler.matchWidthOrHeight);
+                OriginalScalerSettings.Add(scaler.GetInstanceID(), original);
+            }
+
+            if (Plugin.MainAspectRatio > Plugin.NativeAspectRatio)
+            {
+                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+                scaler.matchWidthOrHeight = 1f;
+            }
+            else
+            {
+                scaler.screenMatchMode = original.mode;
+                scaler.matchWidthOrHeight = original.match;
+            }
+        }
     }
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
-    public static void CanvasScaler_OnEnable(ref CanvasScaler __instance)
+    public static void CanvasScaler_OnEnable(CanvasScaler __instance)
     {
-        ProcessScaler(__instance);
+        // Leave mod tool windows (UnityExplorer and the like) alone.
+        if (__instance.name.Contains("sinai")) return;
+        if (__instance.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize) return;
+
+        if (!Scalers.Contains(__instance))
+        {
+            Scalers.Add(__instance);
+        }
+
+        UpdateScalers();
     }
 
     [HarmonyPostfix]
@@ -98,6 +121,7 @@ public static class Patches
     {
         if (__instance.PlayerUI)
         {
+            HudLayout.Register(__instance.PlayerUI.transform);
             OriginalScale.Value = __instance.PlayerUI.transform.localScale;
             __instance.PlayerUI.transform.localScale = Plugin.SteamDeck ? new Vector3(0.009f, 0.009f, 0.009f) : OriginalScale.Value;
         }
@@ -139,11 +163,66 @@ public static class Patches
         __result = true;
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(ResolutionSetting), nameof(ResolutionSetting.IsItUltraWideScreen))]
-    public static void ResolutionSetting_IsItUltraWideScreen(ref bool __result)
+    /// <summary>
+    /// Fills the in-game resolution list with every size the monitor supports.
+    /// The game's own version only keeps 16:9 sizes that run at the monitor's top refresh rate,
+    /// and changes the resolution if the current one isn't among them.
+    /// </summary>
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(ResolutionSetting), nameof(ResolutionSetting.InitImplement))]
+    public static bool ResolutionSetting_InitImplement(ResolutionSetting __instance)
     {
-        __result = Plugin.MainAspectRatio > Plugin.NativeAspectRatio;
+        var sizes = new List<Resolution>();
+
+        void Add(int width, int height, RefreshRate refreshRate)
+        {
+            // The game resets anything narrower than 1024.
+            if (width < 1024) return;
+
+            var index = sizes.FindIndex(r => r.width == width && r.height == height);
+            if (index < 0)
+            {
+                sizes.Add(new Resolution { width = width, height = height, refreshRateRatio = refreshRate });
+            }
+            else if (refreshRate.value > sizes[index].refreshRateRatio.value)
+            {
+                sizes[index] = new Resolution { width = width, height = height, refreshRateRatio = refreshRate };
+            }
+        }
+
+        foreach (var resolution in Screen.resolutions)
+        {
+            Add(resolution.width, resolution.height, resolution.refreshRateRatio);
+        }
+
+        // The desktop size and the current size (a custom window size, for example) aren't always reported.
+        Add(Display.main.systemWidth, Display.main.systemHeight, Screen.currentResolution.refreshRateRatio);
+        Add(Screen.width, Screen.height, Screen.currentResolution.refreshRateRatio);
+
+        sizes.Sort((a, b) => a.width != b.width ? a.width.CompareTo(b.width) : a.height.CompareTo(b.height));
+
+        __instance.list = sizes;
+        __instance.CurrentIndex = Mathf.Max(0, sizes.FindIndex(r => r.width == Screen.width && r.height == Screen.height));
+        return false;
+    }
+
+    /// <summary>
+    /// The game switches resolution on every step through the list. With the full list that means a display
+    /// change per step, so wait until the player stops on one.
+    /// </summary>
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(ResolutionSetting), nameof(ResolutionSetting.OnChanged))]
+    public static bool ResolutionSetting_OnChanged(Resolution resolution)
+    {
+        Plugin.QueueResolution(resolution.width, resolution.height);
+        return false;
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(ResolutionSetting), nameof(ResolutionSetting.CheckResolutionSetting))]
+    public static void ResolutionSetting_CheckResolutionSetting()
+    {
+        Plugin.ApplyNativeResolutionOnce();
     }
 
     [HarmonyPostfix]
@@ -173,5 +252,99 @@ public static class Patches
                 cam.pixelRect = new Rect(0, 0, rt.width, rt.height);
             }
         }
+    }
+
+    // The darkness in dark areas comes from a 16:9 sprite fixed to the scene camera, so it stops short of the
+    // sides on wider screens. Depending on the setting it is either widened, or swapped for a copy with black sides.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(CameraCore), nameof(CameraCore.Awake))]
+    public static void CameraCore_Awake(CameraCore __instance)
+    {
+        var mainCam = __instance.theRealSceneCamera;
+        if (mainCam == null) return;
+
+        foreach (Transform child in mainCam.transform)
+        {
+            var vignette = child.GetComponent<SpriteRenderer>();
+            if (!vignette || !vignette.sprite) continue;
+
+            Vignettes[vignette] = new VignetteState(vignette.sprite, child.localScale);
+            ApplyVignette(vignette);
+        }
+    }
+
+    private readonly struct VignetteState(Sprite sprite, Vector3 scale)
+    {
+        public readonly Sprite Sprite = sprite;
+        public readonly Vector3 Scale = scale;
+    }
+
+    private const int WideSpriteHeight = 1024;
+    private static readonly Dictionary<SpriteRenderer, VignetteState> Vignettes = new();
+    private static readonly Dictionary<string, Sprite> WideSprites = new();
+
+    // Re-applies the setting after it or the resolution changes.
+    internal static void RefreshVignettes()
+    {
+        foreach (var vignette in Vignettes.Keys.ToList())
+        {
+            if (!vignette)
+            {
+                Vignettes.Remove(vignette);
+                continue;
+            }
+
+            ApplyVignette(vignette);
+        }
+    }
+
+    private static void ApplyVignette(SpriteRenderer vignette)
+    {
+        var original = Vignettes[vignette];
+        vignette.sprite = original.Sprite;
+        vignette.transform.localScale = original.Scale;
+
+        if (Plugin.MainAspectRatio <= Plugin.NativeAspectRatio) return;
+
+        if (Plugin.StretchDarkAreas)
+        {
+            vignette.transform.localScale = original.Scale with { x = original.Scale.x * Plugin.PositiveScaleFactor };
+        }
+        else
+        {
+            vignette.sprite = GetWideSprite(original.Sprite);
+        }
+    }
+
+    private static Sprite GetWideSprite(Sprite original)
+    {
+        var key = $"{original.GetInstanceID()}_{Plugin.MainWidth}x{Plugin.MainHeight}";
+        if (WideSprites.TryGetValue(key, out var cached) && cached) return cached;
+
+        // Sized so the middle part ends up exactly as big on screen as the original.
+        var middleWidth = Mathf.RoundToInt(WideSpriteHeight * original.rect.width / original.rect.height);
+        var fullWidth = Mathf.CeilToInt(middleWidth * Plugin.PositiveScaleFactor);
+        var left = (fullWidth - middleWidth) / 2;
+
+        var wide = new Texture2D(fullWidth, WideSpriteHeight, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp
+        };
+        wide.SetPixels32(Enumerable.Repeat(new Color32(0, 0, 0, 255), fullWidth * WideSpriteHeight).ToArray());
+
+        var rt = RenderTexture.GetTemporary(middleWidth, WideSpriteHeight, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        Graphics.Blit(original.texture, rt);
+        var previous = RenderTexture.active;
+        RenderTexture.active = rt;
+        wide.ReadPixels(new Rect(0, 0, middleWidth, WideSpriteHeight), left, 0);
+        wide.Apply();
+        RenderTexture.active = previous;
+        RenderTexture.ReleaseTemporary(rt);
+
+        var pixelsPerUnit = WideSpriteHeight / original.bounds.size.y;
+        var sprite = Sprite.Create(wide, new Rect(0, 0, fullWidth, WideSpriteHeight), new Vector2(0.5f, 0.5f), pixelsPerUnit, 0, SpriteMeshType.FullRect);
+        sprite.name = original.name + "_wide";
+        WideSprites[key] = sprite;
+        return sprite;
     }
 }
