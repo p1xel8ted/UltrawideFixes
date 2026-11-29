@@ -39,13 +39,16 @@ public static class Utilities
             if (!canvas) continue;
 
             // Only full-screen backgrounds, not smaller panels that happen to share the name.
+            // Compare against the 16:9 area of the canvas, which is wider than tall screens and narrower than ultrawide ones.
             var size = image.rectTransform.rect.size;
-            var fullHeight = canvas.rect.height;
-            var covers = size.y >= fullHeight * 0.95f && size.x >= fullHeight * DisplayManager.NativeAspectRatio * 0.95f;
+            var canvasSize = canvas.rect.size;
+            var frameWidth = Mathf.Min(canvasSize.x, canvasSize.y * DisplayManager.NativeAspectRatio);
+            var frameHeight = frameWidth / DisplayManager.NativeAspectRatio;
+            var covers = size.x >= frameWidth * 0.95f && size.y >= frameHeight * 0.95f;
 
             if (Configuration.Configuration.EnableDebugLogging.Value)
             {
-                Plugin.Logger.LogInfo($"{screen.name}/{name}: {size.x:F0}x{size.y:F0} on a {canvas.rect.width:F0}x{fullHeight:F0} canvas -> {(covers ? "widened" : "left alone")}");
+                Plugin.Logger.LogInfo($"{screen.name}/{name}: {size.x:F0}x{size.y:F0} on a {canvasSize.x:F0}x{canvasSize.y:F0} canvas -> {(covers ? "widened" : "left alone")}");
             }
 
             if (covers)

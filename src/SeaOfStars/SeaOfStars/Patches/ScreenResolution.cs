@@ -9,6 +9,10 @@ public static class ScreenResolution
     {
         width = DisplayManager.MainWidth;
         height = DisplayManager.MainHeight;
+        if (DisplayManager.UsingTestResolution)
+        {
+            fullscreen = false;
+        }
     }
 
     [HarmonyPrefix]
@@ -17,6 +21,10 @@ public static class ScreenResolution
     {
         width = DisplayManager.MainWidth;
         height = DisplayManager.MainHeight;
+        if (DisplayManager.UsingTestResolution)
+        {
+            fullscreen = false;
+        }
     }
 
     [HarmonyPrefix]
@@ -25,7 +33,7 @@ public static class ScreenResolution
     {
         width = DisplayManager.MainWidth;
         height = DisplayManager.MainHeight;
-        fullscreenMode = FullScreenMode.FullScreenWindow;
+        fullscreenMode = DisplayManager.ForcedScreenMode;
     }
 
     [HarmonyPrefix]
@@ -34,7 +42,7 @@ public static class ScreenResolution
     {
         width = DisplayManager.MainWidth;
         height = DisplayManager.MainHeight;
-        fullscreenMode = FullScreenMode.FullScreenWindow;
+        fullscreenMode = DisplayManager.ForcedScreenMode;
         preferredRefreshRate = DisplayManager.MaxRefresh;
     }
 
@@ -42,6 +50,6 @@ public static class ScreenResolution
     [HarmonyPatch(typeof(Screen), "set_fullScreenMode")]
     public static void Screen_fullScreenMode_Setter(ref FullScreenMode value)
     {
-        value = FullScreenMode.FullScreenWindow;
+        value = DisplayManager.ForcedScreenMode;
     }
 }

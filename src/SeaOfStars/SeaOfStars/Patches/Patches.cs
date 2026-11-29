@@ -82,9 +82,14 @@ public static class Patches
     [HarmonyPatch(typeof(UIManager), nameof(UIManager.WorldToViewport))]
     public static void UIManager_WorldToViewport(ref Vector3 __result)
     {
-        if (!DisplayManager.IsUltrawide) return;
-
-        __result.x = 0.5f + (__result.x - 0.5f) * DisplayManager.PositiveScaleFactor;
+        if (DisplayManager.IsUltrawide)
+        {
+            __result.x = 0.5f + (__result.x - 0.5f) * DisplayManager.PositiveScaleFactor;
+        }
+        else if (DisplayManager.IsTall)
+        {
+            __result.y = 0.5f + (__result.y - 0.5f) * DisplayManager.VerticalScaleFactor;
+        }
     }
 
     // Every menu and transition screen opens through here, after its own setup has run.
@@ -92,7 +97,7 @@ public static class Patches
     [HarmonyPatch(typeof(UIManager), nameof(UIManager.SetupScreen))]
     public static void UIManager_SetupScreen(View screen)
     {
-        if (!DisplayManager.IsUltrawide || !screen) return;
+        if (!screen || (!DisplayManager.IsUltrawide && !DisplayManager.IsTall)) return;
 
         Utilities.Utilities.WidenScreenBackground(screen);
     }
@@ -203,17 +208,35 @@ public static class Patches
         __instance.renderTextureSize = size;
     }
 
-    // The part of the fishing view shown on screen is a fixed 640x360 box around the player, so widen it to match.
+    // The part of the fishing view shown on screen is a fixed 640x360 box around the player, so resize it to match.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(FishingPreviewRenderer), nameof(FishingPreviewRenderer.UpdateOneCameraPixelRects))]
     public static void FishingPreviewRenderer_UpdateOneCameraPixelRects(FishingPreviewRenderer __instance)
     {
-        if (!DisplayManager.IsUltrawide || !FishingPreviewRenderer.useOneCamera) return;
+        if (!FishingPreviewRenderer.useOneCamera) return;
 
         var main = __instance.fullscreenViewportMain;
-        var centre = main.center.x;
-        main.width *= DisplayManager.PositiveScaleFactor;
-        main.x = centre - main.width / 2f;
+        var centre = main.center;
+        if (DisplayManager.IsUltrawide)
+        {
+            main.width *= DisplayManager.PositiveScaleFactor;
+            main.x = centre.x - main.width / 2f;
+        }
+        else if (DisplayManager.IsTall)
+        {
+            main.height *= DisplayManager.VerticalScaleFactor;
+            main.y = centre.y - main.height / 2f;
+        }
+        else
+        {
+            return;
+        }
+
+        // The bigger box can reach past the edge of the fishing render near the shore, which smears
+        // the last row of pixels. Slide it back inside instead.
+        main.x = Mathf.Clamp(main.x, 0f, Mathf.Max(0f, 1f - main.width));
+        main.y = Mathf.Clamp(main.y, 0f, Mathf.Max(0f, 1f - main.height));
+
         __instance.fullscreenViewportMain = main;
 
         // The first area the fishing camera draws is the same box.
@@ -228,6 +251,13 @@ public static class Patches
     [HarmonyPatch(typeof(PixelPerfectCamera), nameof(PixelPerfectCamera.OnEnable))]
     public static void PixelPerfectCamera_OnEnable(PixelPerfectCamera __instance)
     {
+        // Taller screens keep the width and show more above and below.
+        if (DisplayManager.IsTall)
+        {
+            __instance.refResolutionY = Mathf.RoundToInt(__instance.refResolutionX / DisplayManager.MainAspectRatio);
+            return;
+        }
+
         if (!DisplayManager.IsUltrawide) return;
 
         if (Configuration.Configuration.EnableDebugLogging.Value)
@@ -237,11 +267,31 @@ public static class Patches
         __instance.refResolutionX = (int)(__instance.refResolutionY * DisplayManager.MainAspectRatio);
     }
 
+    // The game sets its camera's height from a fixed value made for 360 pixels. On taller screens the
+    // view is 400 pixels, so grow the camera to match or everything is drawn slightly too big and the
+    // pixels crawl when moving.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(Sabotage.Rendering.PixelPerfectCameraInitializer), nameof(Sabotage.Rendering.PixelPerfectCameraInitializer.Init))]
+    public static void PixelPerfectCameraInitializer_Init(Sabotage.Rendering.PixelPerfectCameraInitializer __instance)
+    {
+        if (!DisplayManager.IsTall) return;
+
+        var camera = __instance.camera;
+        if (!camera) return;
+
+        camera.orthographicSize = global::Constants.CameraTopDown.CAMERA_PROJECTION_HALF_SIZE.y * DisplayManager.VerticalScaleFactor;
+
+        if (Configuration.Configuration.EnableDebugLogging.Value)
+        {
+            Plugin.Logger.LogInfo($"Camera '{camera.name}' height for taller screen: {camera.orthographicSize}");
+        }
+    }
+
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CanvasUpscaleViewport), nameof(CanvasUpscaleViewport.OnEnable))]
     public static void CanvasUpscaleViewport_OnEnable(CanvasUpscaleViewport __instance)
     {
-        if (!DisplayManager.IsUltrawide) return;
+        if (!DisplayManager.IsUltrawide && !DisplayManager.IsTall) return;
         SoSuiManager.RegisterCanvasUpscaleViewport(__instance);
     }
 
