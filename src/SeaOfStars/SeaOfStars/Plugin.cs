@@ -12,6 +12,7 @@ public class Plugin : BasePlugin
         Logger = Log;
 
         ClassInjector.RegisterTypeInIl2Cpp<EventSystemSwitcher>();
+        ClassInjector.RegisterTypeInIl2Cpp<BackgroundImageSync>();
 
         Configuration.Configuration.SetupConfig(Config);
         DisplayManager.RefreshDisplayInfo();

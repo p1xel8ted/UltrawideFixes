@@ -88,8 +88,12 @@ public static class Utilities
         rect.anchoredPosition = Vector2.zero;
         rect.SetAsFirstSibling();
 
-        // Remove the old Image component.
-        Object.Destroy(existingImage);
+        // Hide the old image rather than destroying it. The game still sets its colour when the
+        // screen is reused (fades), and a destroyed image there left a black screen.
+        existingImage.canvasRenderer.SetAlpha(0f);
+        var sync = backgroundImage.AddComponent<BackgroundImageSync>();
+        sync.Source = existingImage;
+        sync.Target = newImage;
     }
 
     public static List<T> FindIl2CppType<T>() where T : Object
