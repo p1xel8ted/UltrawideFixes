@@ -554,7 +554,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="T"/>
-<details><summary>T (13)</summary>
+<details><summary>T (14)</summary>
   
 ## [Tails of Iron](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TailsOfIron) 
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TailsOfIron/total?label=downloads&style=for-the-badge)
@@ -615,6 +615,11 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/dd6b1922-e091-4a32-94ac-398e46f513ca)
 ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/7f579b79-94fa-420c-8143-237c287e69a9)
+
+## [Touhou Blooming Soul](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TouhouBloomingSoul)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TouhouBloomingSoul/total?label=downloads&style=for-the-badge)
+
+![misc_header](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1970030/header.jpg)
 
 ## [Train Valley 1](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TrainValley1)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TrainValley1/total?label=downloads&style=for-the-badge)
