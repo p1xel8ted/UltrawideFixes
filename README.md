@@ -45,12 +45,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/4d96f122-a37f-4fa6-beea-754e35d6903e) ![main_game](https://github.com/user-attachments/assets/c39830c7-b094-4aaa-8723-c11d2c5d1856)
 
-## [Arkham Horror: Mothers Embrace](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/ArkhamHorrorMothersEmbrace)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/ArkhamHorrorMothersEmbrace/total?label=downloads&style=for-the-badge)
-
-![main_menu](https://github.com/user-attachments/assets/76c87d70-01b1-46b7-8973-ff372c2d2ee7) ![main_game](https://github.com/user-attachments/assets/05b08a69-b416-4805-9efd-03dad29d75fc)
-
-## [Alex Kidd Miracle World DX](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/AlexKiddMiracleWorldDX)  
+## [Alex Kidd in Miracle World DX](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/AlexKiddMiracleWorldDX)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/AlexKiddMiracleWorldDX/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/9bfbf487-7eca-428d-8af8-75f2f886fff5) ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/275dd18a-ea87-4e32-b065-991333ec89b2)
@@ -79,6 +74,11 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Anodyne2/total?label=downloads&style=for-the-badge)
 
 ![main_main](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/80636591-ac38-4fbc-97ed-e8bf22284dd3) ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/84811463-1670-4287-98d4-575b023c748a)
+
+## [Arkham Horror: Mothers Embrace](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/ArkhamHorrorMothersEmbrace)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/ArkhamHorrorMothersEmbrace/total?label=downloads&style=for-the-badge)
+
+![main_menu](https://github.com/user-attachments/assets/76c87d70-01b1-46b7-8973-ff372c2d2ee7) ![main_game](https://github.com/user-attachments/assets/05b08a69-b416-4805-9efd-03dad29d75fc)
 
 ## [Astronomics](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Astronomics)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Astronomics/total?label=downloads&style=for-the-badge)
@@ -130,7 +130,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 <div id="C"/>
 <details><summary>C (5)</summary>
 
-## [Cat Quest (1)](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CatQuest1)  
+## [Cat Quest](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CatQuest1)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/CatQuest1/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/a1d0200a-55a7-4120-b88e-9d639046c453) ![main_game](https://github.com/user-attachments/assets/76f6a3d0-a7ac-4433-8cbd-63bf4d3e2379)
@@ -179,7 +179,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/92748465-2e0e-4b21-be62-c9fd699313e3) ![main_game](https://github.com/user-attachments/assets/76be4a52-72e6-471b-8344-998f30ec5aa2)
 
-## [Drova Forsaken Kin](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/DrovaForsakenKin) 
+## [Drova - Forsaken Kin](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/DrovaForsakenKin) 
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/DrovaForsakenKin/total?label=downloads&style=for-the-badge)
 
 ![main_menu_exp](https://github.com/user-attachments/assets/86cc4557-ca71-4507-94d2-2ef2885a3e23) ![main_game_two](https://github.com/user-attachments/assets/475afb52-6527-42ad-af23-c317acf15b32)
@@ -216,6 +216,11 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 <div id="G"/>
 <details><summary>G (4)</summary>
 
+## [G.I. Joe: Wrath of Cobra](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GIJoeWoC)
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/GIJoeWoC/total?label=downloads&style=for-the-badge)
+
+![main_menu](https://github.com/user-attachments/assets/0dde3cee-68ba-4645-9292-f68683d24bb4) ![main_game](https://github.com/user-attachments/assets/a3837273-b272-483c-8f88-15be77c4a61b)
+
 ## [Gestalt: Steam & Cinder](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GestaltSteamCinder)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/GestaltSteamCinder/total?label=downloads&style=for-the-badge)
 
@@ -226,11 +231,6 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/4976d285-9a16-4eee-904b-7cdc497e610c) ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/57f840cb-993e-4e89-8b2b-1129388cab52)
 
-## [G.I. Joe: Wrath of Cobra](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GIJoeWoC)
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/GIJoeWoC/total?label=downloads&style=for-the-badge)
-
-![main_menu](https://github.com/user-attachments/assets/0dde3cee-68ba-4645-9292-f68683d24bb4) ![main_game](https://github.com/user-attachments/assets/a3837273-b272-483c-8f88-15be77c4a61b)
-
 ## [Graveyard Keeper](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GraveyardKeeper)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/GraveyardKeeper/total?label=downloads&style=for-the-badge)
 
@@ -238,7 +238,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="H"/>
-<details><summary>H (6)</summary>
+<details><summary>H (7)</summary>
 
 ## [HASTE](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Haste)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Haste/total?label=downloads&style=for-the-badge)
@@ -270,7 +270,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_main_menu](https://github.com/user-attachments/assets/54db76e6-e8b8-4b2e-a75c-cc6aca49ab16) ![main_game_lightenabled](https://github.com/user-attachments/assets/4112dc45-7d57-41a2-a78a-c6768f60d89f)
 
-## [Hollow Knight Silksong](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/HollowKnightSilkSong)  
+## [Hollow Knight: Silksong](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/HollowKnightSilkSong)  
 ![Static Badge](https://img.shields.io/badge/Pre--Cleanup-318-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/HollowKnightSilkSong/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/31622bf3-7abd-4273-9344-2706d090732c) ![main_game_32-9](https://github.com/user-attachments/assets/3b013322-626e-4d09-9dba-ccffb70ff466)
@@ -298,7 +298,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/39e28fbb-38cd-4d6d-a8c0-85bf74f2ce8c) ![main_game](https://github.com/user-attachments/assets/5cd8cab0-ddb9-4ccc-ac03-41c9d7edd730)
 
-## [Kaze And The Wild Masks](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/KazeAndTheWildMasks)  
+## [Kaze and the Wild Masks](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/KazeAndTheWildMasks)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/KazeAndTheWildMasks/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/8cdd42bb-912c-46c9-8cfa-54711993694a) ![main_game2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/5f021f54-756c-4ee1-b25f-f5d370add107)
@@ -369,7 +369,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="M"/>
-<details><summary>M (6)</summary>
+<details><summary>M (7)</summary>
 
 ## [Magenta Horizon](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MagentaHorizon)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MagentaHorizon/total?label=downloads&style=for-the-badge)
@@ -391,24 +391,24 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/f783e033-910b-4f2d-9272-bfdb7dea46f0) ![main_game](https://github.com/user-attachments/assets/1cefdf90-7c08-40ec-9174-e6429b8653b8)
 
-## [Minishoot` Adventures](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MinishootAdventures)  
+## [Minishoot' Adventures](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MinishootAdventures)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MinishootAdventures/total?label=downloads&style=for-the-badge)
 
 ![1](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/7322ecd0-1bd6-476b-9200-318990d213a6) ![2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/deaa5ecb-d8fd-4c02-9456-5c76c8f0f059)
-
-## [MOUSE: P.I. For Hire](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MousePiForHire)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MousePiForHire/total?label=downloads&style=for-the-badge)
-
-<img width="645" height="270" alt="main_menu" src="https://github.com/user-attachments/assets/74d2bfb6-08fd-4473-9f2d-1ea5b07dcfc4" /> <img width="645" height="270" alt="main_game" src="https://github.com/user-attachments/assets/6eb2afe9-0ebb-4c43-b19d-19188d80062d" />
 
 ## [Moonlighter](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Moonlighter)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Moonlighter/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/f72d3c76-81d7-4a54-b7a4-77a4f5fca812) ![main_dungeon](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/aba4ed23-1ace-43ab-a1b8-d0c795774dbc)
 
+## [MOUSE: P.I. For Hire](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MousePiForHire)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MousePiForHire/total?label=downloads&style=for-the-badge)
+
+<img width="645" height="270" alt="main_menu" src="https://github.com/user-attachments/assets/74d2bfb6-08fd-4473-9f2d-1ea5b07dcfc4" /> <img width="645" height="270" alt="main_game" src="https://github.com/user-attachments/assets/6eb2afe9-0ebb-4c43-b19d-19188d80062d" />
+
 </details>
 <div id="N"/>
-<details><summary>N (6)</summary>
+<details><summary>N (7)</summary>
 
 ## [NEO - The World Ends With You](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/NEOTheWorldEndsWithYou)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/NEOTheWorldEndsWithYou/total?label=downloads&style=for-the-badge)
@@ -554,7 +554,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="T"/>
-<details><summary>T (14)</summary>
+<details><summary>T (15)</summary>
   
 ## [Tails of Iron](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TailsOfIron) 
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TailsOfIron/total?label=downloads&style=for-the-badge)
@@ -572,7 +572,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/a0af40f9-6a1e-472d-9c80-f0feab070cea) ![main_game](https://github.com/user-attachments/assets/bf552a58-0435-4157-bff9-f94d8eeb83b6)
 
-## [THE HOUSE OF THE DEAD Remake](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TheHouseOfTheDeadRemake) 
+## [THE HOUSE OF THE DEAD: Remake](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TheHouseOfTheDeadRemake) 
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TheHouseOfTheDeadRemake/total?label=downloads&style=for-the-badge)
 
 ![main_main_menu_21-9](https://github.com/user-attachments/assets/5c096354-bcc1-4c4f-8d3e-6f53d7ff3d41) ![main_cut_scene_21-9_clean](https://github.com/user-attachments/assets/df0918eb-03f1-403d-a4e9-233feb5b529c)
@@ -616,12 +616,17 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![main_menu](https://github.com/user-attachments/assets/dd6b1922-e091-4a32-94ac-398e46f513ca)
 ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/7f579b79-94fa-420c-8143-237c287e69a9)
 
+## [Torn Away](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TornAway)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TornAway/total?label=downloads&style=for-the-badge)
+
+![main_menu](https://github.com/user-attachments/assets/611e33af-05d4-4e76-8547-6bd0eb217b7a) ![main_game](https://github.com/user-attachments/assets/c25435df-7531-4ae7-ae9d-60951a4a2faa)
+
 ## [Touhou Blooming Soul](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TouhouBloomingSoul)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TouhouBloomingSoul/total?label=downloads&style=for-the-badge)
 
 ![misc_header](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1970030/header.jpg)
 
-## [Train Valley 1](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TrainValley1)  
+## [Train Valley](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TrainValley1)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TrainValley1/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/f6d5dde8-9a28-48aa-9b81-2d26717a9512) ![main_uw](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/3eff9091-58fe-497e-bf7d-128a848fd879)
@@ -719,6 +724,7 @@ This project is made possible thanks to the following open-source projects and t
 
 [BepInEx](https://github.com/BepInEx/BepInEx) - Unity modding framework<br/>
 [HarmonyX](https://github.com/BepInEx/HarmonyX) - Runtime method patching library<br/>
+[BepInEx.ConfigurationManager](https://github.com/BepInEx/BepInEx.ConfigurationManager) - In-game configuration menu by [ManlyMarco](https://github.com/ManlyMarco)<br/>
 [MelonLoader](https://github.com/LavaGang/MelonLoader) - Unity modding framework for IL2CPP games<br/>
 [Unity Explorer](https://github.com/yukieiji/UnityExplorer) / [UniverseLib](https://github.com/yukieiji/UniverseLib) - Runtime Unity inspector and debugging tools (originally by [sinai-dev](https://github.com/sinai-dev))<br/>
 [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) - IL2CPP interoperability layer<br/>
