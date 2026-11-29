@@ -11,7 +11,7 @@ public static class DisplayMetrics
     /// <summary>
     /// Native aspect ratio of Vampire Survivors (16:10 = 1.6).
     /// </summary>
-    private const float NativeAspectRatio = 1.6f;
+    internal const float NativeAspectRatio = 1.6f;
 
     /// <summary>
     /// Current display width in pixels.

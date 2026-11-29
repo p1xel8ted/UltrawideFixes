@@ -7,11 +7,12 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.vampiresurvivors.ultrawide";
     private const string PluginName = "Vampire Survivors Ultra-Wide (BepInEx)";
-    private const string PluginVersion = "0.2.5";
+    private const string PluginVersion = "0.2.6";
 
     internal static ManualLogSource Logger { get; private set; }
     public static ConfigEntry<bool> ExpandSpawnZone { get; private set; }
     internal static ConfigEntry<KeyCode> ExpandSpawnZoneToggle { get; private set; }
+    internal static ConfigEntry<bool> SkipIntro { get; private set; }
 
     public override void Load()
     {
@@ -23,6 +24,8 @@ public class Plugin : BasePlugin
         ExpandSpawnZone.SettingChanged += OnExpandSpawnZoneChanged;
 
         ExpandSpawnZoneToggle = Config.Bind("01. Gameplay", "Expand Spawn Zone Toggle Key", KeyCode.F9, new ConfigDescription("Key to toggle expanding the spawn zone.", null, new ConfigurationManagerAttributes { Order = 92 }));
+
+        SkipIntro = Config.Bind("02. General", "Skip Intro", true, new ConfigDescription("Skips the title intro, the press any key screen and the save warning when the game starts.", null, new ConfigurationManagerAttributes { Order = 91 }));
 
         // Cache display metrics and log initialization
         DisplayMetrics.Initialize();
@@ -52,7 +55,6 @@ public class Plugin : BasePlugin
             }
 #endif
             Patches.CheckToggleKey();
-            Patches.CheckSpawnType();
         }
     }
 }

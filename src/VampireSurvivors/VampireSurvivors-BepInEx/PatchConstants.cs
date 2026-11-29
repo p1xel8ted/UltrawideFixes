@@ -18,13 +18,12 @@ internal static class PatchConstants
     ];
 
     /// <summary>
-    /// Additional padding multiplier to ensure proper coverage on ultra-wide displays.
-    /// 50% padding (25% on each side) prevents edge artifacts.
-    /// </summary>
-    internal const float PaddingMultiplier = 0.5f;
-
-    /// <summary>
     /// Minimum time in seconds between toggle key presses to prevent accidental double-toggles.
     /// </summary>
     internal const float ToggleDebounceTime = 0.5f;
+
+    /// <summary>
+    /// How much faster the title intro plays when skipping it.
+    /// </summary>
+    internal const float IntroSpeed = 50f;
 }

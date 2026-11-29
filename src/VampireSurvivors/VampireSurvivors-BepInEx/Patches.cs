@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using PhaserPort;
+using Unity.Mathematics;
 using static VampireSurvivors.DisplayMetrics;
 using static VampireSurvivors.PatchConstants;
 using static VampireSurvivors.Logger;
@@ -10,33 +12,12 @@ namespace VampireSurvivors;
 [Harmony]
 public static class Patches
 {
-    private static readonly Dictionary<int, StageRectsBackup> StageBackups = new();
-    private static Stage _currentStage;
-    private static SpawnType _lastSpawnType;
-
-    /// <summary>
-    /// Immutable backup of stage rectangles for restoration when spawn zone expansion is toggled off.
-    /// </summary>
-    private class StageRectsBackup
-    {
-        public Rect ContainmentExactRect { get; init; }
-        public Rect ContainmentScreenRect { get; init; }
-        public Rect SpawnInnerRect { get; init; }
-        public Rect SpawnOuterRect { get; init; }
-        public Rect TiledInnerRect { get; init; }
-        public Rect TiledOuterRect { get; init; }
-        public float WidthRect { get; init; }
-        // Backed up for restoration but not scaled during expansion
-        // because ultrawide only affects horizontal (width) scaling
-        public float HeightRect { get; init; }
-    }
-
     /// <summary>Timestamp of last toggle attempt for debounce logic.</summary>
     private static float _lastToggleTime = -999f;
 
     /// <summary>
     /// Called every frame from LateUpdate to check for spawn zone toggle key press.
-    /// Only handles input polling — the actual rect updates are triggered by the
+    /// Only handles input polling - the actual rect updates are triggered by the
     /// SettingChanged event handler in Plugin.cs.
     /// </summary>
     internal static void CheckToggleKey()
@@ -56,146 +37,122 @@ public static class Patches
     }
 
     /// <summary>
-    /// Stages like Inlaid Library switch to side-only spawning after their areas are set up,
-    /// so re-apply the sizes when that happens.
+    /// The game caps the width of its play area at 16:10. Everything that asks what's on screen
+    /// (enemy spawns and despawns, weapon targeting, stage events, bouncing projectiles) starts here,
+    /// so widening it fixes them all at once.
     /// </summary>
-    internal static void CheckSpawnType()
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(RenderingHelper), nameof(RenderingHelper.UpdateRendererForLandscape))]
+    public static void RenderingHelper_UpdateRendererForLandscape(ref float2 __result)
     {
-        if (!_currentStage) return;
+        if (!Plugin.ExpandSpawnZone.Value) return;
 
-        var spawnType = _currentStage.SpawnType;
-        if (spawnType == _lastSpawnType) return;
-
-        _lastSpawnType = spawnType;
-        ModifyStage(_currentStage);
+        var aspect = Screen.width / (float)Screen.height;
+        if (aspect > NativeAspectRatio)
+        {
+            __result.x = __result.y * aspect;
+        }
     }
 
     /// <summary>
-    /// Forces all active stages to re-apply or restore spawn zone modifications.
+    /// Rebuilds the spawn areas of running stages after the toggle changes.
     /// </summary>
     internal static void UpdateStageRects()
     {
-        var currentStages = Resources.FindObjectsOfTypeAll<Stage>();
-
-        foreach (var stage in currentStages)
+        foreach (var stage in Resources.FindObjectsOfTypeAll<Stage>())
         {
-            ModifyStage(stage);
+            if (!stage._mainCamera) continue;
+
+            stage.InitRects();
+            ResizePlayerRects(stage);
+            Info($"Rebuilt spawn areas for stage: {stage.name}");
         }
     }
 
     /// <summary>
-    /// Creates a backup of the stage's original rectangles before modification.
+    /// The game sizes each player's spawn and despawn areas once and never again,
+    /// so resize them in place with the same margins the game uses.
     /// </summary>
-    /// <param name="stage">The stage to backup.</param>
-    private static void BackupStageRects(Stage stage)
+    private static void ResizePlayerRects(Stage stage)
     {
-        StageBackups[stage.GetInstanceID()] = new StageRectsBackup
-        {
-            ContainmentExactRect = stage._containmentExactRect,
-            ContainmentScreenRect = stage._containmentScreenRect,
-            SpawnInnerRect = stage._spawnInnerRect,
-            SpawnOuterRect = stage._spawnOuterRect,
-            TiledInnerRect = stage._tiledInnerRect,
-            TiledOuterRect = stage._tiledOuterRect,
-            WidthRect = stage._widthRect,
-            HeightRect = stage._heightRect
-        };
+        var width = stage._widthRect;
+        var height = stage._heightRect;
 
-        Info($"Backed up rects for stage: {stage.name}");
+        ResizeRects(stage._playerRects, width * 1.4f, height * 1.6f);
+        ResizeRects(stage._spawnOuterRects, width + 1.5f, height + 1.5f);
+        ResizeRects(stage._spawnInnerRects, width + 0.75f, height + 0.75f);
     }
 
-    /// <summary>
-    /// Restores a stage's rectangles to their original backed-up values.
-    /// </summary>
-    /// <param name="stage">The stage to restore.</param>
-    private static void RestoreStageRects(Stage stage)
+    private static void ResizeRects(Il2CppSystem.Collections.Generic.Dictionary<Objects.Characters.CharacterController, Rect> rects, float width, float height)
     {
-        if (!StageBackups.TryGetValue(stage.GetInstanceID(), out var backup))
+        if (rects == null) return;
+
+        var players = new List<Objects.Characters.CharacterController>();
+        foreach (var entry in rects)
         {
-            Warning($"No backup found for stage: {stage.name}");
-            return;
+            players.Add(entry.Key);
         }
 
-        stage._containmentExactRect = backup.ContainmentExactRect;
-        stage._containmentScreenRect = backup.ContainmentScreenRect;
-        stage._spawnInnerRect = backup.SpawnInnerRect;
-        stage._spawnOuterRect = backup.SpawnOuterRect;
-        stage._tiledInnerRect = backup.TiledInnerRect;
-        stage._tiledOuterRect = backup.TiledOuterRect;
-        stage._widthRect = backup.WidthRect;
-        stage._heightRect = backup.HeightRect;
+        foreach (var player in players)
+        {
+            var center = rects[player].center;
+            rects[player] = new Rect(center.x - width * 0.5f, center.y - height * 0.5f, width, height);
+        }
+    }
 
-        Info($"Restored rects for stage: {stage.name}");
+    private static bool _introDone;
+
+    /// <summary>
+    /// Plays the title intro very fast the first time. Its animation events still fire,
+    /// so the game moves on to the title screen by itself.
+    /// </summary>
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(BackgroundPage), nameof(BackgroundPage.OnEnable))]
+    public static void BackgroundPage_OnEnable(BackgroundPage __instance)
+    {
+        if (_introDone || !Plugin.SkipIntro.Value || !__instance._Animator) return;
+
+        __instance._Animator.speed = IntroSpeed;
     }
 
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(Stage), nameof(Stage.InitRects))]
-    public static void Stage_InitRects(Stage __instance)
+    [HarmonyPatch(typeof(BackgroundPage), nameof(BackgroundPage.ProceedToNextPage))]
+    public static void BackgroundPage_ProceedToNextPage(BackgroundPage __instance)
     {
-        _currentStage = __instance;
-        _lastSpawnType = __instance.SpawnType;
-        ModifyStage(__instance);
-    }
+        if (_introDone) return;
 
-    /// <summary>
-    /// Applies or restores ultra-wide adjustments to a stage based on user preferences.
-    /// </summary>
-    /// <param name="stage">The stage to modify.</param>
-    internal static void ModifyStage(Stage stage)
-    {
-        var id = stage.GetInstanceID();
-
-        if (!StageBackups.ContainsKey(id))
+        _introDone = true;
+        if (__instance._Animator)
         {
-            BackupStageRects(stage);
-        }
-
-        if (Plugin.ExpandSpawnZone.Value)
-        {
-            var backup = StageBackups[id];
-            stage._spawnInnerRect = AdjustRect(backup.SpawnInnerRect);
-            // Side-only stages stop spawning enemies if the outer area is padded too.
-            stage._spawnOuterRect = stage.SpawnType == SpawnType.HORIZONTAL
-                ? ScaleRect(backup.SpawnOuterRect)
-                : AdjustRect(backup.SpawnOuterRect);
-            stage._containmentExactRect = AdjustRect(backup.ContainmentExactRect);
-            stage._containmentScreenRect = AdjustRect(backup.ContainmentScreenRect);
-            stage._tiledInnerRect = AdjustRect(backup.TiledInnerRect);
-            stage._tiledOuterRect = AdjustRect(backup.TiledOuterRect);
-            stage._widthRect = backup.WidthRect * PositiveScaleFactor;
-        }
-        else
-        {
-            RestoreStageRects(stage);
+            __instance._Animator.speed = 1f;
         }
     }
 
+    private static bool _landingDone;
+
     /// <summary>
-    /// Adjusts a rectangle's width for ultra-wide displays while maintaining its center position.
-    /// Adds padding to prevent edge artifacts.
+    /// Moves past "press any key to start" the first time it shows.
     /// </summary>
-    /// <param name="rect">The rectangle to adjust.</param>
-    /// <returns>The adjusted rectangle.</returns>
-    private static Rect AdjustRect(Rect rect)
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(LandingScreenPage), nameof(LandingScreenPage.Update))]
+    public static void LandingScreenPage_Update(LandingScreenPage __instance)
     {
-        rect = ScaleRect(rect);
+        if (_landingDone || !Plugin.SkipIntro.Value) return;
 
-        var padding = rect.width * PaddingMultiplier / 2f;
-        rect.xMin -= padding;
-        rect.xMax += padding;
-
-        return rect;
+        _landingDone = true;
+        __instance.MoveToNextView();
     }
 
     /// <summary>
-    /// Widens a rectangle to match the screen, keeping it centred.
+    /// The save warning skips itself once it has been shown, so mark it as shown.
     /// </summary>
-    private static Rect ScaleRect(Rect rect)
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(AppWarningState), nameof(AppWarningState.OnEnter))]
+    public static void AppWarningState_OnEnter()
     {
-        var originalCenter = rect.center;
-        rect.width *= PositiveScaleFactor;
-        rect.center = originalCenter;
-        return rect;
+        if (!Plugin.SkipIntro.Value) return;
+
+        AppWarningState.HasShown = true;
     }
 
     /// <summary>

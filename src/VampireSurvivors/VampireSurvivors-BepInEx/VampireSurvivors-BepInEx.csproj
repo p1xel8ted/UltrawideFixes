@@ -4,7 +4,7 @@
         <TargetFramework>net6.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Product>Vampire Survivors Ultra-Wide (BepInEx)</Product>
-        <Version>0.2.5</Version>
+        <Version>0.2.6</Version>
         <AssemblyName>Vampire Survivors Ultra-Wide (BepInEx)</AssemblyName>
         <AssemblyVersion>$(Version)</AssemblyVersion>
         <FileVersion>$(Version)</FileVersion>
