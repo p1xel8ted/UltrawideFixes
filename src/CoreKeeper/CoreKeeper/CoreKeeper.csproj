@@ -1,27 +1,65 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
     <PropertyGroup>
+        <TargetFramework>net481</TargetFramework>
         <Product>Core Keeper Ultra-Wide</Product>
         <AssemblyName>Core Keeper - UltraWide</AssemblyName>
-        <OutputPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\plugins</OutputPath>
-        <TargetFramework>net481</TargetFramework>
-        <Version>0.1.0</Version>
+        <Version>0.2.0</Version>
+        <AssemblyVersion>$(Version)</AssemblyVersion>
+        <FileVersion>$(Version)</FileVersion>
+        <Company>p1xel8ted</Company>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <LangVersion>latest</LangVersion>
-        <IsPackable>false</IsPackable>
-        <Company>p1xel8ted</Company>
         <RestoreAdditionalProjectSources>
             https://api.nuget.org/v3/index.json;
             https://nuget.bepinex.dev/v3/index.json;
             https://nuget.samboy.dev/v3/index.json
         </RestoreAdditionalProjectSources>
-        <AssemblyVersion>$(Version)</AssemblyVersion>
-        <FileVersion>$(Version)</FileVersion>
         <Configurations>Release;Debug</Configurations>
         <Platforms>AnyCPU</Platforms>
         <Optimize>true</Optimize>
-        <appendTargetFrameworkToOutputPath>false</appendTargetFrameworkToOutputPath>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
 
+    <Import Project="../../zip.target"/>
+
+    <ItemGroup>
+        <PackageReference Include="BepInEx.Unity.Mono" Version="6.0.0-be.*" IncludeAssets="compile"/>
+        <!-- BepInEx pulls in old stand-in copies of these. The game's own are in libs/. -->
+        <PackageReference Include="UnityEngine" Version="5.6.1" ExcludeAssets="all"/>
+        <PackageReference Include="Unity.InputSystem" Version="1.5.0" ExcludeAssets="all"/>
+        <!-- libs/ is already publicized by update-game-code.ps1 -->
+        <PackageReference Remove="BepInEx.AssemblyPublicizer.MSBuild"/>
+    </ItemGroup>
+
+    <!-- Game DLLs, refreshed by update-game-code.ps1. The game ships its own MonoMod and Cecil,
+         which would clash with the copies BepInEx brings. -->
+    <ItemGroup>
+        <Reference Include="$(StrippedLibs)\*.dll" Exclude="$(StrippedLibs)\MonoMod.*.dll;$(StrippedLibs)\Mono.Cecil*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="ConfigurationManager">
+            <HintPath>$(ConfigManagerPath)\ConfigurationManager-BepInEx6-Mono.dll</HintPath>
+        </Reference>
+        <Content Include="$(ConfigManagerPath)\ConfigurationManager-BepInEx6-Mono.dll">
+            <Link>ConfigurationManager-BepInEx6-Mono.dll</Link>
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </Content>
+    </ItemGroup>
+
+    <!-- Old project-local reference folder, no longer used -->
+    <ItemGroup>
+        <Compile Remove="libs\**"/>
+        <EmbeddedResource Remove="libs\**"/>
+        <None Remove="libs\**"/>
+    </ItemGroup>
+
+    <!-- Default all references to CopyLocal False -->
     <ItemDefinitionGroup>
         <Reference>
             <Private>False</Private>
@@ -33,131 +71,5 @@
             <Private>False</Private>
         </PackageReference>
     </ItemDefinitionGroup>
-
-    <Import Project="../../zip.target"/>
-
-    <ItemGroup>
-         <Reference Include="0Harmony">
-           <HintPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\core\0Harmony.dll</HintPath>
-         </Reference>
-<!--         <Reference Include="0Harmony20">-->
-<!--           <HintPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\core\0Harmony20.dll</HintPath>-->
-<!--         </Reference>-->
-<!--         <Reference Include="BepInEx">-->
-<!--           <HintPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\core\BepInEx.dll</HintPath>-->
-<!--         </Reference>-->
-         <Reference Include="BepInEx.Core">
-           <HintPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\core\BepInEx.Core.dll</HintPath>
-         </Reference>
-         <Reference Include="BepInEx.Preloader.Core">
-           <HintPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\core\BepInEx.Preloader.Core.dll</HintPath>
-         </Reference>
-         <Reference Include="BepInEx.Unity.Common">
-           <HintPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\core\BepInEx.Unity.Common.dll</HintPath>
-         </Reference>
-         <Reference Include="BepInEx.Unity.Mono">
-           <HintPath>G:\SteamLibrary\steamapps\common\Core Keeper\BepInEx\core\BepInEx.Unity.Mono.dll</HintPath>
-         </Reference>
-         <Reference Include="ConfigurationManager">
-            <HintPath>..\..\..\..\..\ZIPS\Custom ConfigManager BepInEx 5+6 Mono (use this)\ConfigurationManager-BepInEx6-Mono.dll</HintPath>
-        </Reference>
-         <Reference Include="Pug.Other">
-           <HintPath>libs\Pug.Other.dll</HintPath>
-         </Reference>
-         <Reference Include="Pug.UnityExtensions">
-           <HintPath>libs\Pug.UnityExtensions.dll</HintPath>
-         </Reference>
-         <Reference Include="PugRP">
-           <HintPath>libs\PugRP.dll</HintPath>
-         </Reference>
-         <Reference Include="Unity.Addressables">
-           <HintPath>libs\Unity.Addressables.dll</HintPath>
-         </Reference>
-         <Reference Include="Unity.Postprocessing.Runtime">
-           <HintPath>libs\Unity.Postprocessing.Runtime.dll</HintPath>
-         </Reference>
-         <Reference Include="Unity.RenderPipelines.Core.Runtime">
-           <HintPath>libs\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
-         </Reference>
-         <Reference Include="Unity.ResourceManager">
-           <HintPath>libs\Unity.ResourceManager.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine">
-           <HintPath>libs\UnityEngine.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.AnimationModule">
-           <HintPath>libs\UnityEngine.AnimationModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.AudioModule">
-           <HintPath>libs\UnityEngine.AudioModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.CoreModule">
-           <HintPath>libs\UnityEngine.CoreModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.CrashReportingModule">
-           <HintPath>libs\UnityEngine.CrashReportingModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.ImageConversionModule">
-           <HintPath>libs\UnityEngine.ImageConversionModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.IMGUIModule">
-           <HintPath>libs\UnityEngine.IMGUIModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.InputLegacyModule">
-           <HintPath>libs\UnityEngine.InputLegacyModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.JSONSerializeModule">
-           <HintPath>libs\UnityEngine.JSONSerializeModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.ParticleSystemModule">
-           <HintPath>libs\UnityEngine.ParticleSystemModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.PhysicsModule">
-           <HintPath>libs\UnityEngine.PhysicsModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.SharedInternalsModule">
-           <HintPath>libs\UnityEngine.SharedInternalsModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.SpriteMaskModule">
-           <HintPath>libs\UnityEngine.SpriteMaskModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.TextCoreFontEngineModule">
-           <HintPath>libs\UnityEngine.TextCoreFontEngineModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.TextRenderingModule">
-           <HintPath>libs\UnityEngine.TextRenderingModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.UI">
-           <HintPath>libs\UnityEngine.UI.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.UIElementsModule">
-           <HintPath>libs\UnityEngine.UIElementsModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.UIModule">
-           <HintPath>libs\UnityEngine.UIModule.dll</HintPath>
-         </Reference>
-         <Reference Include="UnityEngine.UnityWebRequestModule">
-           <HintPath>libs\UnityEngine.UnityWebRequestModule.dll</HintPath>
-         </Reference>
-    </ItemGroup>
-
-    <ItemGroup>
-        <Content Include="..\..\..\..\..\ZIPS\Custom ConfigManager BepInEx 5+6 Mono (use this)\ConfigurationManager-BepInEx6-Mono.dll">
-            <Link>ConfigurationManager-BepInEx6-Mono.dll</Link>
-            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-        </Content>
-    </ItemGroup>
-
-    <ItemGroup>
-        <Compile Remove="libs\**"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <EmbeddedResource Remove="libs\**"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <None Remove="libs\**"/>
-    </ItemGroup>
 
 </Project>
