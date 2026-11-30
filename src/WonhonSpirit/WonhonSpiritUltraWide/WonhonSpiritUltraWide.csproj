@@ -1,4 +1,37 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
+
+    <!--Base Settings-->
+    <PropertyGroup>
+
+        <Company>p1xel8ted</Company>
+        <Authors>p1xel8ted</Authors>
+        <IsPackable>false</IsPackable>
+        <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <NoWarn>CS1591</NoWarn>
+        <Nullable>disable</Nullable>
+    </PropertyGroup>
+
+    <!--Default all references to CopyLocal False.-->
+    <ItemDefinitionGroup>
+        <Reference>
+            <Private>False</Private>
+        </Reference>
+        <ProjectReference>
+            <Private>False</Private>
+        </ProjectReference>
+        <PackageReference>
+            <Private>False</Private>
+        </PackageReference>
+    </ItemDefinitionGroup>
+
+    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+        <DebugType>portable</DebugType>
+    </PropertyGroup>
+    <PropertyGroup>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+    </PropertyGroup>
 
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
@@ -15,7 +48,7 @@
         <RootNamespace>WonhonSpiritUltraWide</RootNamespace>
     </PropertyGroup>
 
-  <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
   
     <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
       <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
@@ -29,20 +62,12 @@
         <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile"/>
     </ItemGroup>
 
+ 
+
     <ItemGroup>
-      <Reference Include="Assembly-CSharp">
-        <HintPath>F:\Games\steamapps\common\Wonhon - A Vengeful Spirit\BepInEx\interop\Assembly-CSharp.dll</HintPath>
-      </Reference>
-      <Reference Include="Il2Cppmscorlib">
-        <HintPath>F:\Games\steamapps\common\Wonhon - A Vengeful Spirit\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.CoreModule">
-        <HintPath>F:\Games\steamapps\common\Wonhon - A Vengeful Spirit\BepInEx\interop\UnityEngine.CoreModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UI">
-        <HintPath>F:\Games\steamapps\common\Wonhon - A Vengeful Spirit\BepInEx\interop\UnityEngine.UI.dll</HintPath>
-      </Reference>
+        <Reference Include="$(InteropPath)\*.dll">
+            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
+        </Reference>
     </ItemGroup>
 
- 
 </Project>

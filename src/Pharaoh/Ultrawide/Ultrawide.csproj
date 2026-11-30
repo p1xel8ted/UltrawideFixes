@@ -1,4 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
+
+  <!--Default all references to CopyLocal False.-->
+  <ItemDefinitionGroup>
+    <Reference><Private>False</Private></Reference>
+    <ProjectReference><Private>False</Private></ProjectReference>
+    <PackageReference><Private>False</Private></PackageReference>
+  </ItemDefinitionGroup>
 
   <PropertyGroup>
     <TargetFramework>net481</TargetFramework>
@@ -26,19 +34,20 @@
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
     <DebugType>portable</DebugType>
-    <OutputPath>H:\Games\steamapps\common\Pharaoh A New Era\BepInEx\plugins</OutputPath>
+    <OutputPath>$(BepInExPluginsPath)</OutputPath>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <DebugType>portable</DebugType>
-    <OutputPath>H:\Games\steamapps\common\Pharaoh A New Era\BepInEx\plugins</OutputPath>
+    <OutputPath>$(BepInExPluginsPath)</OutputPath>
   </PropertyGroup>
+
+    <Import Project="../../zip.target"/>
 
   <ItemGroup>
     <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
     <PackageReference Include="BepInEx.Core" Version="5.4.21" />
     <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" />
-    <PackageReference Include="UnityEngine.Modules" Version="2020.1.1" IncludeAssets="compile" />
   </ItemGroup>
   
   <ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
@@ -72,16 +81,11 @@
     </None>
   </ItemGroup>
   
-  <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>..\libs\Assembly-CSharp.dll</HintPath>
-    </Reference>
-    <Reference Include="Sirenix.Serialization">
-      <HintPath>..\libs\Sirenix.Serialization.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.UI">
-      <HintPath>..\libs\UnityEngine.UI.dll</HintPath>
-    </Reference>
-  </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
 
 </Project>

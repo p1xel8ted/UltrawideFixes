@@ -1,6 +1,6 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UltraWide", "UltraWide\UltraWide.csproj", "{93CA6C43-6DBB-4A26-81DE-3B33662CABE1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Moonlighter", "Moonlighter\Moonlighter.csproj", "{93CA6C43-6DBB-4A26-81DE-3B33662CABE1}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

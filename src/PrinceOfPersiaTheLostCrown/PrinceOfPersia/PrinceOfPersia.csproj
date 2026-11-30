@@ -1,4 +1,37 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
+
+    <!--Base Settings-->
+    <PropertyGroup>
+
+        <Company>p1xel8ted</Company>
+        <Authors>p1xel8ted</Authors>
+        <IsPackable>false</IsPackable>
+        <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <NoWarn>CS1591</NoWarn>
+        <Nullable>disable</Nullable>
+    </PropertyGroup>
+
+    <!--Default all references to CopyLocal False.-->
+    <ItemDefinitionGroup>
+        <Reference>
+            <Private>False</Private>
+        </Reference>
+        <ProjectReference>
+            <Private>False</Private>
+        </ProjectReference>
+        <PackageReference>
+            <Private>False</Private>
+        </PackageReference>
+    </ItemDefinitionGroup>
+
+    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+        <DebugType>portable</DebugType>
+    </PropertyGroup>
+    <PropertyGroup>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+    </PropertyGroup>
 
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
@@ -15,7 +48,7 @@
         <RootNamespace>PrinceOfPersia</RootNamespace>
     </PropertyGroup>
 
-  <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
   
     <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
       <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
@@ -29,122 +62,12 @@
         <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile"/>
     </ItemGroup>
 
+   
+
     <ItemGroup>
-      <Reference Include="Alkawa.Core">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Alkawa.Core.dll</HintPath>
-      </Reference>
-      <Reference Include="Alkawa.Core.Platform">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Alkawa.Core.Platform.dll</HintPath>
-      </Reference>
-      <Reference Include="Alkawa.Engine">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Alkawa.Engine.dll</HintPath>
-      </Reference>
-      <Reference Include="Alkawa.Engine.Gfx">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Alkawa.Engine.Gfx.dll</HintPath>
-      </Reference>
-      <Reference Include="Alkawa.Gameplay">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Alkawa.Gameplay.dll</HintPath>
-      </Reference>
-      <Reference Include="Alkawa.GameSystems">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Alkawa.GameSystems.dll</HintPath>
-      </Reference>
-      <Reference Include="Alkawa.ObjectRegister">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Alkawa.ObjectRegister.dll</HintPath>
-      </Reference>
-      <Reference Include="Animancer">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Animancer.dll</HintPath>
-      </Reference>
-      <Reference Include="Il2Cppmscorlib">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
-      </Reference>
-      <Reference Include="NavMeshComponents">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\NavMeshComponents.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.2D.SpriteShape.Runtime">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.2D.SpriteShape.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Addressables">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.Addressables.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.InputSystem">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.InputSystem.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.InputSystem.PS5">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.InputSystem.PS5.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.InputSystem.Recorder">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.InputSystem.Recorder.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.RenderPipelines.Core.Runtime">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.RenderPipelines.Universal.Runtime">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.RenderPipelines.Universal.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ResourceManager">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.ResourceManager.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Splines">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.Splines.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Timeline">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\Unity.Timeline.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AIModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.AIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AnimationModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.AnimationModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AudioModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.AudioModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ClothModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.ClothModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.CoreModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.CoreModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.DirectorModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.DirectorModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.IMGUIModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.IMGUIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.InputLegacyModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.InputLegacyModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ParticleSystemModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.ParticleSystemModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.Physics2DModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.Physics2DModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.PhysicsModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.PhysicsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SharedInternalsModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.SharedInternalsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SpriteShapeModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.SpriteShapeModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TextRenderingModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.TextRenderingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UI">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.UI.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIElementsModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.UIElementsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.UIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VideoModule">
-        <HintPath>..\..\..\..\..\..\..\SteamLibrary\steamapps\common\Prince of Persia The Lost Crown\BepInEx\interop\UnityEngine.VideoModule.dll</HintPath>
-      </Reference>
+        <Reference Include="$(InteropPath)\*.dll">
+            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
+        </Reference>
     </ItemGroup>
 
-   
 </Project>

@@ -25,11 +25,10 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
 
-    <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
-        <PackageReference Remove="BepInEx.AssemblyPublicizer.MSBuild" />
     </ItemGroup>
 
     <ItemGroup>

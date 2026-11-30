@@ -1,4 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
 
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
@@ -30,17 +31,17 @@
         </PackageReference>
     </ItemDefinitionGroup>
 
-    <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
 
     <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
         <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
-        <OutputPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\plugins</OutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
     <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
         <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
-        <OutputPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\plugins</OutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
@@ -49,91 +50,9 @@
     </ItemGroup>
 
     <ItemGroup>
-      <Reference Include="Cinemachine">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Cinemachine.dll</HintPath>
-      </Reference>
-      <Reference Include="Il2Cppmscorlib">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
-      </Reference>
-      <Reference Include="SenseGame.Logic">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\SenseGame.Logic.dll</HintPath>
-      </Reference>
-      <Reference Include="SenseGame.MonoEx">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\SenseGame.MonoEx.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Addressables">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Unity.Addressables.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.InputSystem">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Unity.InputSystem.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.RenderPipelines.Core.Runtime">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.RenderPipelines.HighDefinition.Runtime">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Unity.RenderPipelines.HighDefinition.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ResourceManager">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Unity.ResourceManager.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Timeline">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\Unity.Timeline.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AIModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.AIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AnimationModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.AnimationModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AudioModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.AudioModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ClothModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.ClothModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.CoreModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.CoreModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.DirectorModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.DirectorModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.IMGUIModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.IMGUIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.InputLegacyModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.InputLegacyModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ParticleSystemModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.ParticleSystemModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.Physics2DModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.Physics2DModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.PhysicsModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.PhysicsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SharedInternalsModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.SharedInternalsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TerrainModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.TerrainModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TextRenderingModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.TextRenderingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UI">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.UI.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIElementsModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.UIElementsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.UIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VideoModule">
-        <HintPath>G:\SteamLibrary\steamapps\common\AI Limit\BepInEx\interop\UnityEngine.VideoModule.dll</HintPath>
-      </Reference>
+        <Reference Include="$(InteropPath)\*.dll">
+            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
+        </Reference>
     </ItemGroup>
-
 
 </Project>

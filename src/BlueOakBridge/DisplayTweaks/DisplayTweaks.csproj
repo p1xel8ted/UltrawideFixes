@@ -1,4 +1,44 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
+
+    <!--Base Settings-->
+    <PropertyGroup>
+        <Description>$(MSBuildProjectName)</Description>
+        <TargetFramework>netstandard2.1</TargetFramework>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <IsPackable>false</IsPackable>
+        <Authors>p1xel8ted</Authors>
+        <Company>$(Authors)</Company>
+        <Product>$(MSBuildProjectName)</Product>
+        <PackageId>$(MSBuildProjectName)</PackageId>
+
+    </PropertyGroup>
+
+    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+        <DebugType>portable</DebugType>
+    </PropertyGroup>
+
+    <!--Default all references to CopyLocal False.-->
+    <ItemDefinitionGroup>
+        <Reference>
+            <Private>False</Private>
+        </Reference>
+        <ProjectReference>
+            <Private>False</Private>
+        </ProjectReference>
+        <PackageReference>
+            <Private>False</Private>
+        </PackageReference>
+    </ItemDefinitionGroup>
+
+    <ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
+        <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
+    </ItemGroup>
   <PropertyGroup>
     <Version>0.1.1</Version>
     <AssemblyVersion>$(Version)</AssemblyVersion>
@@ -15,43 +55,14 @@
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)' == 'WIN' ">
     <DefineConstants>TRACE;WIN</DefineConstants>
-    <OutputPath>F:\Games\steamapps\common\SteamBuild\BepInEx\plugins\$(MSBuildProjectName)</OutputPath>
+    <OutputPath>$(BepInExPluginsPath)\$(MSBuildProjectName)</OutputPath>
     <Optimize Condition=" '$(Optimize)' == '' ">true</Optimize>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)' == 'OTHER' ">
     <DefineConstants>TRACE;OTHER</DefineConstants>
-    <OutputPath>F:\Games\steamapps\common\SteamBuild\BepInEx\plugins\$(MSBuildProjectName)</OutputPath>
+    <OutputPath>$(BepInExPluginsPath)\$(MSBuildProjectName)</OutputPath>
     <Optimize Condition=" '$(Optimize)' == '' ">true</Optimize>
   </PropertyGroup>
-  <ItemGroup>
-    <Reference Include="BlueOakBridge" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\BlueOakBridge.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.AudioModule" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.ImageConversionModule" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.ImageConversionModule.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.IMGUIModule" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.Physics2DModule" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.Physics2DModule.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.UI" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.UI.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.UIModule" publicize="true">
-      <HintPath>F:\Games\steamapps\common\SteamBuild\BlueOakBridge_Data\Managed\UnityEngine.UIModule.dll</HintPath>
-    </Reference>
-  </ItemGroup>
   <ItemGroup>
     <None Remove="21-9.jpg" />
     <None Remove="DisplayTweaks.csproj.DotSettings" />
@@ -66,6 +77,12 @@
     </Content>
   </ItemGroup>
 
-  <Import Project="..\other_zip.target" />
-  <Import Project="..\win_zip.target" />
+    <Import Project="../../zip.target"/>
+
+    <ItemGroup>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
+
 </Project>

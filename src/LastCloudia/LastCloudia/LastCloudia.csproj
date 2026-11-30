@@ -1,6 +1,35 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
 
+    <!--Base Settings-->
+    <PropertyGroup>
+
+        <Company>p1xel8ted</Company>
+        <Authors>p1xel8ted</Authors>
+        <IsPackable>false</IsPackable>
+        <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <NoWarn>CS1591</NoWarn>
+        <Nullable>disable</Nullable>
+    </PropertyGroup>
+
+    <!--Default all references to CopyLocal False.-->
+    <ItemDefinitionGroup>
+        <Reference>
+            <Private>False</Private>
+        </Reference>
+        <ProjectReference>
+            <Private>False</Private>
+        </ProjectReference>
+        <PackageReference>
+            <Private>False</Private>
+        </PackageReference>
+    </ItemDefinitionGroup>
+
+    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+        <DebugType>portable</DebugType>
+    </PropertyGroup>
+
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
         <AssemblyName>LastCloudiaUltraWide</AssemblyName>
@@ -17,7 +46,7 @@
         <OutputPath>$(BepInExPluginsPath)</OutputPath>
     </PropertyGroup>
 
-  <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
   
     <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
       <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>

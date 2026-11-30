@@ -139,8 +139,5 @@
       </Reference>
     </ItemGroup>
 
-    <ItemGroup>
-      <PackageReference Remove="BepInEx.AssemblyPublicizer.MSBuild" />
-    </ItemGroup>
     
 </Project>

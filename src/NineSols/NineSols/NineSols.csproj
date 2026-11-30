@@ -70,7 +70,6 @@
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.*"/>
-        <PackageReference Remove="BepInEx.AssemblyPublicizer.MSBuild" />
     </ItemGroup>
 
     <ItemGroup>

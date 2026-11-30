@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
 
   <!-- Base Settings -->
   <PropertyGroup>
@@ -25,11 +26,11 @@
 
   <!-- Output Paths -->
   <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-    <OutputPath>G:\SteamLibrary\steamapps\common\Darkest Dungeon® II\BepInEx\plugins\</OutputPath>
+    <OutputPath>$(BepInExPluginsPath)</OutputPath>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
-    <OutputPath>G:\SteamLibrary\steamapps\common\Darkest Dungeon® II\BepInEx\plugins\</OutputPath>
+    <OutputPath>$(BepInExPluginsPath)</OutputPath>
   </PropertyGroup>
 
   <!-- References -->
@@ -43,30 +44,13 @@
     <PackageReference Include="BepInEx.Core" Version="5.*" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Reference Include="IronCrown">
-      <HintPath>..\lib\IronCrown.dll</HintPath>
-    </Reference>
-    <Reference Include="Unity.RenderPipelines.Universal.Runtime">
-      <HintPath>..\lib\Unity.RenderPipelines.Universal.Runtime.dll</HintPath>
-    </Reference>
-    <Reference Include="Unity.TextMeshPro">
-      <HintPath>..\lib\Unity.TextMeshPro.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine">
-      <HintPath>..\lib\UnityEngine.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>..\lib\UnityEngine.CoreModule.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.UI">
-      <HintPath>..\lib\UnityEngine.UI.dll</HintPath>
-    </Reference>
-    <Reference Include="UnityEngine.VideoModule">
-      <HintPath>..\lib\UnityEngine.VideoModule.dll</HintPath>
-    </Reference>
-  </ItemGroup>
 
-  <Import Project="../../zip.target" />
+  <Import Project="../../zip.target"/>
+
+    <ItemGroup>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
 
 </Project>

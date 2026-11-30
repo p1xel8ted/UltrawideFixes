@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
 
     <PropertyGroup>
         <TargetFramework>netstandard2.1</TargetFramework>
@@ -15,7 +16,7 @@
             https://nuget.samboy.dev/v3/index.json
         </RestoreAdditionalProjectSources>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-        <OutputPath>E:\SteamLibrary\steamapps\common\CloverPit\BepInEx\plugins</OutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
         <DebugType>embedded</DebugType>
         <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
         <Deterministic>true</Deterministic>
@@ -34,275 +35,24 @@
         </PackageReference>
     </ItemDefinitionGroup>
 
-    <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
     
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
     </ItemGroup>
 
     <ItemGroup>
-        <Content Include="..\..\..\..\..\ZIPS\Custom ConfigManager BepInEx 5+6 Mono (use this)\ConfigurationManager-BepInEx5-Mono.dll">
+        <Content Include="$(ConfigManagerPath)\ConfigurationManager-BepInEx5-Mono.dll">
             <Link>ConfigurationManager-BepInEx5-Mono.dll</Link>
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </Content>
     </ItemGroup>
     
+
     <ItemGroup>
-      <Reference Include="Assembly-CSharp" publicize="true">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Assembly-CSharp.dll</HintPath>
-      </Reference>
-      <Reference Include="Assembly-CSharp-firstpass" publicize="true">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Assembly-CSharp-firstpass.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.2D.Animation.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.2D.Animation.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.2D.Common.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.2D.Common.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.2D.IK.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.2D.IK.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.2D.PixelPerfect">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.2D.PixelPerfect.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.2D.SpriteShape.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.2D.SpriteShape.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.2D.Tilemap.Extras">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.2D.Tilemap.Extras.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.InternalAPIEngineBridge.001">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.InternalAPIEngineBridge.001.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Postprocessing.Runtime" publicize="true">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.Postprocessing.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ProBuilder">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.ProBuilder.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ProBuilder.Csg">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.ProBuilder.Csg.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ProBuilder.KdTree">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.ProBuilder.KdTree.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ProBuilder.Poly2Tri">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.ProBuilder.Poly2Tri.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ProBuilder.Stl">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.ProBuilder.Stl.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Rendering.LightTransport.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.Rendering.LightTransport.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.RenderPipelines.Core.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.RenderPipelines.GPUDriven.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.RenderPipelines.GPUDriven.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.TextMeshPro">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.TextMeshPro.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.Timeline">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.Timeline.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.VisualScripting.Antlr3.Runtime">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.VisualScripting.Antlr3.Runtime.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.VisualScripting.Core">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.VisualScripting.Core.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.VisualScripting.Flow">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.VisualScripting.Flow.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.VisualScripting.State">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\Unity.VisualScripting.State.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AccessibilityModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.AccessibilityModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AIModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.AIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AMDModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.AMDModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AndroidJNIModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.AndroidJNIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AnimationModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.AnimationModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ARModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.ARModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AssetBundleModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.AssetBundleModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AudioModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ClothModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.ClothModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ClusterInputModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.ClusterInputModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ClusterRendererModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.ClusterRendererModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.CoreModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.CrashReportingModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.CrashReportingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.DirectorModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.DirectorModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.GameCenterModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.GameCenterModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.GridModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.GridModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ImageConversionModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.ImageConversionModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.IMGUIModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.InputForUIModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.InputForUIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.InputLegacyModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.JSONSerializeModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.JSONSerializeModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.LocalizationModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.LocalizationModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.MarshallingModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.MarshallingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.MultiplayerModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.MultiplayerModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.NVIDIAModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.NVIDIAModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ParticleSystemModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.ParticleSystemModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.PerformanceReportingModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.PerformanceReportingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.Physics2DModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.Physics2DModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.PhysicsModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.ScreenCaptureModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.ScreenCaptureModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SharedInternalsModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.SharedInternalsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SpriteMaskModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.SpriteMaskModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SpriteShapeModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.SpriteShapeModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.StreamingModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.StreamingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SubstanceModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.SubstanceModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SubsystemsModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.SubsystemsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TerrainModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.TerrainModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TerrainPhysicsModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.TerrainPhysicsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TextCoreFontEngineModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.TextCoreFontEngineModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TextCoreTextEngineModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.TextCoreTextEngineModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TextRenderingModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TilemapModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.TilemapModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UI" publicize="true">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UI.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIElementsModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UIElementsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityAnalyticsCommonModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityAnalyticsCommonModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityAnalyticsModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityAnalyticsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityConnectModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityConnectModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityWebRequestAssetBundleModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityWebRequestAssetBundleModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityWebRequestAudioModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityWebRequestAudioModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityWebRequestModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityWebRequestModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityWebRequestTextureModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityWebRequestTextureModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityWebRequestWWWModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.UnityWebRequestWWWModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VehiclesModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.VehiclesModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VFXModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.VFXModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VideoModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.VideoModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VirtualTexturingModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.VirtualTexturingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VRModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.VRModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.WindModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.WindModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.XRModule">
-        <HintPath>E:\SteamLibrary\steamapps\common\CloverPit\CloverPit_Data\Managed\UnityEngine.XRModule.dll</HintPath>
-      </Reference>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
     </ItemGroup>
 
 </Project>

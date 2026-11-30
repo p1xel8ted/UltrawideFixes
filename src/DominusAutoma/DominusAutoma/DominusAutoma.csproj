@@ -22,7 +22,7 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
 
-    <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
@@ -30,32 +30,8 @@
 
     <ItemGroup>
         <!-- Game assemblies -->
-        <Reference Include="Assembly-CSharp">
-            <HintPath>$(ManagedPath)\Assembly-CSharp.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="RPGUI">
-            <HintPath>$(ManagedPath)\RPGUI.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
 
         <!-- Core Unity modules -->
-        <Reference Include="UnityEngine">
-            <HintPath>$(ManagedPath)\UnityEngine.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.CoreModule">
-            <HintPath>$(ManagedPath)\UnityEngine.CoreModule.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.IMGUIModule">
-            <HintPath>$(ManagedPath)\UnityEngine.IMGUIModule.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.UI">
-            <HintPath>$(ManagedPath)\UnityEngine.UI.dll</HintPath>
-            <publicize>true</publicize>
-        </Reference>
     </ItemGroup>
 
     <!-- Default all references to CopyLocal False -->
@@ -70,5 +46,11 @@
             <Private>False</Private>
         </PackageReference>
     </ItemDefinitionGroup>
+
+    <ItemGroup>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
 
 </Project>

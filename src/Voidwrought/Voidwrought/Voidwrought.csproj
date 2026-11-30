@@ -1,6 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
 
+  <!--Base Settings-->
+  <PropertyGroup>
+    <TargetFramework>netstandard21</TargetFramework>
+      <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <RestoreAdditionalProjectSources>
+      https://api.nuget.org/v3/index.json;
+      https://nuget.bepinex.dev/v3/index.json;
+      https://nuget.samboy.dev/v3/index.json
+    </RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <!--Default all references to CopyLocal False.-->
+  <ItemDefinitionGroup>
+    <Reference><Private>False</Private></Reference>
+    <ProjectReference><Private>False</Private></ProjectReference>
+    <PackageReference><Private>False</Private></PackageReference>
+  </ItemDefinitionGroup>
+
   <PropertyGroup>
     <Product>Voidwrought Ultra-Wide</Product>
     <AssemblyName>Voidwrought Ultra-Wide</AssemblyName>

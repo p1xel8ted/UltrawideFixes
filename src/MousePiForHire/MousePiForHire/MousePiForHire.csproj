@@ -25,12 +25,8 @@
         <ImplicitUsings>enable</ImplicitUsings>
     </PropertyGroup>
 
-    <Import Project="../zip.target" />
+    <Import Project="../../zip.target"/>
 
-    <ItemGroup>
-        <PackageReference Remove="BepInEx.AssemblyPublicizer.MSBuild" />
-    </ItemGroup>
-    
     <ItemGroup>
         <Reference Include="$(MSBuildProjectDirectory)\..\libs\bepinex\*.dll" Exclude="$(MSBuildProjectDirectory)\..\libs\bepinex\0Harmony20.dll">
             <HintPath>$(MSBuildProjectDirectory)\..\libs\bepinex\%(Filename)%(Extension)</HintPath>

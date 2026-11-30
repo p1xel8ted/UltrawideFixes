@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
 
     <!-- Base Settings -->
     <PropertyGroup>
@@ -11,7 +12,7 @@
         <IsPackable>false</IsPackable>
         <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-        <NoWarn>Publicizer001,CS1591</NoWarn>
+        <NoWarn>CS1591</NoWarn>
         <Nullable>disable</Nullable>
         <AssemblyName>SnufkinUltraWide</AssemblyName>
         <Description>Snufkin: Melody of Moominvalley Ultra-Wide</Description>
@@ -43,13 +44,13 @@
     <!-- Debug Configuration -->
     <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
         <DebugType>portable</DebugType>
-        <OutputPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\plugins</OutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
         <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
     </PropertyGroup>
 
     <!-- Release Configuration -->
     <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
-        <OutputPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\plugins</OutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
         <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
     </PropertyGroup>
 
@@ -57,64 +58,14 @@
     <ItemGroup>
         <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile" />
     </ItemGroup>
-    <ItemGroup>
-      <Reference Include="Il2Cppmscorlib">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
-      </Reference>
-      <Reference Include="Unity.ResourceManager">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\Unity.ResourceManager.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AIModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.AIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AnimationModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.AnimationModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.AudioModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.AudioModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.CoreModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.CoreModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.IMGUIModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.IMGUIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.InputLegacyModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.InputLegacyModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.Physics2DModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.Physics2DModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.PhysicsModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.PhysicsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.SharedInternalsModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.SharedInternalsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.TextRenderingModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.TextRenderingModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UI">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.UI.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIElementsModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.UIElementsModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UIModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.UIModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.UnityWebRequestModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.UnityWebRequestModule.dll</HintPath>
-      </Reference>
-      <Reference Include="UnityEngine.VideoModule">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\UnityEngine.VideoModule.dll</HintPath>
-      </Reference>
-      <Reference Include="_HyperGamesLibrary">
-        <HintPath>G:\FitGirl\Snufkin - Melody of Moominvalley\BepInEx\interop\_HyperGamesLibrary.dll</HintPath>
-      </Reference>
-    </ItemGroup>
 
     <!-- Import Custom Targets -->
-    <Import Project="../zip.target" />
+    <Import Project="../../zip.target"/>
+
+    <ItemGroup>
+        <Reference Include="$(InteropPath)\*.dll">
+            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
 
 </Project>

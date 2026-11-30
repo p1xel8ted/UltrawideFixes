@@ -52,80 +52,9 @@
         
         <Reference Include="ConfigurationManager-BepInEx5-Mono.dll">
             <HintPath>$(ConfigManagerPath)\ConfigurationManager-BepInEx5-Mono.dll</HintPath>
-            <publicize>True</publicize>
         </Reference>
     </ItemGroup>
 
-    <ItemGroup>
-        <Reference Include="Platypus.Core">
-            <HintPath>$(ManagedPath)\Platypus.Core.dll</HintPath>
-            <publicize>True</publicize>
-        </Reference>
-        <Reference Include="Tools">
-            <HintPath>$(ManagedPath)\Tools.dll</HintPath>
-            <publicize>True</publicize>
-        </Reference>
-        <Reference Include="Platypus">
-            <HintPath>$(ManagedPath)\Platypus.dll</HintPath>
-            <publicize>True</publicize>
-        </Reference>
-        <Reference Include="Assembly-CSharp">
-            <HintPath>$(ManagedPath)\Assembly-CSharp.dll</HintPath>
-            <publicize>True</publicize>
-        </Reference>
-        <Reference Include="Unity.TextMeshPro">
-            <HintPath>$(ManagedPath)\Unity.TextMeshPro.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine">
-            <HintPath>$(ManagedPath)\UnityEngine.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.AnimationModule">
-            <HintPath>$(ManagedPath)\UnityEngine.AnimationModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.AudioModule">
-            <HintPath>$(ManagedPath)\UnityEngine.AudioModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.CoreModule">
-            <HintPath>$(ManagedPath)\UnityEngine.CoreModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.ImageConversionModule">
-            <HintPath>$(ManagedPath)\UnityEngine.ImageConversionModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.IMGUIModule">
-            <HintPath>$(ManagedPath)\UnityEngine.IMGUIModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.InputLegacyModule">
-            <HintPath>$(ManagedPath)\UnityEngine.InputLegacyModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.ParticleSystemModule">
-            <HintPath>$(ManagedPath)\UnityEngine.ParticleSystemModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.Physics2DModule">
-            <HintPath>$(ManagedPath)\UnityEngine.Physics2DModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.PhysicsModule">
-            <HintPath>$(ManagedPath)\UnityEngine.PhysicsModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.SharedInternalsModule">
-            <HintPath>$(ManagedPath)\UnityEngine.SharedInternalsModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.SpriteShapeModule">
-            <HintPath>$(ManagedPath)\UnityEngine.SpriteShapeModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.TextRenderingModule">
-            <HintPath>$(ManagedPath)\UnityEngine.TextRenderingModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.TilemapModule">
-            <HintPath>$(ManagedPath)\UnityEngine.TilemapModule.dll</HintPath>
-        </Reference>
-        <Reference Include="UnityEngine.UI">
-            <HintPath>$(ManagedPath)\UnityEngine.UI.dll</HintPath>
-            <publicize>True</publicize>
-        </Reference>
-        <Reference Include="UnityEngine.UIModule">
-            <HintPath>$(ManagedPath)\UnityEngine.UIModule.dll</HintPath>
-        </Reference>
-    </ItemGroup>
 
     <ItemGroup>
       <None Remove="Images\char_menu_bg1_fixed.png" />
@@ -145,5 +74,11 @@
         <Message Importance="High" Text="StrippedLibs=$(StrippedLibs)"/>
         <Message Importance="High" Text="ConfigManagerPath=$(ConfigManagerPath)"/>
     </Target>
+
+    <ItemGroup>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
 
 </Project>

@@ -20,7 +20,7 @@
         <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
         <Deterministic>true</Deterministic>
         <IsPackable>false</IsPackable>
-        <OutputPath>$(ModsOutputPath)</OutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
@@ -36,16 +36,16 @@
         </PackageReference>
     </ItemDefinitionGroup>
 
-    <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.755" IncludeAssets="compile"/>
     </ItemGroup>
 
     <ItemGroup>
-      <Reference Include="$(Il2CppAssembliesPath)\*.dll">
-        <HintPath>$(Il2CppAssembliesPath)\%(Filename)%(Extension)</HintPath>
-      </Reference>
+        <Reference Include="$(InteropPath)\*.dll">
+            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
+        </Reference>
     </ItemGroup>
 
 </Project>

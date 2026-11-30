@@ -31,19 +31,17 @@
 
   </PropertyGroup>
   
+
   <ItemGroup>
     <Reference Include="$(DuckovPath)$(SubPath)TeamSoda.*">
       <Private>False</Private>
       <copylocal>False</copylocal>
-      <publicize>true</publicize>
     </Reference>
     <Reference Include="$(DuckovPath)$(SubPath)ItemStatsSystem.dll">
-      <publicize>true</publicize>
       <Private>False</Private>
       <copylocal>False</copylocal>
     </Reference>
     <Reference Include="$(DuckovPath)$(SubPath)Unity*">
-      <publicize>true</publicize>
       <Private>False</Private>
       <copylocal>False</copylocal>
     </Reference>
@@ -54,7 +52,6 @@
     </Reference>
     <Reference Include="$(DuckovPath)$(SubPath)LeTai.*">
       <Private>False</Private>
-      <publicize>true</publicize>
       <copylocal>False</copylocal>
     </Reference>
   </ItemGroup>

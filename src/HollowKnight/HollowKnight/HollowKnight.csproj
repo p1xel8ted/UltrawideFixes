@@ -34,7 +34,7 @@
         </PackageReference>
     </ItemDefinitionGroup>
 
-    <Import Project="../zip.target"/>
+    <Import Project="../../zip.target"/>
     <ItemGroup>
         <Content Include="$(ConfigManagerPath)\ConfigurationManager-BepInEx5-Mono.dll">
             <Link>ConfigurationManager-BepInEx5-Mono.dll</Link>
@@ -44,7 +44,6 @@
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
-        <PackageReference Remove="BepInEx.AssemblyPublicizer.MSBuild" />
     </ItemGroup>
 
     <ItemGroup>
