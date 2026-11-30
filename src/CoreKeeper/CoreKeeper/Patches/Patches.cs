@@ -37,16 +37,7 @@ public static class Patches
     public static void PugCamera_OnEnable(PugCamera __instance)
     {
         __instance.m_maxOutputWidth = Plugin.MaxUiWidth;
-        if (Plugin.MatchAspectRatio.Value)
-        {
-            __instance.SetPreferredOutputMode(OutputMode.MatchAspect);
-        }
-        else
-        {
-            __instance.SetPreferredOutputMode(OutputMode.Fixed);
-            __instance.outputWidth = Plugin.CustomWidth;
-        }
-        
+        __instance.SetPreferredOutputMode(OutputMode.MatchAspect);
     }
 
     [HarmonyPrefix]
@@ -145,6 +136,12 @@ public static class Patches
         float2 cameraPos,
         int2 subMapSize)
     {
+        if (Plugin.ExtendedGround)
+        {
+            __instance.CheckedStateRef.Dependency.Complete();
+            return ExtendedGround.GatherTileUpdates(tileUpdatesLocal, cameraPos);
+        }
+
         if (Plugin.GroundHalfTiles <= Plugin.DefaultGroundHalfTiles) return true;
 
         // The game's version runs in the background after the earlier steps. Here they have to be finished first.

@@ -28,7 +28,6 @@ public class Plugin : BaseUnityPlugin
     internal static ConfigEntry<string> Resolution { get; private set; }
 
 
-    internal static ConfigEntry<bool> MatchAspectRatio { get; private set; }
     private static bool RequiresUpdate { get; set; }
 
 
@@ -44,7 +43,13 @@ public class Plugin : BaseUnityPlugin
 #endif
 
         SetupDisplayConfigurations(); //01
-        SetupAspectConfigurations(); //02
+
+        ExtendedGroundSetting = Config.Bind("02. Experimental", "Extended Ground", false,
+            new ConfigDescription(
+                "Experimental. The host sends extra ground to the left and right, so 32:9 and 48:9 screens get the full view without zooming in. " +
+                "Works in single player, or when the host and every player have this on. " +
+                "A player without it will see broken ground in a world whose host has it on.\n" +
+                "After changing this, go back to the main menu and load your world again."));
 
 
         RequiresUpdate = true;
@@ -56,7 +61,6 @@ public class Plugin : BaseUnityPlugin
         Log.LogInfo($"Plugin {PluginName} is loaded!");
     }
 
-    internal static ConfigEntry<int> CustomViewPortWidth { get; private set; }
 
     private const int ViewPortHeight = 270;
 
@@ -64,6 +68,20 @@ public class Plugin : BaseUnityPlugin
     // it are drawn wrong until their neighbours arrive. 896 pixels is 56 tiles, which keeps four tiles
     // each side off screen. Screens wider than that are filled by zooming in a little instead.
     internal const int MaxViewPortWidth = 896;
+
+    // Experimental: with extra strips of ground from the host the view can go to 90 tiles, a full 48:9.
+    private const int ExtendedViewPortWidth = 1440;
+
+    private static ConfigEntry<bool> ExtendedGroundSetting { get; set; }
+    internal static bool ExtendedGround => ExtendedGroundSetting.Value;
+
+    // The last frame the extra strips of ground turned up. A host without the setting never sends them.
+    internal static int SideGroundSeenFrame { get; set; } = -1000;
+
+    // When this game is the host the extra strips are certain to come, so there is no need to wait for them.
+    private static bool SideGroundComing => (Manager.main && Manager.ecs && Manager.ecs.ServerWorld is { IsCreated: true }) || Time.frameCount - SideGroundSeenFrame < 120;
+
+    private static int WorldWidthLimit => ExtendedGround && SideGroundComing ? ExtendedViewPortWidth : MaxViewPortWidth;
 
     // Menus and the HUD have no such limit.
     internal const int MaxUiWidth = 4096;
@@ -80,9 +98,9 @@ public class Plugin : BaseUnityPlugin
     private static int GetHeight()
     {
         var aspect = Resolutions.MainWidth / (float)Resolutions.MainHeight;
-        if (aspect * ViewPortHeight <= MaxViewPortWidth) return ViewPortHeight;
+        if (aspect * ViewPortHeight <= WorldWidthLimit) return ViewPortHeight;
 
-        var height = Mathf.FloorToInt(MaxViewPortWidth / aspect);
+        var height = Mathf.FloorToInt(WorldWidthLimit / aspect);
         return height % 2 != 0 ? height - 1 : height;
     }
 
@@ -93,8 +111,18 @@ public class Plugin : BaseUnityPlugin
     {
         if (!cam) return;
 
-        cam.m_maxOutputWidth = MaxViewPortWidth;
-        cam.m_outputHeight = MatchAspectRatio.Value ? GetHeight() : ViewPortHeight;
+        // The main menu is drawn by the same camera. There is no ground to run out of there, so leave
+        // it at full height or the zoom cuts the top and bottom off the title screen.
+        var scene = Manager.main ? Manager.main.currentSceneHandler : null;
+        if (scene == null || !scene.isInGame)
+        {
+            cam.m_maxOutputWidth = MaxUiWidth;
+            cam.m_outputHeight = ViewPortHeight;
+            return;
+        }
+
+        cam.m_maxOutputWidth = WorldWidthLimit;
+        cam.m_outputHeight = GetHeight();
         WidenLighting(cam);
     }
 
@@ -176,17 +204,14 @@ public class Plugin : BaseUnityPlugin
 
     private static int GetWidth()
     {
-        var num = Mathf.Clamp(Mathf.CeilToInt(Resolutions.MainWidth / (float)Resolutions.MainHeight * ViewPortHeight), 360, MaxViewPortWidth);
+        var num = Mathf.Clamp(Mathf.CeilToInt(Resolutions.MainWidth / (float)Resolutions.MainHeight * ViewPortHeight), 360, WorldWidthLimit);
         return num % 2 != 0 ? num + 1 : num;
     }
 
     // The game draws ground this many tiles either side of the camera.
     internal const int DefaultGroundHalfTiles = 20;
 
-    private static float HalfScreenTiles => (MatchAspectRatio.Value ? GetWidth() : CustomWidth) / PixelsPerTile / 2f;
-
-    // The game's own widths are always even.
-    internal static int CustomWidth => CustomViewPortWidth.Value & ~1;
+    private static float HalfScreenTiles => GetWidth() / PixelsPerTile / 2f;
 
     /// <summary>
     /// How many tiles of ground to draw either side of the camera. The game's 20 suits its own
@@ -205,26 +230,7 @@ public class Plugin : BaseUnityPlugin
     // How much further out, left and right, creatures and objects are sent than the game's 30 tile screen.
     // Sized for the widest view the mod allows, not this screen, because in multiplayer the host sets it
     // for everyone and can't know how wide the other players' screens are.
-    internal const float ExtraSideTiles = MaxViewPortWidth / PixelsPerTile / 2f - AssumedHalfScreenTiles;
-
-    private void SetupAspectConfigurations()
-    {
-        var width = GetWidth();
-        MatchAspectRatio = Config.Bind("02. Viewable Area", "Match Aspect Ratio", true,
-            new ConfigDescription(
-                "On: the game world fills your screen, so you see more to the left and right. " +
-                "The game can only show so much ground at once, so on screens wider than about 3.3:1 (32:9 for example) " +
-                "the picture also zooms in a little to fill the screen without bars or stretching.\n" +
-                "Off: the world is as wide as the Viewable Area setting below.", null, new ConfigurationManagerAttributes { Order = 99 }));
-
-        MatchAspectRatio.SettingChanged += UpdateCameras;
-        CustomViewPortWidth = Config.Bind("02. Viewable Area", "Viewable Area", width, new ConfigDescription(
-            "Only used when Match Aspect Ratio is off. How wide the game world is, in the game's own pixels. " +
-            "There are 16 to a tile and 480 is the game's normal view. " +
-            "If the width does not suit the shape of your screen, black bars fill the rest.",
-            new AcceptableValueRange<int>(360, MaxViewPortWidth), new ConfigurationManagerAttributes { Order = 98 }));
-        CustomViewPortWidth.SettingChanged += UpdateCameras;
-    }
+    internal static float ExtraSideTiles => (ExtendedGround ? ExtendedViewPortWidth : MaxViewPortWidth) / PixelsPerTile / 2f - AssumedHalfScreenTiles;
 
     private static void UpdateCameras(object sender, EventArgs e)
     {
@@ -232,15 +238,7 @@ public class Plugin : BaseUnityPlugin
         foreach (var cam in cameras)
         {
             cam.m_maxOutputWidth = MaxUiWidth;
-            if (MatchAspectRatio.Value)
-            {
-                cam.SetPreferredOutputMode(OutputMode.MatchAspect);
-            }
-            else
-            {
-                cam.SetPreferredOutputMode(OutputMode.Fixed);
-                cam.outputWidth = CustomWidth;
-            }
+            cam.SetPreferredOutputMode(OutputMode.MatchAspect);
         }
 
         if (Manager.main && Manager.camera)

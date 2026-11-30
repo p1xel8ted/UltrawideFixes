@@ -40,6 +40,10 @@ public static class Resolutions
     /// <summary>
     /// Gets the currently selected resolution based on plugin settings or falls back to the native resolution.
     /// </summary>
+#if DEBUG
+    internal static bool Testing => Plugin.SixteenTenTesting.Value || Plugin.ThirtyTwoNineTesting.Value || Plugin.FourtyEightNineTesting.Value;
+#endif
+
     internal static Resolution SelectedResolution
     {
         get

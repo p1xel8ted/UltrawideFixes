@@ -26,6 +26,13 @@ public static class ScreenResolution
     {
         width = ChosenResolution.width;
         height = ChosenResolution.height;
+#if DEBUG
+        // Test sizes are smaller than the monitor, so show them in a window.
+        if (Resolutions.Testing)
+        {
+            fullscreen = false;
+        }
+#endif
     }
 
     /// <summary>
@@ -40,6 +47,13 @@ public static class ScreenResolution
     {
         width = ChosenResolution.width;
         height = ChosenResolution.height;
+#if DEBUG
+        // Test sizes are smaller than the monitor, so show them in a window.
+        if (Resolutions.Testing)
+        {
+            fullscreen = false;
+        }
+#endif
     }
 
     /// <summary>
@@ -54,6 +68,13 @@ public static class ScreenResolution
     {
         width = ChosenResolution.width;
         height = ChosenResolution.height;
+#if DEBUG
+        // Test sizes are smaller than the monitor, so show them in a window.
+        if (Resolutions.Testing)
+        {
+            fullscreenMode = FullScreenMode.Windowed;
+        }
+#endif
     }
 
     /// <summary>
@@ -69,6 +90,13 @@ public static class ScreenResolution
     {
         width = ChosenResolution.width;
         height = ChosenResolution.height;
+#if DEBUG
+        // Test sizes are smaller than the monitor, so show them in a window.
+        if (Resolutions.Testing)
+        {
+            fullscreenMode = FullScreenMode.Windowed;
+        }
+#endif
     }
     
     /// <summary>
@@ -84,5 +112,12 @@ public static class ScreenResolution
     {
         width = ChosenResolution.width;
         height = ChosenResolution.height;
+#if DEBUG
+        // Test sizes are smaller than the monitor, so show them in a window.
+        if (Resolutions.Testing)
+        {
+            fullscreenMode = FullScreenMode.Windowed;
+        }
+#endif
     }
 }
