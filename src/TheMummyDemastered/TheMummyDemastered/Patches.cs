@@ -8,35 +8,17 @@ public static class Patches
 {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), [typeof(int), typeof(int), typeof(bool), typeof(int)])]
-    public static void Screen_SetResolution_WithRefresh(ref int width, ref int height, ref bool fullscreen, ref int preferredRefreshRate)
+    public static void Screen_SetResolution_WithRefresh(ref int preferredRefreshRate)
     {
-        var w = DisplayMetrics.MainWidth;
-        var h = DisplayMetrics.MainHeight;
-        Plugin.Log.LogInfo($"Screen.SetResolution({width}x{height}, fs={fullscreen}, refresh={preferredRefreshRate}) -> ({w}x{h}, fs=true)");
-        width = w;
-        height = h;
-        fullscreen = true;
+        preferredRefreshRate = 0;
     }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), [typeof(int), typeof(int), typeof(bool)])]
-    public static void Screen_SetResolution(ref int width, ref int height, ref bool fullscreen)
-    {
-        var w = DisplayMetrics.MainWidth;
-        var h = DisplayMetrics.MainHeight;
-        Plugin.Log.LogInfo($"Screen.SetResolution({width}x{height}, fs={fullscreen}) -> ({w}x{h}, fs=true)");
-        width = w;
-        height = h;
-        fullscreen = true;
-    }
-
     
     // Set to true while ProCamera2DRooms is clamping the view to fit a specific room
     // (either explicitly via ScaleCameraToFit/Zoom, or because the room is wider than our
     // display). While true, the orthoSize getter skips the PositiveScaleFactor multiplier
     // so the game's intended room framing isn't inflated past the room's bounds.
     private static bool s_roomConstrainingSize;
-
+    
     [HarmonyPrefix]
     [HarmonyPatch(typeof(ProCamera2DRooms), nameof(ProCamera2DRooms.TransitionToRoom))]
     public static void ProCamera2DRooms_TransitionToRoom_Prefix(Room room)
@@ -46,16 +28,16 @@ public static class Patches
             s_roomConstrainingSize = false;
             return;
         }
-
+    
         var w = room.Dimensions.width;
         var h = room.Dimensions.height;
         var roomAspect = h > 0f ? w / h : 0f;
         var roomIsWide = roomAspect >= DisplayMetrics.NativeAspect;
         s_roomConstrainingSize = room.ScaleCameraToFit || room.Zoom || roomIsWide;
-
+    
         Plugin.Log.LogInfo($"ProCamera2DRooms.TransitionToRoom: id='{room.ID}' dims={w:F2}x{h:F2} aspect={roomAspect:F3} scaleToFit={room.ScaleCameraToFit} zoom={room.Zoom} -> constraining={s_roomConstrainingSize}");
     }
-
+    
     [HarmonyPrefix]
     [HarmonyPatch(typeof(ProCamera2DRooms), nameof(ProCamera2DRooms.ExitRoom))]
     public static void ProCamera2DRooms_ExitRoom_Prefix()
@@ -64,6 +46,7 @@ public static class Patches
         {
             Plugin.Log.LogInfo("ProCamera2DRooms.ExitRoom: clearing room-constraining flag");
         }
+    
         s_roomConstrainingSize = false;
     }
 
@@ -111,7 +94,7 @@ public static class Patches
 
                 var amin = child.anchorMin;
                 var amax = child.anchorMax;
-                var isFullStretch = amin.x <= 0.01f && amin.y <= 0.01f && amax.x >= 0.99f && amax.y >= 0.99f;
+                var isFullStretch = amin is { x: <= 0.01f, y: <= 0.01f } && amax is { x: >= 0.99f, y: >= 0.99f };
                 if (!isFullStretch) continue;
 
                 ApplyPillarbox(child.gameObject, $"{canvas.name}/{child.name}");
@@ -128,6 +111,7 @@ public static class Patches
             Plugin.Log.LogInfo($"CinematicController.Start: '{pathLabel}' already has AspectRatioFitter (ratio={existing.aspectRatio:F4}) - skipping");
             return;
         }
+
         var arf = go.AddComponent<AspectRatioFitter>();
         arf.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
         arf.aspectRatio = DisplayMetrics.NativeAspect;
@@ -166,10 +150,34 @@ public static class Patches
             names.Add(cur.name);
             cur = cur.parent;
         }
+
         names.Reverse();
         return string.Join("/", names.ToArray());
     }
 
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(UiUtils), nameof(UiUtils.FindClosestResolution))]
+    public static void UiUtils_FindClosestResolution(ref List<string> resolutions, ref int width, ref int height)
+    {
+        width = Display.main.systemWidth;
+        height = Display.main.systemHeight;
+        var newResolutions = new List<string>
+        {
+            $"{width}x{height}",
+            $"{width}x{height}",
+            $"{width}x{height}",
+            "3200 x 600",
+            "3200 x 900"
+            // $"{Mathf.RoundToInt(height * DisplayMetrics.NativeAspect)}x{height}"
+        };
+        resolutions.Clear();
+        resolutions.AddRange(newResolutions);
+        foreach (var resolution in newResolutions)
+        {
+            Plugin.Log.LogInfo($"UiUtils.FindClosestResolution: added '{resolution}' to resolutions list");
+        }
+    }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(SplashScreen), nameof(SplashScreen.Start))]
@@ -182,16 +190,52 @@ public static class Patches
         return false;
     }
 
+    private static readonly HashSet<int> _canvasScalerLogged = [];
+
+    private const string Sinai = "sinai";
+
     // UI scaling. Expand keeps UI anchored to the 16:9 safe area on ultrawide instead of stretching it horizontally.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
     public static void CanvasScaler_OnEnable(CanvasScaler __instance)
     {
-        if (__instance.screenMatchMode == CanvasScaler.ScreenMatchMode.Expand) return;
+        if (__instance.name.IndexOf(Sinai, StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            if (_canvasScalerLogged.Add(__instance.GetInstanceID()))
+            {
+                Plugin.Log.LogInfo($"[CanvasScaler] '{__instance.name}': skipped (UnityExplorer-owned).");
+            }
 
-        Plugin.Log.LogInfo($"CanvasScaler '{__instance.name}': screenMatchMode {__instance.screenMatchMode} -> Expand");
+            return;
+        }
 
-        __instance.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        if (__instance.name == "UI")
+        {
+            var bg = __instance.transform.Find("FileSelectBg");
+            if (bg)
+            {
+                bg.localScale = new Vector3(DisplayMetrics.PositiveScaleFactor, 1f, 1f);
+            }
+        }
+
+        if (__instance.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight && Mathf.Approximately(__instance.matchWidthOrHeight, 1f))
+        {
+            if (_canvasScalerLogged.Add(__instance.GetInstanceID()))
+            {
+                Plugin.Log.LogInfo($"[CanvasScaler] '{__instance.name}': already MatchWidthOrHeight/1.0, no change.");
+            }
+
+            return;
+        }
+
+        var beforeMode = __instance.screenMatchMode;
+        var beforeMatch = __instance.matchWidthOrHeight;
+        __instance.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        __instance.matchWidthOrHeight = 1f;
+        if (_canvasScalerLogged.Add(__instance.GetInstanceID()))
+        {
+            Plugin.Log.LogInfo($"[CanvasScaler] '{__instance.name}': {beforeMode}/{beforeMatch:F2} -> MatchWidthOrHeight/1.0");
+        }
     }
 
     // Hud.FixedUpdate writes localPosition every frame as m_*BasePos + slide-in offset. Set the base
@@ -220,7 +264,7 @@ public static class Patches
         var fromCinematic = frames != null && frames.Any(f =>
         {
             var t = f.GetMethod()?.DeclaringType;
-            return t != null && (t.Name.Contains("Cinematic") || t.FullName.Contains("Cinematic"));
+            return t is { FullName: not null } && (t.Name.Contains("Cinematic") || t.FullName.Contains("Cinematic"));
         });
 
         if (fromCinematic) return true; // let cinematics hide it
@@ -228,5 +272,4 @@ public static class Patches
         Plugin.Log.LogInfo("Hud.setMinimapVisible(false) skipped (not from cinematic)");
         return false; // skip original method; leave enterT.targetPos alone
     }
-
 }

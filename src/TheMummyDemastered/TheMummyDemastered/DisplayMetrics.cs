@@ -1,36 +1,27 @@
+using System.Linq;
+
 namespace TheMummyDemastered;
 
-/// <summary>
-/// Caches the primary display's native resolution and aspect ratio at startup.
-/// </summary>
+// Display info, read once on first use. Used wherever a patch needs the player's actual screen
+// size or aspect (resolution list, aspect fitters, etc.).
 internal static class DisplayMetrics
 {
-    /// <summary>Native width of the primary display in pixels.</summary>
-    internal static int MainWidth { get; private set; }
+    // internal static readonly int NativeSystemWidth = Display.main.systemWidth;
+    // internal static readonly int NativeSystemHeight = Display.main.systemHeight;
+    // internal static readonly float NativeSystemAspect = NativeSystemWidth / (float)NativeSystemHeight;
 
-    /// <summary>Native height of the primary display in pixels.</summary>
-    internal static int MainHeight { get; private set; }
+    internal static int CurrentWidth => Screen.width;
+    internal static int CurrentHeight => Screen.height;
 
-    /// <summary>Native aspect ratio (width / height) of the primary display.</summary>
-    internal static float MainAspect { get; private set; }
+    internal static float CurrentAspect => Screen.width / (float)Screen.height;
 
-    /// <summary>Scale factor of the current aspect ratio relative to 16:9.</summary>
-    internal static float PositiveScaleFactor { get; private set; }
+    // 16:9, used where we want to keep something at the game's intended aspect (e.g. main menu).
+    internal const float NativeAspect = 16f / 9f;
 
-    /// <summary>The baseline 16:9 aspect ratio that the game was designed for.</summary>
-    internal static float NativeAspect => 16f / 9f;
+    internal static readonly float PositiveScaleFactor = CurrentAspect / NativeAspect;
+    internal static bool IsWiderThanNative => CurrentAspect > NativeAspect;
 
-    /// <summary>Whether the display is wider than 16:9.</summary>
-    internal static bool IsWiderThanNative => MainAspect > NativeAspect;
-
-    /// <summary>
-    /// Reads and caches the primary display's resolution and aspect ratio.
-    /// </summary>
-    internal static void Initialize()
-    {
-        MainWidth = Display.main.systemWidth;
-        MainHeight = Display.main.systemHeight;
-        MainAspect = MainWidth / (float)MainHeight;
-        PositiveScaleFactor = MainAspect / NativeAspect;
-    }
+    // Highest refresh rate the display reports. Used when we add the player's native resolution
+    // to the in-game list.
+    public static readonly int MaxRefreshRate = Screen.resolutions.Max(r => r.refreshRate);
 }

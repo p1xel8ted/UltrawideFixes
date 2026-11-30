@@ -2,12 +2,6 @@
 
 public static class Utils
 {
-    internal static void ApplyMainResolution(ref int width, ref int height)
-    {
-        width = DisplayMetrics.MainWidth;
-        height = DisplayMetrics.MainHeight;
-    }
-    
     //tryaddcomponent ext method
     internal static T TryAddComponent<T>(this GameObject gameObject) where T : Component
     {
