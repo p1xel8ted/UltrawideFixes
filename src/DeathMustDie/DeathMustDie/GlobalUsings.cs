@@ -1,16 +1,21 @@
-﻿// Global using directives
-
-global using Death;
-global using Death.App.MainMenu;
-global using UnityEngine.EventSystems;
-global using System.Collections.Generic;
+﻿global using System.Collections.Generic;
 global using System.Linq;
 global using System.Reflection;
+global using System.Threading;
+global using System.Threading.Tasks;
 global using BepInEx;
 global using BepInEx.Configuration;
 global using BepInEx.Logging;
+global using Claw.Core;
+global using Claw.UserInterface.Selection;
+global using Death;
+global using Death.App;
+global using Death.App.MainMenu;
+global using Death.App.Options;
 global using Death.App.Options.UserInterface;
+global using Death.App.UserInterface;
+global using Death.Utils;
 global using HarmonyLib;
 global using UnityEngine;
-global using UnityEngine.SceneManagement;
-global using Display = UnityEngine.Display;
+global using UnityEngine.EventSystems;
+global using UnityEngine.Rendering;

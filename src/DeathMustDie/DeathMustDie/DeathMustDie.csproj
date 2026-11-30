@@ -1,50 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
-
-    <!--Base Settings-->
     <PropertyGroup>
-
-        <TargetFramework>netstandard21</TargetFramework>
-        <LangVersion>latest</LangVersion>
+        <TargetFramework>netstandard2.1</TargetFramework>
+        <Product>Death Must Die Ultra-Wide</Product>
+        <Version>0.1.1</Version>
+        <AssemblyName>$(Product)</AssemblyName>
+        <AssemblyVersion>$(Version)</AssemblyVersion>
+        <FileVersion>$(Version)</FileVersion>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <Company>p1xel8ted</Company>
-        <Authors>p1xel8ted</Authors>
-        <IsPackable>false</IsPackable>
-        <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
-        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-        <NoWarn>CS1591</NoWarn>
-        <Nullable>disable</Nullable>
-        <Description>$(MSBuildProjectName)</Description>
+        <LangVersion>latest</LangVersion>
         <RestoreAdditionalProjectSources>
             https://api.nuget.org/v3/index.json;
-            https://nuget.bepinex.dev/v3/index.json;
-            https://nuget.samboy.dev/v3/index.json
+            https://nuget.bepinex.dev/v3/index.json
         </RestoreAdditionalProjectSources>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+        <DebugType>embedded</DebugType>
+        <DebugSymbols>true</DebugSymbols>
+        <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+        <Deterministic>true</Deterministic>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
 
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-        <DebugType>portable</DebugType>
-    </PropertyGroup>
+    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
     </ItemGroup>
-    <PropertyGroup>
-        <OutputPath>$(BepInExPluginsPath)</OutputPath>
-    </PropertyGroup>
-
-    <PropertyGroup>
-
-        <Version>0.1.0</Version>
-        <AssemblyVersion>$(Version)</AssemblyVersion>
-        <FileVersion>$(Version)</FileVersion>
-
-    </PropertyGroup>
-
-    
-    
-
-    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <Reference Include="$(StrippedLibs)\*.dll">
