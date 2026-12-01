@@ -1,239 +1,129 @@
-﻿namespace TerraMemoriaUltraWide;
+namespace TerraMemoriaUltraWide;
 
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.terramemoria.ultrawide";
     private const string PluginName = "Terra Memoria Ultra-Wide";
-    private const string PluginVersion = "0.1.2";
-    private const string SplashScreen = "LaMoutardeSplashScreenScene";
-    private const string MainMenu = "StartScreenScene";
+    private const string PluginVersion = "0.1.3";
 
-    private static NotificationCenterUIManager Notifications => NotificationCenterUIManager.Instance;
+#if DEBUG
+    internal const int TestWidth = 3200;
+    internal const int TestHeight = 900;
+#endif
 
-    internal readonly static Dictionary<CanvasScaler, CanvasScaler.ScreenMatchMode> OriginalScreenMatchModes = new();
-    internal static float MainAspectRatio => MainWidth / (float) MainHeight;
-    internal static float AspectDifference => (MainWidth - NormalWidth) / 2f;
-    private static float BaseAspect => 16f / 9f;
-    private static float NormalWidth => MainHeight * BaseAspect;
-    private static ConfigEntry<int> DisplayToUse { get; set; }
-    internal static ConfigEntry<bool> UltraWideFixes { get; set; }
-    private static ConfigFile ConfigInstance { get; set; }
-    private static ManualLogSource Logger { get; set; }
-    internal static int MainWidth => Display.displays[DisplayToUse.Value].systemWidth;
-    private static int MainHeight => Display.displays[DisplayToUse.Value].systemHeight;
-    private static int MaxRefresh => Screen.resolutions.Max(a => a.refreshRate);
-    private static ConfigEntry<KeyCode> ConfigReloadKeybind { get; set; }
-    private static ConfigEntry<bool> SkipSplashScreens { get; set; }
-    internal static ConfigEntry<bool> AdjustUIScalingBehaviour { get; private set; }
-    private static ConfigEntry<bool> Vignette { get; set; }
-    internal static ConfigEntry<bool> DepthOfField { get; private set; }
-    private static ConfigEntry<bool> ChromaticAberration { get; set; }
+    private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
 
-    private static ConfigEntry<KeyCode> VignetteKeybind { get; set; }
-    private static ConfigEntry<KeyCode> DepthOfFieldKeybind { get; set; }
-    private static ConfigEntry<KeyCode> ChromaticAberrationKeybind { get; set; }
-    private static ConfigEntry<KeyCode> AdjustUIScalingBehaviourKeybind { get; set; }
-    internal static ConfigEntry<bool> ModifyFieldOfView { get; private set; }
-    private static ConfigEntry<KeyCode> ModifyFieldOfViewKeybind { get; set; }
-    internal static ConfigEntry<int> FieldOfViewValue { get; private set; }
-    private static ConfigEntry<KeyCode> FieldOfViewIncreaseKeybind { get; set; }
-    private static ConfigEntry<KeyCode> FieldOfViewDecreaseKeybind { get; set; }
+    internal static ManualLogSource Logger { get; private set; }
+    internal static ConfigEntry<string> UiAspect { get; private set; }
+    internal static ConfigEntry<bool> SkipSplashScreens { get; private set; }
+    internal static ConfigEntry<bool> UltraQuality { get; private set; }
+    private static ConfigEntry<float> UltraRenderScale { get; set; }
+    private static ConfigEntry<bool> SmootherMovement { get; set; }
+    private static float _gameMovementStep;
+    private static float _renderScaleDue;
+    private static (float RenderScale, int Msaa, int ShadowMap, int ExtraLightShadowMap, float ShadowDistance, int Cascades, int ExtraLights)? _gameHighRenderer;
+    private static (UnityEngine.ShadowResolution Shadows, int AntiAliasing, bool ReflectionProbes, bool SoftParticles, int ParticleBudget, AnisotropicFiltering Anisotropic, float LodBias, int MaxLod)? _gameHighQuality;
 
-    // private class MonoBehaviours : MonoBehaviour
-    // {
-    //     private void Update()
-    //     {
-    //         if (Input.GetKeyDown(ConfigReloadKeybind.Value))
-    //         {
-    //             RefreshVolumeProfiles();
-    //             ConfigInstance.Reload();
-    //             Logger.LogInfo("Config reloaded!");
-    //             ShowMessage("Config reloaded!");
-    //             return;
-    //         }
-    //
-    //         if (Input.GetKeyDown(VignetteKeybind.Value))
-    //         {
-    //             RefreshVolumeProfiles();
-    //             Vignette.Value = !Vignette.Value;
-    //             UpdateVolumeProfiles();
-    //             ShowMessage(Vignette.Value ? $"Vignette ON!" : $"Vignette OFF!");
-    //             return;
-    //         }
-    //
-    //         if (Input.GetKeyDown(DepthOfFieldKeybind.Value))
-    //         {
-    //             RefreshVolumeProfiles();
-    //             DepthOfField.Value = !DepthOfField.Value;
-    //             UpdateVolumeProfiles();
-    //             ShowMessage(DepthOfField.Value ? $"Depth of Field ON!" : $"Depth of Field OFF!");
-    //             return;
-    //         }
-    //
-    //         if (Input.GetKeyDown(ChromaticAberrationKeybind.Value))
-    //         {
-    //             RefreshVolumeProfiles();
-    //             ChromaticAberration.Value = !ChromaticAberration.Value;
-    //             UpdateVolumeProfiles();
-    //             ShowMessage(ChromaticAberration.Value ? $"Chromatic Aberration ON!" : $"Chromatic Aberration OFF!");
-    //             return;
-    //         }
-    //
-    //         if (Input.GetKeyDown(AdjustUIScalingBehaviourKeybind.Value))
-    //         {
-    //             if (!UltraWideFixes.Value) return;
-    //             AdjustUIScalingBehaviour.Value = !AdjustUIScalingBehaviour.Value;
-    //             ShowMessage(AdjustUIScalingBehaviour.Value ? "UI Scaling: Modified" : "UI Scaling: Default");
-    //             return;
-    //         }
-    //
-    //         if (Input.GetKeyDown(FieldOfViewIncreaseKeybind.Value))
-    //         {
-    //             if (!ModifyFieldOfView.Value)
-    //             {
-    //                 ShowMessage($"Press {ModifyFieldOfViewKeybind.Value.ToString()} to enable Field of View modification first!");
-    //                 return;
-    //             }
-    //             FieldOfViewValue.Value += 1;
-    //             UpdateCameraFoV();
-    //             ShowMessage(FieldOfViewValue.Value == 0 ? "Default Field of View" : $"Field of View: {FieldOfViewValue.Value}");
-    //             return;
-    //         }
-    //
-    //         if (Input.GetKeyDown(FieldOfViewDecreaseKeybind.Value))
-    //         {
-    //             if (!ModifyFieldOfView.Value)
-    //             {
-    //                 ShowMessage($"Press {ModifyFieldOfViewKeybind.Value.ToString()} to enable Field of View modification first!");
-    //                 return;
-    //             }
-    //             FieldOfViewValue.Value -= 1;
-    //             UpdateCameraFoV();
-    //             ShowMessage(FieldOfViewValue.Value == 0 ? "Default Field of View" : $"Field of View: {FieldOfViewValue.Value}");
-    //         }
-    //
-    //         if (Input.GetKeyDown(ModifyFieldOfViewKeybind.Value))
-    //         {
-    //             ModifyFieldOfView.Value = !ModifyFieldOfView.Value;
-    //             UpdateCameraFoV();
-    //             ShowMessage(ModifyFieldOfView.Value ? "Field of View: Modified" : "Field of View: Default");
-    //         }
-    //     }
-    // }
+    // Copies of the settings that are read every frame.
+    internal static int ExtraFieldOfView { get; private set; }
+    internal static bool Vignette { get; private set; }
+    internal static bool DepthOfField { get; private set; }
+    internal static bool ChromaticAberration { get; private set; }
 
-    private static void ShowMessage(string message)
+    // Only offer aspects that fit the monitor; wider ones would look the same as Auto.
+    // Auto goes first so a saved value that no longer fits falls back to it.
+    private static string[] AvailableUiAspects()
     {
-        if (Notifications is not null)
-        {
-            Notifications._pendingNotifications?.Clear();
-            var notifications = Notifications.GetNewNotificationBox();
-            notifications._textContent.text = message;
-            Object.Destroy(notifications._iconContainer.gameObject);
-            Notifications.AddNotificationToPending(notifications);
-        }
+#if DEBUG
+        const float displayAspect = TestWidth / (float)TestHeight;
+#else
+        var displayAspect = Display.main.systemWidth / (float)Display.main.systemHeight;
+#endif
+        return new[] { "Auto" }.Concat(UiAspects.Where(a => Patches.AspectOf(a) <= displayAspect + 0.01f)).ToArray();
     }
 
     public override void Load()
     {
         Logger = Log;
-        ConfigInstance = Config;
 
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the menus and HUD are. Auto spreads them across the whole screen. Pick 16:9 to keep them in the middle like the original game.", new AcceptableValueList<string>(AvailableUiAspects())));
+        UiAspect.SettingChanged += (_, _) => Patches.RefreshUi();
 
-        DisplayToUse = Config.Bind("01. Display", "Display To Use", 0, new ConfigDescription("Display to use", new AcceptableValueList<int>(Display.displays.Select((_, i) => i).ToArray())));
-        UltraWideFixes = Config.Bind("01. Display", "Ultra-Wide Fixes", true, new ConfigDescription("Enable Ultra-Wide fixes."));
-        SkipSplashScreens = Config.Bind("02. General", "Skip Splash Screens", true, new ConfigDescription("Skip splash screens on start up. There is a slight delay in loading the text on the main menu."));
-        AdjustUIScalingBehaviour = Config.Bind("05. UI", "Adjust UI Scaling Behaviour", true, new ConfigDescription("Adjust UI scaling behaviour to expand instead of match width/height ratio. Will make everything not so big..."));
-        Vignette = Config.Bind("03. Post-Processing", "Vignette", true, new ConfigDescription("Enable Vignette effect on the game screen."));
-        DepthOfField = Config.Bind("03. Post-Processing", "Depth Of Field", true, new ConfigDescription("Enable Depth Of Field effect on the game screen."));
-        ChromaticAberration = Config.Bind("03. Post-Processing", "Chromatic Aberration", true, new ConfigDescription("Enable Chromatic Aberration effect on the game screen."));
-        //ConfigReloadKeybind = Config.Bind("04. Keybinds", "Reload Config", KeyCode.F5, new ConfigDescription("Reload the config file."));
-        //VignetteKeybind = Config.Bind("04. Keybinds", "Vignette Keybind", KeyCode.F1, new ConfigDescription("Toggle Vignette effect."));
-        //DepthOfFieldKeybind = Config.Bind("04. Keybinds", "Depth Of Field Keybind", KeyCode.F2, new ConfigDescription("Toggle Depth Of Field effect."));
-       //ChromaticAberrationKeybind = Config.Bind("04. Keybinds", "Chromatic Aberration Keybind", KeyCode.F3, new ConfigDescription("Toggle Chromatic Aberration effect."));
-        //AdjustUIScalingBehaviourKeybind = Config.Bind("04. Keybinds", "Adjust UI Scaling Behaviour Keybind", KeyCode.F4, new ConfigDescription("Toggle UI scaling behaviour."));
-        ModifyFieldOfView = Config.Bind("06. Field of View", "Modify Field Of View", false, new ConfigDescription("Modify the field of view of the camera."));
-        FieldOfViewValue = Config.Bind("06. Field of View", "Field Of View Value", 0, new ConfigDescription("Field of view value. This figure will get added to the original field of view value.", new AcceptableValueRange<int>(0,50)));
-        //FieldOfViewIncreaseKeybind = Config.Bind("06. Field of View", "Field Of View Increase Keybind", KeyCode.F7, new ConfigDescription("Increase field of view value."));
-        //FieldOfViewDecreaseKeybind = Config.Bind("06. Field of View", "Field Of View Decrease Keybind", KeyCode.F6, new ConfigDescription("Decrease field of view value."));
-        //ModifyFieldOfViewKeybind = Config.Bind("06. Field of View", "Modify Field Of View Keybind", KeyCode.F8, new ConfigDescription("Toggle field of view modification."));
+        SkipSplashScreens = Config.Bind("02. General", "Skip Splash Screens", true, "Skips the logos when the game starts.");
+        SmootherMovement = Config.Bind("02. General", "Smoother Movement", true, "The game moves characters at a fixed rate, which can look jerky on a fast monitor. This runs movement at your monitor's refresh rate.");
+        SmootherMovement.SettingChanged += (_, _) => ApplyMovementRate();
 
-        Display.displays[DisplayToUse.Value].Activate(MainWidth, MainHeight, MaxRefresh);
+        var vignette = Config.Bind("03. Post-Processing", "Vignette", true, "The darkened corners of the screen.");
+        var depthOfField = Config.Bind("03. Post-Processing", "Depth Of Field", true, "The blur on things far from the camera's focus.");
+        var chromaticAberration = Config.Bind("03. Post-Processing", "Chromatic Aberration", true, "The colour fringing towards the edges of the screen.");
+        Vignette = vignette.Value;
+        DepthOfField = depthOfField.Value;
+        ChromaticAberration = chromaticAberration.Value;
+        vignette.SettingChanged += (_, _) => Vignette = vignette.Value;
+        depthOfField.SettingChanged += (_, _) => DepthOfField = depthOfField.Value;
+        chromaticAberration.SettingChanged += (_, _) => ChromaticAberration = chromaticAberration.Value;
 
-        // AddComponent<MonoBehaviours>();
-        SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>) OnSceneLoaded;
+        var fieldOfView = Config.Bind("04. Camera", "Field Of View", 0, new ConfigDescription("Widens the camera's view by this many degrees. 0 leaves it as the game sets it.", new AcceptableValueRange<int>(0, 50)));
+        ExtraFieldOfView = fieldOfView.Value;
+        fieldOfView.SettingChanged += (_, _) => ExtraFieldOfView = fieldOfView.Value;
 
-        Logger.LogInfo($"Plugin {PluginName} is loaded!");
+        UltraQuality = Config.Bind("05. Ultra Graphics", "Ultra Graphics Quality", false, "The game's own Graphics Quality option gets an Ultra choice above High: sharper and longer shadows, smoother edges, more detail at a distance, more lights and particles. This is on while Ultra is picked there. Needs a strong graphics card.");
+        UltraQuality.SettingChanged += (_, _) =>
+        {
+            // Changed from the game's own menu: the game is already applying it.
+            if (Patches.ChoosingQuality) return;
+
+            // The game puts its own values back first, so turning this off undoes Ultra.
+            SavesManager.ApplyGraphicsQualityToDisplay();
+        };
+
+        UltraRenderScale = Config.Bind("05. Ultra Graphics", "Render Scale", 1.5f, new ConfigDescription("Only used on Ultra. The game is drawn this many times larger than the screen and scaled down, which gives a cleaner picture. 1 turns it off. This is the most demanding Ultra setting, so lower it first if the game runs slowly.", new AcceptableValueRange<float>(1f, 2f)));
+        UltraRenderScale.SettingChanged += (_, _) =>
+        {
+            // Snap to steps of 0.1. Setting the value runs this again with the snapped number.
+            var snapped = Mathf.Round(UltraRenderScale.Value * 10f) / 10f;
+            if (!Mathf.Approximately(snapped, UltraRenderScale.Value))
+            {
+                UltraRenderScale.Value = snapped;
+                return;
+            }
+
+            // Wait until the slider has been left alone for a second before changing the picture.
+            _renderScaleDue = Time.realtimeSinceStartup + 1f;
+        };
+
+        SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>)OnSceneLoaded;
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
+
+        Logger.LogInfo($"Plugin {PluginName} is loaded! Monitor {Display.main.systemWidth}x{Display.main.systemHeight}, UI aspects offered: {string.Join(", ", AvailableUiAspects())}");
     }
 
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        Application.targetFrameRate = MaxRefresh;
-        Time.fixedDeltaTime = 1 / (float) MaxRefresh;
+        ApplyUltraQuality();
+        ApplyMovementRate();
+    }
 
-        if (SkipSplashScreens.Value && scene.name.Equals(SplashScreen))
+    // Ultra is the game's High with a few things pushed further. The game only ever saves High;
+    // whether Ultra was picked is remembered in this mod's own settings.
+    internal static bool IsUltraQuality()
+    {
+        var preferences = SavesManager.ArckhaniaSaves?.LocalPreferences;
+        return UltraQuality.Value && preferences != null && preferences.GraphicsQuality == ArckhaniaLocalPreferences.GraphicsQualityLevel.High;
+    }
+
+    internal static void ApplyUltraQuality()
+    {
+        if (!IsUltraQuality())
         {
-            SceneManager.LoadScene(MainMenu);
+            RestoreHighQuality();
+            return;
         }
-        
-        UpdateGraphicsQualitySettings();
-        RefreshVolumeProfiles();
-        // UpdateCameraFoV();
-    }
-    internal static List<VolumeProfile> VolumeProfiles { get; } = [];
-    
-    internal readonly static Dictionary<CinemachineVirtualCamera, float> VirtualCameras = [];
 
-    internal static void RefreshVolumeProfiles()
-    {
-        var vp = Resources.FindObjectsOfTypeAll<VolumeProfile>();
-        VolumeProfiles.AddRange(vp);
-    }
+        // Unity keeps changed values for the rest of the session, so note what High really is before the first change.
+        _gameHighQuality ??= (QualitySettings.shadowResolution, QualitySettings.antiAliasing, QualitySettings.realtimeReflectionProbes, QualitySettings.softParticles, QualitySettings.particleRaycastBudget, QualitySettings.anisotropicFiltering, QualitySettings.lodBias, QualitySettings.maximumLODLevel);
 
-    private static void UpdateCameraFoV()
-    {
-        // foreach (var cam in VirtualCameras)
-        // {
-        //     if (ModifyFieldOfView.Value)
-        //     {
-        //         cam.Key.m_Lens = cam.Key.m_Lens with {FieldOfView = FieldOfViewValue.Value + cam.Value};
-        //     }
-        //     else
-        //     {
-        //         cam.Key.m_Lens = cam.Key.m_Lens with {FieldOfView = cam.Value};
-        //     }
-        // }
-    }
-
-    internal static void UpdateVolumeProfiles()
-    {
-        foreach (var ap in VolumeProfiles)
-        {
-            ap.TryGet(out Vignette vignette);
-            if (vignette is not null)
-            {
-                vignette.active = Vignette.Value;
-            }
-
-
-            ap.TryGet(out DepthOfField depthOfField);
-            if (depthOfField is not null)
-            {
-                depthOfField.active = DepthOfField.Value;
-            }
-
-
-            ap.TryGet(out ChromaticAberration chromaticAberration);
-            if (chromaticAberration is not null)
-            {
-                chromaticAberration.active = ChromaticAberration.Value;
-            }
-        }
-    }
-
-    private static void UpdateGraphicsQualitySettings()
-    {
         QualitySettings.shadowResolution = UnityEngine.ShadowResolution.VeryHigh;
         QualitySettings.antiAliasing = 8;
         QualitySettings.realtimeReflectionProbes = true;
@@ -242,6 +132,85 @@ public class Plugin : BasePlugin
         QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
         QualitySettings.lodBias = 10.0f;
         QualitySettings.maximumLODLevel = 0;
+        Logger.LogInfo($"Ultra quality applied: anti-aliasing {QualitySettings.antiAliasing}, LOD bias {QualitySettings.lodBias}, aniso {QualitySettings.anisotropicFiltering}, particle budget {QualitySettings.particleRaycastBudget}.");
+
+        // Shadows, edge smoothing and light counts come from the renderer's own settings for High.
+        var renderer = GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>();
+        if (renderer == null)
+        {
+            Logger.LogWarning("The game's renderer settings were not found, Ultra is missing its shadow and anti-aliasing changes.");
+            return;
+        }
+
+        _gameHighRenderer ??= (renderer.renderScale, renderer.msaaSampleCount, renderer.mainLightShadowmapResolution, renderer.additionalLightsShadowmapResolution, renderer.shadowDistance, renderer.shadowCascadeCount, renderer.maxAdditionalLightsCount);
+        renderer.renderScale = UltraRenderScale.Value;
+        renderer.msaaSampleCount = 8;
+        renderer.mainLightShadowmapResolution = 4096;
+        renderer.additionalLightsShadowmapResolution = 4096;
+        renderer.shadowDistance = Mathf.Max(renderer.shadowDistance, 250f);
+        renderer.shadowCascadeCount = 4;
+        renderer.maxAdditionalLightsCount = 8;
+        LogRenderer("Ultra renderer settings", renderer);
     }
 
+    // Called every frame. Applies a new render scale once the slider has settled.
+    internal static void ApplyRenderScaleWhenSettled()
+    {
+        if (_renderScaleDue <= 0f || Time.realtimeSinceStartup < _renderScaleDue) return;
+
+        _renderScaleDue = 0f;
+        ApplyUltraQuality();
+    }
+
+    private static void LogRenderer(string what, UniversalRenderPipelineAsset renderer)
+    {
+        Logger.LogInfo($"{what}: render scale {renderer.renderScale}, MSAA {renderer.msaaSampleCount}, shadow map {renderer.mainLightShadowmapResolution}, extra light shadow map {renderer.additionalLightsShadowmapResolution}, shadow distance {renderer.shadowDistance}, cascades {renderer.shadowCascadeCount}, extra lights {renderer.maxAdditionalLightsCount}.");
+    }
+
+    // Puts the game's own High values back after Ultra was used this session.
+    private static void RestoreHighQuality()
+    {
+        if (_gameHighQuality is not { } high) return;
+
+        var preferences = SavesManager.ArckhaniaSaves?.LocalPreferences;
+        if (preferences == null || preferences.GraphicsQuality != ArckhaniaLocalPreferences.GraphicsQualityLevel.High) return;
+
+        QualitySettings.shadowResolution = high.Shadows;
+        QualitySettings.antiAliasing = high.AntiAliasing;
+        QualitySettings.realtimeReflectionProbes = high.ReflectionProbes;
+        QualitySettings.softParticles = high.SoftParticles;
+        QualitySettings.particleRaycastBudget = high.ParticleBudget;
+        QualitySettings.anisotropicFiltering = high.Anisotropic;
+        QualitySettings.lodBias = high.LodBias;
+        QualitySettings.maximumLODLevel = high.MaxLod;
+        Logger.LogInfo($"High quality restored: anti-aliasing {QualitySettings.antiAliasing}, LOD bias {QualitySettings.lodBias}, aniso {QualitySettings.anisotropicFiltering}, particle budget {QualitySettings.particleRaycastBudget}.");
+
+        var renderer = GraphicsSettings.currentRenderPipeline?.TryCast<UniversalRenderPipelineAsset>();
+        if (renderer == null || _gameHighRenderer is not { } highRenderer) return;
+
+        renderer.renderScale = highRenderer.RenderScale;
+        renderer.msaaSampleCount = highRenderer.Msaa;
+        renderer.mainLightShadowmapResolution = highRenderer.ShadowMap;
+        renderer.additionalLightsShadowmapResolution = highRenderer.ExtraLightShadowMap;
+        renderer.shadowDistance = highRenderer.ShadowDistance;
+        renderer.shadowCascadeCount = highRenderer.Cascades;
+        renderer.maxAdditionalLightsCount = highRenderer.ExtraLights;
+        LogRenderer("High renderer settings restored", renderer);
+    }
+
+    private static void ApplyMovementRate()
+    {
+        // Remember the game's own rate the first time so the setting can be turned back off.
+        if (_gameMovementStep <= 0f)
+        {
+            _gameMovementStep = Time.fixedDeltaTime;
+        }
+
+        var refreshRate = (float)Screen.currentResolution.refreshRateRatio.value;
+        var step = SmootherMovement.Value && refreshRate > 0f ? Mathf.Min(_gameMovementStep, 1f / refreshRate) : _gameMovementStep;
+        if (Mathf.Approximately(Time.fixedDeltaTime, step)) return;
+
+        Time.fixedDeltaTime = step;
+        Logger.LogInfo($"Movement now runs {1f / Time.fixedDeltaTime:F0} times a second (the game's own rate is {1f / _gameMovementStep:F0}, monitor is {refreshRate:F0} Hz).");
+    }
 }
