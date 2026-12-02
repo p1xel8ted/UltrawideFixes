@@ -1,9 +1,13 @@
-﻿global using System.Linq;
+global using System.Globalization;
 global using System.Reflection;
 global using BepInEx;
+global using BepInEx.Configuration;
+global using BepInEx.Logging;
 global using BepInEx.Unity.IL2CPP;
 global using Com.LuisPedroFonseca.ProCamera2D;
+global using GameManagement;
 global using HarmonyLib;
 global using UnityEngine;
 global using UnityEngine.SceneManagement;
 global using UnityEngine.UI;
+global using Utilities;

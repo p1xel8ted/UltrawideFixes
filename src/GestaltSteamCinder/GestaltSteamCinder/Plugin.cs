@@ -1,170 +1,50 @@
-﻿namespace GestaltSteamCinder;
+namespace GestaltSteamCinder;
 
-[HarmonyPatch]
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.gestaltsteamcinder.ultrawide";
     private const string PluginName = "Gestalt: Steam & Cinder Ultra-Wide";
-    private const string PluginVersion = "0.1.1";
-    private const string LogosAndControllerWarningScene = "Logos and controller warning scene";
-    private const string StartingScene = "starting_scene";
-    private const string LeftPillarBox = "PillarBoxMask/RootPanel/Left";
-    private const string RightPillarBox = "PillarBoxMask/RootPanel/Right";
-    private const float NativeAspect = 16f / 9f;
-    private const string Vignette = "ProCamera2DShakeContainer/MainCamera (ProCamera2D)/GradientBlackBars";
-    private const string HeatShimmer = "ProCamera2DShakeContainer/MainCamera (ProCamera2D)/Heat Shimmer";
+    private const string PluginVersion = "0.1.2";
 
-    private readonly static int MainWidth = Display.main.systemWidth;
-    private readonly static int MainHeight = Display.main.systemHeight;
-    
-    private readonly static float AspectRatio = MainWidth / (float) MainHeight;
-    private readonly static float ScaleFactor = AspectRatio / NativeAspect;
-    private readonly static int MaxRefreshRate = Screen.resolutions.Max(res => res.refreshRate);
-    
-    private static float x;
-    private static float y;
-    
+    internal static ManualLogSource Logger { get; private set; }
+
+    private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
+
+    internal static ConfigEntry<string> UiAspect { get; private set; }
+    internal const string NarrowRoomsBlackBars = "Black Bars";
+    internal const string NarrowRoomsZoomIn = "Zoom In";
+    internal const string NarrowRoomsShowOutside = "Show Outside";
+
+    internal static ConfigEntry<string> NarrowRooms { get; private set; }
+    internal static ConfigEntry<bool> UnlockFrameRate { get; private set; }
+    internal static ConfigEntry<bool> SkipIntroLogos { get; private set; }
+
+    // Only offer aspects that fit the monitor; wider ones would look the same as Auto.
+    // Auto goes first so a saved value that no longer fits falls back to it.
+    private static string[] AvailableUiAspects()
+    {
+        var displayAspect = Display.main.systemWidth / (float)Display.main.systemHeight;
+        return new[] { "Auto" }.Concat(UiAspects.Where(a => Patches.AspectOf(a) <= displayAspect + 0.01f)).ToArray();
+    }
 
     public override void Load()
     {
-        Log.LogInfo($"Plugin {PluginName} is loaded!");
+        Logger = Log;
+
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How far apart the HUD is spread: health, enemy bars, item popups and the quest tracker. Auto uses the whole screen. Pick 16:9 to keep them in the middle like the original game. Menus and the map always stay in the middle.", new AcceptableValueList<string>(AvailableUiAspects())));
+        UiAspect.SettingChanged += (_, _) => Patches.RefreshUi();
+
+        NarrowRooms = Config.Bind("01. Display", "Narrow Rooms", NarrowRoomsBlackBars, new ConfigDescription("What happens in a room that is narrower than your screen. Black Bars keeps the room at its normal size with black at the sides. Zoom In is what the game does on its own: the room is enlarged to fill the width and loses some of the top and bottom. Show Outside keeps the normal size and fills the sides with whatever lies beyond the room.", new AcceptableValueList<string>(NarrowRoomsBlackBars, NarrowRoomsZoomIn, NarrowRoomsShowOutside)));
+        NarrowRooms.SettingChanged += (_, _) => Patches.ResetRoomZoom();
+
+        UnlockFrameRate = Config.Bind("01. Display", "Unlock Frame Rate", true, "The game normally runs at 60 frames per second. Turn this on to run at your monitor's refresh rate. Turn it off if anything moves at the wrong speed.");
+        UnlockFrameRate.SettingChanged += (_, _) => Patches.ApplyFrameRate();
+
+        SkipIntroLogos = Config.Bind("02. General", "Skip Intro Logos", true, "Go straight to the title screen when the game starts.");
+
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
-    }
-
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(SceneManager), nameof(SceneManager.Internal_SceneLoaded))]
-    public static void SceneManager_Internal_SceneLoaded(Scene scene)
-    {
-        SkipControllerMessage(scene);
-
-        DisablePillarbox();
-
-        DisplayStuff();
-
-        FixVignette();
-
-        FixHeatShimmer();
-    }
-    
-
-    private static void SkipControllerMessage(Scene scene)
-    {
-        if (scene.name.Equals(LogosAndControllerWarningScene))
-        {
-            SceneManager.LoadScene(StartingScene);
-        }
-    }
-
-    private static void DisplayStuff()
-    {
-        Time.fixedDeltaTime = 1f / MaxRefreshRate;
-
-        Screen.SetResolution(MainWidth, MainHeight, FullScreenMode.FullScreenWindow, MaxRefreshRate);
-
-        Application.runInBackground = true;
-        Application.targetFrameRate = MaxRefreshRate;
-    }
-
-    private static void DisablePillarbox()
-    {
-        var left = GameObject.Find(LeftPillarBox);
-        if (left)
-        {
-            left.gameObject.SetActive(false);
-        }
-
-        var right = GameObject.Find(RightPillarBox);
-        if (right)
-        {
-            right.gameObject.SetActive(false);
-        }
-    }
-
-    private static void FixVignette()
-    {
-        var vignette = GameObject.Find(Vignette);
-        if (vignette)
-        {
-            vignette.transform.localScale = new Vector3(ScaleFactor, 1, 1);
-        }
-    }
-
-    private static void FixHeatShimmer()
-    {
-        var heatShimmer = GameObject.Find(HeatShimmer);
-        if (heatShimmer)
-        {
-            var y1 = heatShimmer.transform.localScale.y;
-            var x1 = y * AspectRatio;
-            heatShimmer.transform.localScale = new Vector3(x1, y1, 1);
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(ProCamera2D), nameof(ProCamera2D.LateUpdate))]
-    public static void ProCamera2D_FixedUpdate(ProCamera2D __instance)
-    {
-        __instance.Rect = new Rect(0, 0, MainWidth, MainHeight);
-
-        if (x <= 0)
-        {
-            x = __instance.ScreenSizeInWorldCoordinates.x;
-        }
-
-        if (y <= 0)
-        {
-            y = __instance.ScreenSizeInWorldCoordinates.y;
-        }
-
-        __instance.ScreenSizeInWorldCoordinates = new Vector2(y * AspectRatio, y);
-    }
-
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
-    public static void CanvasScaler_OnEnable(CanvasScaler __instance)
-    {
-        __instance.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-        __instance.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-    }
-   
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), typeof(int), typeof(int), typeof(bool), typeof(int))]
-    public static void Screen_SetResolution_One(ref int width, ref int height, ref bool fullscreen, ref int preferredRefreshRate)
-    {
-        width = MainWidth;
-        height = MainHeight;
-        fullscreen = true;
-        preferredRefreshRate = MaxRefreshRate;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), typeof(int), typeof(int), typeof(bool))]
-    public static void Screen_SetResolution_Two(ref int width, ref int height, ref bool fullscreen)
-    {
-        width = MainWidth;
-        height = MainHeight;
-        fullscreen = true;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), typeof(int), typeof(int), typeof(FullScreenMode))]
-    public static void Screen_SetResolution_Three(ref int width, ref int height, ref FullScreenMode fullscreenMode)
-    {
-        width = MainWidth;
-        height = MainHeight;
-        fullscreenMode = FullScreenMode.FullScreenWindow;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), typeof(int), typeof(int), typeof(FullScreenMode), typeof(int))]
-    public static void Screen_SetResolution_Four(ref int width, ref int height, ref FullScreenMode fullscreenMode, ref int preferredRefreshRate)
-    {
-        width = MainWidth;
-        height = MainHeight;
-        fullscreenMode = FullScreenMode.FullScreenWindow;
-        preferredRefreshRate = MaxRefreshRate;
+        Logger.LogInfo($"Plugin {PluginName} is loaded! First scene: '{SceneManager.GetActiveScene().name}' (index {SceneManager.GetActiveScene().buildIndex}).");
+        Patches.SkipLogos(SceneManager.GetActiveScene());
     }
 }
