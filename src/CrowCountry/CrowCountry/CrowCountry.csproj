@@ -87,7 +87,7 @@
         </Reference>
     </ItemGroup>
 
-    <Import Project="../../../zip.target"/>
+    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <Reference Include="$(StrippedLibs)\*.dll">
