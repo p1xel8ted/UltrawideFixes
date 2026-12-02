@@ -5,7 +5,7 @@ public class Plugin : BaseUnityPlugin
 {
     private const string PluginGuid = "p1xel8ted.haste.ultrawide";
     private const string PluginName = "HASTE Ultra-Wide";
-    private const string PluginVersion = "0.1.2";
+    private const string PluginVersion = "0.1.3";
     public const float NativeAspect = 16f / 9f;
     internal static ManualLogSource Log { get; set; }
     internal static ConfigEntry<string> HUDAspect { get; private set; }
@@ -103,6 +103,7 @@ public class Plugin : BaseUnityPlugin
     {
         if (arg0.name.StartsWith("LogoScene", StringComparison.OrdinalIgnoreCase))
         {
+            Log.LogInfo($"Skipping {arg0.name}");
             SceneManager.LoadScene("MainMenu");
         }
 
