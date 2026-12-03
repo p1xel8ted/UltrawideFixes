@@ -9,6 +9,51 @@ public static class Patches
 
     private const ArckhaniaLocalPreferences.GraphicsQualityLevel Ultra = (ArckhaniaLocalPreferences.GraphicsQualityLevel)3;
 
+#if DEBUG
+    // Test runs can pretend the monitor is another size (BepInEx\uw-autostart.txt holding "monitor 5120x1440").
+    internal static int TestMonitorWidth;
+    internal static int TestMonitorHeight;
+
+    private static int MonitorWidth => TestMonitorWidth > 0 ? TestMonitorWidth : Display.main.systemWidth;
+    private static int MonitorHeight => TestMonitorHeight > 0 ? TestMonitorHeight : Display.main.systemHeight;
+#else
+    private static int MonitorWidth => Display.main.systemWidth;
+    private static int MonitorHeight => Display.main.systemHeight;
+#endif
+
+    private static bool _resolutionAddLogged;
+
+    // The game builds its resolution option from Unity's list and checks a saved choice against the
+    // same list, so the monitor's own size is added there. It goes on the end, and is left off if
+    // the list already has it.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(Screen), "get_resolutions")]
+    public static void Screen_Resolutions(ref Il2CppStructArray<Resolution> __result)
+    {
+        if (__result == null) return;
+
+        var width = MonitorWidth;
+        var height = MonitorHeight;
+        for (var i = 0; i < __result.Length; i++)
+        {
+            if (__result[i].width == width && __result[i].height == height) return;
+        }
+
+        var list = new Il2CppStructArray<Resolution>(__result.Length + 1);
+        for (var i = 0; i < __result.Length; i++)
+        {
+            list[i] = __result[i];
+        }
+
+        list[__result.Length] = new Resolution { width = width, height = height, refreshRateRatio = Screen.currentResolution.refreshRateRatio };
+        __result = list;
+
+        if (_resolutionAddLogged) return;
+
+        _resolutionAddLogged = true;
+        Plugin.Logger.LogInfo($"Added {width}x{height} to the game's resolution list.");
+    }
+
     // True while the player's pick in the options menu is being applied.
     internal static bool ChoosingQuality { get; private set; }
 

@@ -5,7 +5,7 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.terramemoria.ultrawide";
     private const string PluginName = "Terra Memoria Ultra-Wide";
-    private const string PluginVersion = "0.1.3";
+    private const string PluginVersion = "0.1.5";
 
 #if DEBUG
     internal const int TestWidth = 3200;
@@ -20,6 +20,11 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> UltraQuality { get; private set; }
     private static ConfigEntry<float> UltraRenderScale { get; set; }
     private static ConfigEntry<bool> SmootherMovement { get; set; }
+    private static ConfigEntry<string> VSync { get; set; }
+    private static ConfigEntry<string> FrameRateLimit { get; set; }
+
+    private const string Unlimited = "Unlimited";
+    private static readonly string[] VSyncChoices = ["Off", "On (Every Refresh)", "On (Every 2nd Refresh)"];
     private static float _gameMovementStep;
     private static float _renderScaleDue;
     private static (float RenderScale, int Msaa, int ShadowMap, int ExtraLightShadowMap, float ShadowDistance, int Cascades, int ExtraLights)? _gameHighRenderer;
@@ -46,9 +51,22 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         Logger = Log;
+#if DEBUG
+        ReadTestMonitor();
+#endif
 
         UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the menus and HUD are. Auto spreads them across the whole screen. Pick 16:9 to keep them in the middle like the original game.", new AcceptableValueList<string>(AvailableUiAspects())));
         UiAspect.SettingChanged += (_, _) => Patches.RefreshUi();
+
+        // The game has no vsync or frame rate option of its own.
+        var rates = Screen.resolutions.Select(m => Mathf.RoundToInt((float)m.refreshRateRatio.value)).Where(r => r > 1).Distinct().OrderByDescending(r => r).Select(r => r.ToString()).ToArray();
+
+        VSync = Config.Bind("01. Display", "VSync", VSyncChoices[0], new ConfigDescription("Matches the game's frames to your monitor, which stops tearing and gives the smoothest motion. While it is on, the frame rate limit below is not used.", new AcceptableValueList<string>(VSyncChoices)));
+        VSync.SettingChanged += (_, _) => ApplyFrameRate();
+
+        FrameRateLimit = Config.Bind("01. Display", "Frame Rate Limit", Unlimited, new ConfigDescription("The most frames a second the game draws. Only used while VSync is off.", new AcceptableValueList<string>(new[] { Unlimited }.Concat(rates).ToArray())));
+        FrameRateLimit.SettingChanged += (_, _) => ApplyFrameRate();
+        ApplyFrameRate();
 
         SkipSplashScreens = Config.Bind("02. General", "Skip Splash Screens", true, "Skips the logos when the game starts.");
         SmootherMovement = Config.Bind("02. General", "Smoother Movement", true, "The game moves characters at a fixed rate, which can look jerky on a fast monitor. This runs movement at your monitor's refresh rate.");
@@ -78,7 +96,7 @@ public class Plugin : BasePlugin
             SavesManager.ApplyGraphicsQualityToDisplay();
         };
 
-        UltraRenderScale = Config.Bind("05. Ultra Graphics", "Render Scale", 1.5f, new ConfigDescription("Only used on Ultra. The game is drawn this many times larger than the screen and scaled down, which gives a cleaner picture. 1 turns it off. This is the most demanding Ultra setting, so lower it first if the game runs slowly.", new AcceptableValueRange<float>(1f, 2f)));
+        UltraRenderScale = Config.Bind("05. Ultra Graphics", "Render Scale", 1f, new ConfigDescription("Only used on Ultra. The game is drawn this many times larger than the screen and scaled down, which gives a cleaner picture. 1 turns it off. This is the most demanding Ultra setting, so lower it first if the game runs slowly.", new AcceptableValueRange<float>(1f, 2f)));
         UltraRenderScale.SettingChanged += (_, _) =>
         {
             // Snap to steps of 0.1. Setting the value runs this again with the snapped number.
@@ -99,10 +117,38 @@ public class Plugin : BasePlugin
         Logger.LogInfo($"Plugin {PluginName} is loaded! Monitor {Display.main.systemWidth}x{Display.main.systemHeight}, UI aspects offered: {string.Join(", ", AvailableUiAspects())}");
     }
 
+#if DEBUG
+    private static void ReadTestMonitor()
+    {
+        var flag = Path.Combine(Paths.BepInExRootPath, "uw-autostart.txt");
+        if (!File.Exists(flag)) return;
+
+        var size = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(flag), "monitor ([0-9]+)x([0-9]+)");
+        if (!size.Success) return;
+
+        Patches.TestMonitorWidth = int.Parse(size.Groups[1].Value);
+        Patches.TestMonitorHeight = int.Parse(size.Groups[2].Value);
+        Logger.LogInfo($"Test run: pretending the monitor is {Patches.TestMonitorWidth}x{Patches.TestMonitorHeight}");
+    }
+#endif
+
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         ApplyUltraQuality();
         ApplyMovementRate();
+        ApplyFrameRate();
+    }
+
+    // Unity ignores the frame rate limit whenever vsync is on, so only one of the two is set.
+    private static void ApplyFrameRate()
+    {
+        var vsync = Mathf.Max(0, Array.IndexOf(VSyncChoices, VSync.Value));
+        var limit = vsync == 0 && int.TryParse(FrameRateLimit.Value, out var chosen) ? chosen : -1;
+        if (QualitySettings.vSyncCount == vsync && Application.targetFrameRate == limit) return;
+
+        QualitySettings.vSyncCount = vsync;
+        Application.targetFrameRate = limit;
+        Logger.LogInfo($"VSync count {QualitySettings.vSyncCount}, frame rate limit {Application.targetFrameRate}.");
     }
 
     // Ultra is the game's High with a few things pushed further. The game only ever saves High;
