@@ -17,6 +17,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<KeyCode> FovIncreaseKey { get; private set; }
     internal static ConfigEntry<KeyCode> FovDecreaseKey { get; private set; }
     internal static ConfigEntry<KeyCode> FovResetKey { get; private set; }
+    internal static ConfigEntry<bool> ReducePopIn { get; private set; }
     internal static ConfigEntry<bool> SkipIntro { get; private set; }
     internal static ConfigEntry<bool> MonitorResolutionSet { get; private set; }
 
@@ -34,6 +35,7 @@ public class Plugin : BasePlugin
 
         UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the in-game HUD is. Auto uses the whole screen. Pick 16:9 to keep it in the middle. Menus always stay in the middle.", new AcceptableValueList<string>(AvailableUiAspects())));
         UiAspect.SettingChanged += (object _, EventArgs _) => Patches.RefreshHud();
+        ReducePopIn = Config.Bind("01. Display", "Reduce Pop-In", true, "On screens wider than 21:9, loads scenery further ahead, which may stop it appearing at the edges as you walk. Takes effect the next time a level loads.");
 
         FovMultiplier = Config.Bind("02. Camera", "Field of View", 1f, new ConfigDescription("Multiplies the camera's field of view. 1 is the game's own. Lower zooms in, higher zooms out. Handy on very wide screens, where the view gets very wide.", new AcceptableValueRange<float>(0.3f, 1.5f)));
         FovIncreaseKey = Config.Bind("02. Camera", "Field of View Increase Key", KeyCode.PageUp, "Widens the field of view a little each press.");
@@ -49,6 +51,9 @@ public class Plugin : BasePlugin
 #if DEBUG
         ReadTestOverrides();
 #endif
+
+        Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<ScreenWatcher>();
+        AddComponent<ScreenWatcher>();
 
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
         Logger.LogInfo($"Plugin {PluginName} is loaded! Monitor {Display.main.systemWidth}x{Display.main.systemHeight}.");
@@ -79,6 +84,15 @@ public class Plugin : BasePlugin
         if (ui.Success)
         {
             UiAspect.Value = ui.Groups[1].Value;
+        }
+
+        var size = System.Text.RegularExpressions.Regex.Match(mode, "size ([0-9]+)x([0-9]+)");
+        if (size.Success)
+        {
+            Patches.TestWindowWidth = int.Parse(size.Groups[1].Value);
+            Patches.TestWindowHeight = int.Parse(size.Groups[2].Value);
+            Screen.SetResolution(Patches.TestWindowWidth, Patches.TestWindowHeight, FullScreenMode.Windowed);
+            Logger.LogInfo($"Test build: window held at {Patches.TestWindowWidth}x{Patches.TestWindowHeight}.");
         }
 
         // A test that sets its own window size must not have the first-run switch undo it.

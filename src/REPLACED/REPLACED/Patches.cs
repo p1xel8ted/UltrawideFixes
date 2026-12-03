@@ -13,6 +13,12 @@ public static class Patches
     private static readonly string[] MenuCanvases = ["MainMenuCanvas", "NewSettingsMenu"];
 
     private static AspectRatioFitter _hudBox;
+
+    // What the fix has sized, so it can all be sized again when the resolution changes.
+    private static readonly List<AspectRatioFitter> MenuBoxes = [];
+    private static readonly List<AspectRatioFitter> ScreenWide = [];
+    private static readonly List<UIPauseMenu> PauseMenus = [];
+    private static readonly Dictionary<int, CanvasScaler.ScreenMatchMode> GameMatchModes = [];
     private static bool _loggedPauseFix;
     private static bool _loggedPhysicalRestore;
     private static bool _loggedResolutionAdd;
@@ -21,6 +27,29 @@ public static class Patches
     // Test builds can pretend the monitor is another size, to show the resolution list gains one it lacks.
     internal static int TestWidth;
     internal static int TestHeight;
+
+    // Test builds can hold the game in a window of a set size, from the first frame.
+    internal static int TestWindowWidth;
+    internal static int TestWindowHeight;
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), typeof(int), typeof(int), typeof(FullScreenMode))]
+    public static void Screen_SetResolution(ref int width, ref int height, ref FullScreenMode fullscreenMode)
+    {
+        if (TestWindowWidth <= 0) return;
+
+        width = TestWindowWidth;
+        height = TestWindowHeight;
+        fullscreenMode = FullScreenMode.Windowed;
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(Screen), nameof(Screen.SetResolution), typeof(int), typeof(int), typeof(FullScreenMode), typeof(RefreshRate))]
+    public static void Screen_SetResolution_Rate(ref int width, ref int height, ref FullScreenMode fullscreenMode)
+    {
+        Screen_SetResolution(ref width, ref height, ref fullscreenMode);
+    }
+
     private static int MonitorWidth => TestWidth > 0 ? TestWidth : Display.main.systemWidth;
     private static int MonitorHeight => TestHeight > 0 ? TestHeight : Display.main.systemHeight;
 #else
@@ -42,7 +71,7 @@ public static class Patches
     {
         if (Plugin.UiAspect.Value == "Auto") return ScreenAspect;
 
-        return Mathf.Clamp(AspectOf(Plugin.UiAspect.Value), NativeAspect, ScreenAspect);
+        return Mathf.Min(ScreenAspect, Mathf.Max(NativeAspect, AspectOf(Plugin.UiAspect.Value)));
     }
 
     // The game shows health and save notices before the menu, and its licence agreement when that
@@ -106,6 +135,12 @@ public static class Patches
     [HarmonyPatch(typeof(UIPauseMenu), nameof(UIPauseMenu.Start))]
     public static void UIPauseMenu_Start(UIPauseMenu __instance)
     {
+        PauseMenus.Add(__instance);
+        FitPauseMenu(__instance);
+    }
+
+    private static void FitPauseMenu(UIPauseMenu menu)
+    {
         if (!WiderThanGame) return;
 
         if (!_loggedPauseFix)
@@ -115,38 +150,54 @@ public static class Patches
         }
 
         // FitInParent holds both width and height inside the screen, so nothing in the menu can spill out.
-        var fitter = AddOnce<AspectRatioFitter>(__instance.gameObject);
+        var fitter = AddOnce<AspectRatioFitter>(menu.gameObject);
         fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
         fitter.aspectRatio = NativeAspect;
+        Remember(MenuBoxes, fitter);
 
         // The darkening behind the menu still has to cover the whole screen.
-        var background = FindDeepChild(__instance.transform, "Background");
+        var background = FindDeepChild(menu.transform, "Background");
         if (!background) return;
 
         var backgroundFitter = AddOnce<AspectRatioFitter>(background.gameObject);
         backgroundFitter.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
         backgroundFitter.aspectRatio = ScreenAspect;
+        Remember(ScreenWide, backgroundFitter);
     }
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
     public static void CanvasScaler_OnEnable(CanvasScaler __instance)
     {
-        if (!WiderThanGame) return;
+        FitCanvas(__instance);
+    }
 
-        // Expand scales the UI by whichever of width and height is tighter, so it never overflows.
-        if (__instance.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize && __instance.screenMatchMode != CanvasScaler.ScreenMatchMode.Expand)
+    private static void FitCanvas(CanvasScaler scaler)
+    {
+        if (scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
         {
-            __instance.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            var id = scaler.GetInstanceID();
+            if (!GameMatchModes.ContainsKey(id))
+            {
+                GameMatchModes[id] = scaler.screenMatchMode;
+            }
+
+            // Expand scales the UI by whichever of width and height is tighter, so it never overflows.
+            // At 21:9 and narrower the game's own choice goes back.
+            scaler.screenMatchMode = WiderThanGame ? CanvasScaler.ScreenMatchMode.Expand : GameMatchModes[id];
         }
 
-        var canvas = __instance.GetComponent<Canvas>();
+        if (!WiderThanGame) return;
+
+        var canvas = scaler.GetComponent<Canvas>();
         if (!canvas) return;
 
-        var name = __instance.name;
+        var name = scaler.name;
         if (MenuCanvases.Contains(name))
         {
-            BoxCanvas(canvas).aspectRatio = NativeAspect;
+            var box = BoxCanvas(canvas);
+            box.aspectRatio = NativeAspect;
+            Remember(MenuBoxes, box);
 
             WidenPageDarkening(canvas.transform.Find(UiBox));
         }
@@ -155,6 +206,50 @@ public static class Patches
             _hudBox = BoxCanvas(canvas);
             RefreshHud();
         }
+    }
+
+    private static void Remember<T>(List<T> list, T item)
+    {
+        if (!list.Contains(item))
+        {
+            list.Add(item);
+        }
+    }
+
+    // The game has no signal for a resolution change, so the fix watches the screen size and comes here
+    // when it changes, to size everything again for the new shape.
+    internal static void OnScreenChanged()
+    {
+        foreach (var scaler in Resources.FindObjectsOfTypeAll<CanvasScaler>())
+        {
+            if (scaler && scaler.gameObject.scene.IsValid())
+            {
+                FitCanvas(scaler);
+            }
+        }
+
+        PauseMenus.RemoveAll(menu => !menu);
+        foreach (var menu in PauseMenus)
+        {
+            FitPauseMenu(menu);
+        }
+
+        // A box left over from a wider screen fills the screen again once the game copes by itself.
+        MenuBoxes.RemoveAll(box => !box);
+        foreach (var box in MenuBoxes)
+        {
+            box.aspectRatio = WiderThanGame ? NativeAspect : ScreenAspect;
+        }
+
+        ScreenWide.RemoveAll(fitter => !fitter);
+        foreach (var fitter in ScreenWide)
+        {
+            fitter.aspectRatio = ScreenAspect;
+        }
+
+        RefreshHud();
+        SetGateFit();
+        Plugin.Logger.LogInfo($"Resolution changed to {Screen.width}x{Screen.height}: {MenuBoxes.Count} menu(s) and {ScreenWide.Count} background(s) sized again.");
     }
 
     // Menu pages such as the difficulty choice and Chapter Select darken the screen with a picture only
@@ -173,10 +268,42 @@ public static class Patches
             var fitter = AddOnce<AspectRatioFitter>(dim.gameObject);
             fitter.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
             fitter.aspectRatio = ScreenAspect;
+            Remember(ScreenWide, fitter);
             widened++;
         }
 
         Plugin.Logger.LogInfo($"Menu page darkening widened on {widened} page(s) of {box.parent.name}.");
+    }
+
+    // The game cuts each level into zones and only shows the zone the player is in and the ones whose
+    // boxes touch it. That covers a 21:9 view; on a wider screen, scenery further along popped in as
+    // you walked. Widening every box by as much as the screen is wider makes it all show sooner.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(SadCatStudios.Levels.SceneZoneLoader), nameof(SadCatStudios.Levels.SceneZoneLoader.DoAwake))]
+    public static void SceneZoneLoader_DoAwake(SadCatStudios.Levels.SceneZoneLoader __instance)
+    {
+        if (!WiderThanGame || !Plugin.ReducePopIn.Value) return;
+
+        Il2CppArrayBase<SadCatStudios.Levels.SceneZone> zones = __instance.sceneZones;
+        if (zones == null || zones.Length == 0)
+        {
+            zones = __instance.GetComponentsInChildren<SadCatStudios.Levels.SceneZone>();
+        }
+
+        var widen = ScreenAspect / GameMaxAspect;
+        var widened = 0;
+        foreach (var zone in zones)
+        {
+            var box = zone ? zone.GetComponent<BoxCollider>() : null;
+            if (!box) continue;
+
+            var size = box.size;
+            size.x *= widen;
+            box.size = size;
+            widened++;
+        }
+
+        Plugin.Logger.LogInfo($"Level zones widened {widen:F2}x so scenery shows sooner on a wide screen: {widened} zone(s).");
     }
 
     internal static void RefreshHud()
@@ -311,5 +438,25 @@ public static class Patches
         if (!__instance || __instance.name != "Main Camera") return;
 
         value = true;
+    }
+}
+
+// Tells the fix when the resolution or window size changes.
+public class ScreenWatcher : MonoBehaviour
+{
+    private int _width;
+    private int _height;
+
+    private void Update()
+    {
+        if (Screen.width == _width && Screen.height == _height) return;
+
+        var first = _width == 0;
+        _width = Screen.width;
+        _height = Screen.height;
+        if (!first)
+        {
+            Patches.OnScreenChanged();
+        }
     }
 }
