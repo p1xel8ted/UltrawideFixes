@@ -260,9 +260,39 @@ public static class Patches
         Plugin.Logger.LogInfo($"UI Aspect {Plugin.UiAspect.Value}: {sized} boxes set to {UiAspect():F3}.");
     }
 
+    // Confirm dialogs darken the screen behind them with a panel that is boxed to 16:9.
+    private static readonly HashSet<int> DimPanels = [];
+
+    private static bool IsDimPanel(AspectRatioFitter box)
+    {
+        var parent = box.transform.parent;
+        if (!parent || !parent.name.StartsWith("Confirm")) return false;
+
+        // Only when everything inside hangs off the middle, so nothing moves when the panel gets wider.
+        for (var i = 0; i < box.transform.childCount; i++)
+        {
+            var piece = box.transform.GetChild(i).TryCast<RectTransform>();
+            if (piece == null) return false;
+            if (!Mathf.Approximately(piece.anchorMin.x, 0.5f) || !Mathf.Approximately(piece.anchorMax.x, 0.5f)) return false;
+        }
+
+        return true;
+    }
+
     private static bool SizeUiBox(AspectRatioFitter box)
     {
         var id = box.GetInstanceID();
+        if (DimPanels.Contains(id) || (!UiBoxes.Contains(id) && Mathf.Abs(box.aspectRatio - NativeAspect) < 0.01f && IsDimPanel(box)))
+        {
+            if (DimPanels.Add(id))
+            {
+                Plugin.Logger.LogInfo($"{box.transform.parent.name}: the dark panel behind it now spans the screen.");
+            }
+
+            box.aspectRatio = IsWide ? Screen.width / (float)Screen.height : NativeAspect;
+            return true;
+        }
+
         if (!UiBoxes.Contains(id))
         {
             // Other fitters (a 24:1 help bar, for one) are left as the game made them.
@@ -450,8 +480,7 @@ public static class Patches
         ApplyFrameRate();
     }
 
-    // Only the frame rate is changed. The game's physics rate is left alone: some things in the game
-    // (the wisps that circle Indra, for one) turn a fixed amount every physics step, so they speed up with it.
+    // Only the frame rate is changed. The game's physics rate is left alone.
     internal static void ApplyFrameRate()
     {
         var refreshRate = Screen.currentResolution.refreshRate;
@@ -467,7 +496,8 @@ public static class Patches
             return;
         }
 
+        // Unity ignores the frame rate limit whenever vsync is on, so it is only passed on while vsync is off.
         QualitySettings.vSyncCount = vsync ? 1 : 0;
-        Application.targetFrameRate = vsync ? -1 : refreshRate;
+        Application.targetFrameRate = !vsync && int.TryParse(Plugin.FrameRateLimit.Value, out var limit) ? limit : -1;
     }
 }
