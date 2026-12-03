@@ -5,7 +5,7 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.1000xresist.ultrawide";
     private const string PluginName = "1000xRESIST Ultra-Wide";
-    private const string PluginVersion = "0.1.2";
+    private const string PluginVersion = "0.1.1";
 
     internal static ManualLogSource Logger { get; private set; }
     internal static ConfigEntry<bool> MonitorResolutionSet { get; private set; }
