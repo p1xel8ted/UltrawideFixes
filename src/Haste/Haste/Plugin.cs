@@ -5,7 +5,7 @@ public class Plugin : BaseUnityPlugin
 {
     private const string PluginGuid = "p1xel8ted.haste.ultrawide";
     private const string PluginName = "HASTE Ultra-Wide";
-    private const string PluginVersion = "0.1.3";
+    private const string PluginVersion = "0.1.4";
     public const float NativeAspect = 16f / 9f;
     internal static ManualLogSource Log { get; set; }
     internal static ConfigEntry<string> HUDAspect { get; private set; }
@@ -13,7 +13,9 @@ public class Plugin : BaseUnityPlugin
     internal static ConfigFile ConfigFile { get; private set; }
     public static ConfigEntry<float> CameraFieldOfView { get; private set; }
     internal static ConfigEntry<bool> Notifications { get; private set; }
-    private static ConfigEntry<bool> UnityLogging { get; set; }
+    private static ConfigEntry<string> FrameRateLimit { get; set; }
+
+    private const string Unlimited = "Unlimited";
 
 #if DEBUG
     public static float CurrentAspect => 3200f / 900f;
@@ -41,27 +43,17 @@ public class Plugin : BaseUnityPlugin
         Log = Logger;
         ConfigFile = Config;
         Log.LogInfo($"Plugin {PluginName} is loaded!");
-        SetupMiscConfigurations(); //00
-        SetupUIConfigurations(); //01
+        SetupDisplayConfigurations(); //01
         SetupCameraConfigurations(); //02
         SetupPostProcessConfigurations(); //03
-
-        Debug.unityLogger.logEnabled = UnityLogging.Value;
 
         SceneManager.sceneLoaded += SceneManagerOnSceneLoaded;
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
     }
 
-    private void SetupMiscConfigurations()
+    private void SetupDisplayConfigurations()
     {
-        UnityLogging = Config.Bind("00. Misc", "Unity Logging", true,
-            new ConfigDescription("Enable or disable Unity's internal logging.", null, new ConfigurationManagerAttributes { Order = 88 }));
-        UnityLogging.SettingChanged += (_, _) => Debug.unityLogger.logEnabled = UnityLogging.Value;
-    }
-
-    private void SetupUIConfigurations()
-    {
-        HUDAspect = Config.Bind("01. UI", "UI Aspect", "Auto",
+        HUDAspect = Config.Bind("01. Display", "UI Aspect", "Auto",
             new ConfigDescription(
                 "Choose the aspect ratio for the game's user interface (UI). 'Auto' attempts to match your display's ratio.",
                 new AcceptableValueList<string>(GetAvailableHUDAspects()),
@@ -72,7 +64,7 @@ public class Plugin : BaseUnityPlugin
             HudLayout.Update();
         };
 
-        CutsceneLetterbox = Config.Bind("01. UI", "Cutscene Letterbox", false,
+        CutsceneLetterbox = Config.Bind("01. Display", "Cutscene Letterbox", false,
             new ConfigDescription("Lets cutscenes draw their own black bars at the top and bottom, as the game intended. Some scenes, like the one after the final boss, use them for framing.", null,
                 new ConfigurationManagerAttributes { Order = 86 }));
         CutsceneLetterbox.SettingChanged += (_, _) =>
@@ -83,6 +75,14 @@ public class Plugin : BaseUnityPlugin
                 border.enabled = true;
             }
         };
+
+        // The game has a VSync setting but no frame rate limit.
+        var rates = Screen.resolutions.Select(m => Mathf.RoundToInt((float)m.refreshRateRatio.value)).Where(r => r > 1).Distinct().OrderByDescending(r => r).Select(r => r.ToString());
+        FrameRateLimit = Config.Bind("01. Display", "Frame Rate Limit", Unlimited,
+            new ConfigDescription("The most frames a second the game draws. Only used while the game's own VSync setting is off.", new AcceptableValueList<string>(new[] { Unlimited }.Concat(rates).ToArray()),
+                new ConfigurationManagerAttributes { Order = 85 }));
+        FrameRateLimit.SettingChanged += (_, _) => ApplyFrameRate();
+        ApplyFrameRate();
     }
 
     private void SetupCameraConfigurations()
@@ -124,6 +124,11 @@ public class Plugin : BaseUnityPlugin
             new ConfigDescription("Enable or disable notifications for post-processing effects being registered for configuration.", null, new ConfigurationManagerAttributes { Order = 86 }));
     }
 
+    internal static void ApplyFrameRate()
+    {
+        Application.targetFrameRate = int.TryParse(FrameRateLimit.Value, out var limit) ? limit : -1;
+    }
+
     internal static void UpdateCameraGateFit()
     {
         var cameras = Camera.allCameras.ToList();
@@ -131,5 +136,16 @@ public class Plugin : BaseUnityPlugin
         {
             cam.gateFit = cam.aspect > NativeAspect ? Camera.GateFitMode.Vertical : Camera.GateFitMode.Horizontal;
         }
+    }
+}
+
+// The game clears the frame rate limit each time it applies its VSync setting.
+[HarmonyPatch(typeof(VSyncSetting), nameof(VSyncSetting.ApplyValue))]
+public static class VSyncSettingPatch
+{
+    [HarmonyPostfix]
+    public static void Postfix()
+    {
+        Plugin.ApplyFrameRate();
     }
 }
