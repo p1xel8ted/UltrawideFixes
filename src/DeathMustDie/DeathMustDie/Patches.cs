@@ -110,27 +110,29 @@ public static class Patches
 
         FitBackground();
 
-        if (Plugin.RemoveExcessMenuItems.Value)
-        {
-            RemoveExcessMenuItems(__instance);
-        }
+        MenuButtons.Clear();
+        ApplyMenuItems();
     }
 
-    private static void RemoveExcessMenuItems(Facade_MainMenu menu)
+    // How the game had each button the fix has hidden: usable or not, and its neighbours up and down.
+    private static readonly Dictionary<ClawSelectable<MainMenuOption>, (bool Usable, GameObject Up, GameObject Down)> MenuButtons = new();
+
+    // Hides or brings back Patch Notes, Credits and the Discord and Steam buttons to match the setting.
+    internal static void ApplyMenuItems()
     {
-        foreach (var button in menu._sideButtons.Selectables)
-        {
-            button.SetInteractable(false);
-            button.gameObject.SetActive(false);
-        }
+        var menu = SingletonBehaviour<Facade_MainMenu>.Instance;
+        if (menu == null) return;
+
+        var hide = Plugin.RemoveExcessMenuItems.Value;
+        if (!hide && MenuButtons.Count == 0) return;
 
         var kept = new List<ClawSelectable<MainMenuOption>>();
+        var extras = menu._sideButtons.Selectables.ToList();
         foreach (var button in menu._buttons.Selectables)
         {
             if (button._interactionValue is MainMenuOption.PatchNotes or MainMenuOption.Credits)
             {
-                button.SetInteractable(false);
-                button.gameObject.SetActive(false);
+                extras.Add(button);
             }
             else
             {
@@ -144,11 +146,31 @@ public static class Patches
             return;
         }
 
+        foreach (var button in extras.Concat(kept))
+        {
+            if (!MenuButtons.ContainsKey(button))
+            {
+                MenuButtons[button] = (button._interactable, button.GetMoveTarget(MoveDirection.Up), button.GetMoveTarget(MoveDirection.Down));
+            }
+        }
+
+        foreach (var button in extras)
+        {
+            button.SetInteractable(!hide && MenuButtons[button].Usable);
+            button.gameObject.SetActive(!hide);
+        }
+
         // Up and down would otherwise still point at the hidden buttons.
         for (var i = 0; i < kept.Count; i++)
         {
-            kept[i].SetMoveTarget(MoveDirection.Down, kept[(i + 1) % kept.Count].gameObject);
-            kept[i].SetMoveTarget(MoveDirection.Up, kept[(i + kept.Count - 1) % kept.Count].gameObject);
+            var original = MenuButtons[kept[i]];
+            kept[i].SetMoveTarget(MoveDirection.Down, hide ? kept[(i + 1) % kept.Count].gameObject : original.Down);
+            kept[i].SetMoveTarget(MoveDirection.Up, hide ? kept[(i + kept.Count - 1) % kept.Count].gameObject : original.Up);
+        }
+
+        if (!hide)
+        {
+            MenuButtons.Clear();
         }
     }
 
