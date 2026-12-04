@@ -3,7 +3,7 @@
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
         <Product>Last Cloudia Ultra-Wide</Product>
-        <Version>0.1.4</Version>
+        <Version>0.1.5</Version>
         <AssemblyName>LastCloudiaUltraWide</AssemblyName>
         <RootNamespace>LastCloudia</RootNamespace>
         <AssemblyVersion>$(Version)</AssemblyVersion>

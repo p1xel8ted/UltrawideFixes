@@ -5,7 +5,7 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.lastcloudia.ultrawide";
     private const string PluginName = "Last Cloudia Ultra-Wide";
-    private const string PluginVersion = "0.1.4";
+    private const string PluginVersion = "0.1.5";
 
     internal const float SuperWideAspectRatio = 32f / 9f;
     internal const float BaseAspectRatio = 16f / 9f;

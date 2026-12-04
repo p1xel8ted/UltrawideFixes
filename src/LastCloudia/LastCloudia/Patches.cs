@@ -458,6 +458,43 @@ public static class Patches
         Plugin.Logger.LogInfo($"Video '{__instance.movieName}' on {player.name}: mode {player.renderMode}, aspect {was} -> {player.aspectRatio}, camera {(player.targetCamera ? player.targetCamera.name : "none")}.");
     }
 
+    // A summon video is drawn over the battle HUD and the game counts on it covering the screen.
+    // Fitted by height it is a strip, so the HUD is hidden until the game stops the video.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(World.Battle.UI.BattleUIManager), nameof(World.Battle.UI.BattleUIManager.PlayMovie))]
+    public static void BattleUIManager_PlayMovie(World.Battle.UI.BattleUIManager __instance)
+    {
+        ShowBattleHud(__instance, false);
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(World.Battle.UI.BattleUIManager), nameof(World.Battle.UI.BattleUIManager.StopMovie))]
+    [HarmonyPatch(typeof(World.Battle.UI.BattleUIManager), nameof(World.Battle.UI.BattleUIManager.OnStopMovie))]
+    public static void BattleUIManager_StopMovie(World.Battle.UI.BattleUIManager __instance)
+    {
+        ShowBattleHud(__instance, true);
+    }
+
+    private static void ShowBattleHud(World.Battle.UI.BattleUIManager battle, bool show)
+    {
+        var canvas = battle.uiCanvas;
+        if (!canvas)
+        {
+            Plugin.Logger.LogWarning("The battle HUD was not found, so it stays on screen during summon videos.");
+            return;
+        }
+
+        var group = canvas.GetComponent<CanvasGroup>();
+        if (!group)
+        {
+            if (show) return;
+
+            group = canvas.gameObject.AddComponent<CanvasGroup>();
+        }
+
+        group.alpha = show ? 1f : 0f;
+    }
+
     [HarmonyPostfix]
     [HarmonyPatch(typeof(SplashScene), nameof(SplashScene.Awake))]
     public static void SplashScene_Awake(SplashScene __instance)
