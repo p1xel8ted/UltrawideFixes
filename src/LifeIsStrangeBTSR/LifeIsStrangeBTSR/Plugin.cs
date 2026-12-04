@@ -1,111 +1,135 @@
 ﻿namespace LifeIsStrangeBTSR;
 
-[Harmony]
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.lifeisstrangebtsrm.ultrawide";
     private const string PluginName = "Life is Strange: Before the Storm Remastered Ultra-Wide";
-    private const string PluginVersion = "0.1.0";
+    private const string PluginVersion = "0.1.1";
 
-    internal static ConfigEntry<int> DisplayToUse { get; private set; }
-    private static ConfigEntry<FullScreenMode> FullScreenModeConfig { get; set; }
-    internal static int MainWidth => Display.displays[DisplayToUse.Value].systemWidth;
-    internal static int MainHeight => Display.displays[DisplayToUse.Value].systemHeight;
-    private static WindowPositioner WindowPositioner { get; set; }
+    private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
+
+    internal static ManualLogSource Logger { get; private set; }
+    internal static ConfigEntry<string> UiAspect { get; private set; }
+    internal static ConfigEntry<int> FieldOfView { get; private set; }
+    internal static ConfigEntry<bool> SkipIntro { get; private set; }
+    internal static ConfigEntry<bool> Vignette { get; private set; }
+    internal static ConfigEntry<bool> Chromatic { get; private set; }
+    internal static ConfigEntry<bool> MonitorResolutionSet { get; private set; }
+    internal static ConfigEntry<bool> UltraGraphics { get; private set; }
     private static ConfigEntry<bool> AnisotropicFiltering { get; set; }
-    private static ConfigEntry<bool> RunInBackground { get; set; }
-    private static ConfigEntry<bool> MuteInBackground { get; set; }
-    private static ManualLogSource Logger { get; set; }
-    private static ConfigEntry<bool> Vignette { get; set; }
-    private static ConfigEntry<bool> Chromatic { get; set; }
-    internal static int MaxRefresh => Screen.resolutions.Max(a => a.refreshRate);
-    public static ConfigEntry<int> FieldOfView { get; private set; }
-    
+    private static ConfigEntry<string> VSync { get; set; }
+    private static ConfigEntry<string> FrameRateLimit { get; set; }
+
+    private static readonly string[] VSyncChoices = ["Off", "On (Every Refresh)", "On (Every 2nd Refresh)"];
+
+    private const string Unlimited = "Unlimited";
+
+    // Only offer aspects that fit the monitor; wider ones would look the same as Auto.
+    // Auto goes first so a saved value that no longer fits falls back to it.
+    private static string[] AvailableUiAspects()
+    {
+        var displayAspect = Display.main.systemWidth / (float)Display.main.systemHeight;
+        return new[] { "Auto" }.Concat(UiAspects.Where(a => Patches.AspectOf(a) <= displayAspect + 0.01f)).ToArray();
+    }
+
     public override void Load()
     {
-        ClassInjector.RegisterTypeInIl2Cpp<WriteOnceFloat>();
         Logger = Log;
 
-        FullScreenModeConfig = Config.Bind("01. Display", "Full Screen Mode", FullScreenMode.FullScreenWindow, new ConfigDescription("Set the full screen mode.", null, new ConfigurationManagerAttributes {Order = 17}));
-        FullScreenModeConfig.SettingChanged += (_, _) => UpdateDisplay();
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the menus and HUD are. Auto spreads them across the whole screen. Pick 16:9 to keep them in the middle.", new AcceptableValueList<string>(AvailableUiAspects())));
 
-        DisplayToUse = Config.Bind("01. Display", "Display to Use", 0, new ConfigDescription("Select the display to use.", new AcceptableValueList<int>(Display.displays.Select((_, i) => i).ToArray()), new ConfigurationManagerAttributes {Order = 16}));
-        DisplayToUse.SettingChanged += (_, _) => UpdateDisplay();
+        // The game's "Frame Rate Limit" row is really VSync on or off, it has no frame limit, and it
+        // turns VSync back on whenever Detail mode changes. Both are settings here and that row is hidden.
+        var rates = Screen.resolutions.Select(m => m.refreshRate).Where(r => r > 1).Distinct().OrderByDescending(r => r).Select(r => r.ToString());
 
-        if (PlatformHelper.Is(Platform.Windows) || PlatformHelper.Is(Platform.Wine))
-        {
-            WindowPositioner = AddComponent<WindowPositioner>();
-        }
+        VSync = Config.Bind("01. Display", "VSync", VSyncChoices[0], new ConfigDescription("Matches the game's frames to your monitor, which stops tearing and gives the smoothest motion. While it is on, the frame rate limit below is not used.", new AcceptableValueList<string>(VSyncChoices)));
+        VSync.SettingChanged += OnFrameRateChanged;
 
-        FieldOfView = Config.Bind("02. Camera", "Field of View", 0, new ConfigDescription("Adjust the field of view of the camera by a percentage.", new AcceptableValueRange<int>(-75, 200), new ConfigurationManagerAttributes {Order = 15}));
-        FieldOfView.SettingChanged += (_, _) => UpdateFoV();
+        FrameRateLimit = Config.Bind("01. Display", "Frame Rate Limit", Unlimited, new ConfigDescription("The most frames a second the game draws. Only used while VSync is off.", new AcceptableValueList<string>(new[] { Unlimited }.Concat(rates).ToArray())));
+        FrameRateLimit.SettingChanged += OnFrameRateChanged;
 
-        AnisotropicFiltering = Config.Bind("03. Quality", "Anisotropic Filtering", true, new ConfigDescription("Enable Anisotropic Filtering.", null, new ConfigurationManagerAttributes {Order = 12}));
-        AnisotropicFiltering.SettingChanged += (_, _) => QualitySettings.anisotropicFiltering = AnisotropicFiltering.Value ? UnityEngine.AnisotropicFiltering.ForceEnable : UnityEngine.AnisotropicFiltering.Disable;
+        FieldOfView = Config.Bind("02. Camera", "Field of View", 0, new ConfigDescription("Widens or narrows the camera's view by a percentage. 0 is the game's own.", new AcceptableValueRange<int>(-75, 200)));
+        FieldOfView.SettingChanged += OnFieldOfViewChanged;
 
-        Vignette = Config.Bind("04. Post Processing", "Vignette", false, new ConfigDescription("Enable Vignette.", null, new ConfigurationManagerAttributes {Order = 10}));
-        Vignette.SettingChanged += (_, _) => UpdatePostProcessing();
+        AnisotropicFiltering = Config.Bind("03. Quality", "Anisotropic Filtering", true, "Keeps textures sharp at steep angles.");
+        AnisotropicFiltering.SettingChanged += OnAnisotropicChanged;
 
-        Chromatic = Config.Bind("04. Post Processing", "Chromatic Aberration", false, new ConfigDescription("Enable Chromatic Aberration.", null, new ConfigurationManagerAttributes {Order = 9}));
-        Chromatic.SettingChanged += (_, _) => UpdatePostProcessing();
+        Vignette = Config.Bind("04. Post Processing", "Vignette", false, "Darkens the corners of the picture, as the game does by default.");
+        Vignette.SettingChanged += OnPostProcessingChanged;
 
-        RunInBackground = Config.Bind("05. Miscellaneous", "Run in Background", true, new ConfigDescription("Allow the game to run even when not in focus.", null, new ConfigurationManagerAttributes {Order = 2}));
-        RunInBackground.SettingChanged += (_, _) => Application.runInBackground = RunInBackground.Value;
+        Chromatic = Config.Bind("04. Post Processing", "Chromatic Aberration", false, "Colour fringing towards the edges of the picture, as the game does by default.");
+        Chromatic.SettingChanged += OnPostProcessingChanged;
 
-        MuteInBackground = Config.Bind("05. Miscellaneous", "Mute in Background", false, new ConfigDescription("Mute the game's audio when it is not in focus.", null, new ConfigurationManagerAttributes {Order = 1}));
+        SkipIntro = Config.Bind("05. General", "Skip Intro", true, "Skips the logos when the game starts.");
 
-        Application.focusChanged += new Action<bool>(_ => AudioListener.pause = MuteInBackground.Value && !Application.isFocused);
+        UltraGraphics = Config.Bind("06. Ultra Graphics", "Ultra Graphics", false, "Runs the game on its own top quality whatever its menu says, then goes further: sharper sun shadows, shadows drawn further away and more detail at a distance.");
+        UltraGraphics.SettingChanged += OnUltraChanged;
 
-        SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>) SceneManagerOnSceneLoaded;
+        MonitorResolutionSet = Config.Bind("99. Internal", "Monitor Resolution Set", false, new ConfigDescription("Used by the fix to switch to your monitor's resolution the first time it runs. Turn off to have it do that again.", null, "Advanced"));
+
+        ClassInjector.RegisterTypeInIl2Cpp<Keeper>();
+        AddComponent<Keeper>();
+
+        SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>)OnSceneLoaded;
 
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
-        Logger.LogInfo($"Plugin {PluginGuid} is loaded!");
-    }
-    internal static void UpdateDisplay()
-    {
-        if (WindowPositioner)
-        {
-            WindowPositioner.Start();
-        }
-        Application.runInBackground = RunInBackground.Value;
-        Display.displays[DisplayToUse.Value].Activate();
-        Screen.SetResolution(MainWidth, MainHeight, FullScreenModeConfig.Value, MaxRefresh);
-        Application.targetFrameRate = MaxRefresh;
-        UpdateCameraAspects();
+        Logger.LogInfo($"Plugin {PluginName} is loaded!");
     }
 
-    private static void SceneManagerOnSceneLoaded(Scene a, LoadSceneMode l)
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        UpdateDisplay();
-        UpdateCameraAspects();
-        UpdateFoV();
-        UpdatePostProcessing();
+        ApplyAnisotropic();
+        ApplyFrameRate();
+        Patches.ApplyPostProcessing();
+        Patches.RefreshFieldOfView();
+        Ultra.ApplyQuality();
     }
 
-    private static void UpdateFoV()
+    private static void OnUltraChanged(object sender, EventArgs e)
     {
-        Patches.UpdateCamerasFoV();
+        Ultra.ApplyQuality();
     }
 
-    private static void UpdatePostProcessing()
+    private static void OnFieldOfViewChanged(object sender, EventArgs e)
     {
-        var postProcessing = Utils.FindIl2CppType<PostProcessingBehaviour>();
-        foreach (var pp in postProcessing)
-        {
-            pp.profile.vignette.enabled = Vignette.Value;
-            pp.profile.chromaticAberration.enabled = Chromatic.Value;
-        }
-    }
-    private static void UpdateCameraAspects()
-    {
-        var cameras = Utils.FindIl2CppType<Camera>();
-        foreach (var cam in cameras)
-        {
-            cam.aspect = MainWidth / (float) MainHeight;
-            cam.rect = new Rect(0, 0, 1, 1);
-            cam.pixelRect = new Rect(0, 0, MainWidth, MainHeight);
-        }
+        Patches.RefreshFieldOfView();
     }
 
+    private static void OnAnisotropicChanged(object sender, EventArgs e)
+    {
+        ApplyAnisotropic();
+    }
+
+    private static void OnPostProcessingChanged(object sender, EventArgs e)
+    {
+        Patches.ApplyPostProcessing();
+    }
+
+    internal static void ApplyAnisotropic()
+    {
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Value ? UnityEngine.AnisotropicFiltering.ForceEnable : UnityEngine.AnisotropicFiltering.Disable;
+    }
+
+    private static void OnFrameRateChanged(object sender, EventArgs e)
+    {
+        ApplyFrameRate();
+    }
+
+    // The engine ignores the frame limit while VSync is on, so only one of the two is ever in force.
+    internal static void ApplyFrameRate()
+    {
+        var sync = Mathf.Max(0, Array.IndexOf(VSyncChoices, VSync.Value));
+        QualitySettings.vSyncCount = sync;
+        Application.targetFrameRate = sync == 0 && int.TryParse(FrameRateLimit.Value, out var limit) ? limit : -1;
+    }
+}
+
+// Keeps the game's camera clipping and the UI Aspect setting applied every frame.
+public class Keeper : MonoBehaviour
+{
+    private void LateUpdate()
+    {
+        Patches.LateUpdate();
+    }
 }
