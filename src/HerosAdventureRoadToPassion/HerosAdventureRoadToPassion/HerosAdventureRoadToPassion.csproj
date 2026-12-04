@@ -1,31 +1,39 @@
-<?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
-
-    <!-- Base Settings -->
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
-        <LangVersion>latest</LangVersion>
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <Company>p1xel8ted</Company>
-        <Authors>p1xel8ted</Authors>
-        <IsPackable>false</IsPackable>
-        <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
-        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-        <NoWarn>CS1591</NoWarn>
-        <Nullable>disable</Nullable>
+        <Product>Hero's Adventure: Road to Passion Ultra-Wide</Product>
+        <Version>0.1.3</Version>
         <AssemblyName>HerosAdventureRoadToPassion</AssemblyName>
-        <Description>Hero's Adventure: Road to Passion</Description>
-        <Version>0.1.2</Version>
-        <FileVersion>$(Version)</FileVersion>
-        <ApplicationVersion>$(Version)</ApplicationVersion>
         <AssemblyVersion>$(Version)</AssemblyVersion>
+        <FileVersion>$(Version)</FileVersion>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
         <RestoreAdditionalProjectSources>
             https://api.nuget.org/v3/index.json;
             https://nuget.bepinex.dev/v3/index.json;
             https://nuget.samboy.dev/v3/index.json
         </RestoreAdditionalProjectSources>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+        <DebugType>embedded</DebugType>
+        <DebugSymbols>true</DebugSymbols>
+        <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+        <Deterministic>true</Deterministic>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
+
+    <Import Project="../../zip.target"/>
+
+    <ItemGroup>
+        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.755" IncludeAssets="compile"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="$(InteropPath)\*.dll">
+            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
 
     <!-- Default all references to CopyLocal False -->
     <ItemDefinitionGroup>
@@ -39,38 +47,5 @@
             <Private>False</Private>
         </PackageReference>
     </ItemDefinitionGroup>
-
-    <!-- Debug Configuration -->
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-        <DebugType>portable</DebugType>
-        <OutputPath>$(BepInExPluginsPath)</OutputPath>
-        <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
-    </PropertyGroup>
-
-    <!-- Release Configuration -->
-    <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
-        <OutputPath>$(BepInExPluginsPath)</OutputPath>
-        <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
-    </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile"/>
-  </ItemGroup>
-  
-  
-
-
-    
-     
-   
-
-    <!-- Import Custom Targets -->
-    <Import Project="../../zip.target"/>
-
-    <ItemGroup>
-        <Reference Include="$(InteropPath)\*.dll">
-            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
-        </Reference>
-    </ItemGroup>
 
 </Project>

@@ -1,6 +1,7 @@
 ﻿global using System;
 global using System.Collections.Generic;
 global using System.Globalization;
+global using System.IO;
 global using System.Linq;
 global using System.Reflection;
 global using BepInEx;
@@ -10,6 +11,7 @@ global using BepInEx.Unity.IL2CPP;
 global using HarmonyLib;
 global using Il2CppInterop.Runtime;
 global using Il2CppInterop.Runtime.Injection;
+global using Il2CppInterop.Runtime.InteropTypes.Arrays;
 global using TMPro;
 global using UnityEngine;
 global using UnityEngine.Events;
