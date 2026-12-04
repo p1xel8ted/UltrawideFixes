@@ -260,7 +260,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/7da471c1-5f63-4806-bbd5-3c5f307095fd) ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/473f0db8-434f-4ab4-a3f8-af635b4db915)
 
 ## [Hero's Adventure: Road to Passion](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/HerosAdventureRoadToPassion)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/HerosAdventureRoadToPassion/total?label=downloads&style=for-the-badge)
+![Static Badge](https://img.shields.io/badge/Pre--Cleanup-69-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/HerosAdventureRoadToPassion/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/cb1ee160-113a-4be4-93b5-c4dbeeb51335) ![main_game_spanned](https://github.com/user-attachments/assets/a528077f-b21d-40df-bb0b-c42c0b108110)
 
@@ -332,7 +332,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![main_cutscene](https://github.com/user-attachments/assets/5d27903d-e988-419f-ae8f-de885aee62c3) ![main_game](https://github.com/user-attachments/assets/591fb2c6-e8fe-46bd-b8e6-0e60013df59c)
 
 ## [Last Cloudia](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LastCloudia)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LastCloudia/total?label=downloads&style=for-the-badge)
+![Static Badge](https://img.shields.io/badge/Pre--Cleanup-18-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LastCloudia/total?label=downloads&style=for-the-badge)
 
 ![main_game_mix](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/2fc61459-e538-460d-a1f5-1616e85abd83) ![main_map](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/5b5f3681-386e-4aec-8f65-e081f9e8cdc9)
 
