@@ -1,315 +1,118 @@
-﻿
-
-using System.Reflection;
-#if BEPINEX
-using BepInEx;
-using BepInEx.Configuration;
-using BepInEx.Logging;
-using BepInEx.Unity.IL2CPP;
-using Drova;
-using Drova.GUI;
-using Drova.Vfx;
-#endif
-using DrovaForsakenKin.Misc;
-using DrovaForsakenKin.MonoBehaviours;
-using HarmonyLib;
-using Il2CppInterop.Runtime.Injection;
-using UnityEngine;
-using UnityEngine.Events;
-using UnityEngine.Experimental.Rendering.Universal;
-using UnityEngine.SceneManagement;
-#if MELONLOADER
-using DrovaForsakenKin;
-using Il2Cpp;
-using Il2CppDrova;
-using Il2CppDrova.GUI;
-using Il2CppDrova.Vfx;
-
-using MelonLoader;
-
-
-[assembly: MelonInfo(typeof(DrovaMelon), "Drova Forsaken Kin Ultra-Wide (MelonLoader)", "0.1.2", "p1xel8ted")]
-[assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
-namespace DrovaForsakenKin;
-
-public class DrovaMelon : MelonMod
-{
-#endif
-
 #if BEPINEX
 namespace DrovaForsakenKin;
 
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-public class BepInExPlugin : BasePlugin
+public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.drovaforsakenkin.ultrawide";
     private const string PluginName = "Drova Forsaken Kin Ultra-Wide";
-    private const string PluginVersion = "0.1.2";
-
-#endif
-
-    internal static int MainWidth => Display.main.systemWidth; //3440
-    internal static int MainHeight => Display.main.systemHeight; //1440
-    private static ActivateByPlatform Sp { get; set; }
-    internal static float MainAspect => MainWidth / (float)MainHeight; //2.388888888888889
-    private static WriteOnceFloat OriginalFixedDeltaTime { get; } = new();
-    private static float NativeAspectRatio => 16f / 9f; //1.777777777777778
-    public static float NegativeScaleFactor => NativeAspectRatio / MainAspect; //0.7454545454545455
-    public static float PositiveScaleFactor => MainAspect / NativeAspectRatio; //1.338888888888889
-
-#if BEPINEX
-    private static ManualLogSource Logger { get; set; }
-    private static ConfigEntry<bool> RunInBackground { get; set; }
-    private static ConfigEntry<bool> MuteInBackground { get; set; }
-    private static ConfigEntry<bool> UseRefreshRateForFixedUpdateRate { get; set; }
-    private static ConfigEntry<bool> CorrectFixedUpdateRate { get; set; }
-    public static ConfigEntry<float> UIScale { get; private set; }
-    public static ConfigEntry<bool> ConstrainMainMenu { get; private set; }
-    internal static ConfigEntry<bool> RemoveFogLayer { get; set; }
-    private static ConfigEntry<bool> MainMenuSocials { get; set; }
-    private static ConfigEntry<bool> FeedbackInfo { get; set; }
+    private const string PluginVersion = "0.1.3";
 
     public override void Load()
     {
-        ClassInjector.RegisterTypeInIl2Cpp<WriteOnceFloat>();
-        ClassInjector.RegisterTypeInIl2Cpp<WriteOnceVector2>();
-        Logger = Log;
+        Settings.Info = message => Log.LogInfo(message);
+        Settings.Warn = message => Log.LogWarning(message);
 
-        CorrectFixedUpdateRate = Config.Bind("01. Performance", "Modify Physics Rate", true,
-            new ConfigDescription("Adjusts the fixed update rate to minimum amount to reduce camera judder based on your refresh rate. This is a generic Unity fix, may not be applicable to this particular game.", null, new ConfigurationManagerAttributes { Order = 94 }));
-        CorrectFixedUpdateRate.SettingChanged += (_, _) => { UpdateFixedDeltaTime(); };
+        var uiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the menus and HUD are. Auto spreads them across the whole screen. Pick 16:9 to keep them in the middle.", new AcceptableValueList<string>(Settings.AvailableUiAspects())));
+        Settings.UiAspect = () => uiAspect.Value;
 
-        UseRefreshRateForFixedUpdateRate = Config.Bind("01. Performance", "Use Refresh Rate For Physics Rate", false,
-            new ConfigDescription("Sets the fixed update rate based on the monitor's refresh rate for smoother gameplay. Just the top option should be sufficient to reduce camera judder, but you can experiment.", null, new ConfigurationManagerAttributes { Order = 93 }));
-        UseRefreshRateForFixedUpdateRate.SettingChanged += (_, _) => { UpdateFixedDeltaTime(); };
+        var uiScale = Config.Bind("01. Display", "UI Scale (%)", 100, new ConfigDescription("Makes the HUD and menus bigger or smaller. 100 is the game's own size.", new AcceptableValueRange<int>(50, 150)));
+        Settings.UiScalePercent = () => uiScale.Value;
 
-        ConstrainMainMenu = Config.Bind("02. UI", "Constrain Main Menu", true, new ConfigDescription("Keeps the main menu in the 16:9 view.", null, new ConfigurationManagerAttributes { Order = 91 }));
-        ConstrainMainMenu.SettingChanged += (_, _) => { UpdateMainMenu(); };
+        var socials = Config.Bind("02. General", "Main Menu Socials", true, "Shows the social media buttons on the main menu.");
+        socials.SettingChanged += OnMainMenuChanged;
+        Settings.MainMenuSocials = () => socials.Value;
 
-        UIScale = Config.Bind("02. UI", "UI Scale", 4f, new ConfigDescription("Set the UI scale.", new AcceptableValueRange<float>(0.5f, 10f), new ConfigurationManagerAttributes { Order = 92 }));
-        UIScale.SettingChanged += (_, _) =>
-        {
-            UIScale.Value = Mathf.Round(UIScale.Value * 4f) / 4f;
-            UpdateScalers();
-        };
+        var feedback = Config.Bind("02. General", "Feedback Info", true, "Shows the bug report hint and version number.");
+        feedback.SettingChanged += OnMainMenuChanged;
+        Settings.FeedbackInfo = () => feedback.Value;
 
-        MainMenuSocials = Config.Bind("02. UI", "Main Menu Socials", true, new ConfigDescription("Toggle the socials from the main menu.", null, new ConfigurationManagerAttributes { Order = 84 }));
-        MainMenuSocials.SettingChanged += (_, _) => { UpdateSocial(); };
+        ClassInjector.RegisterTypeInIl2Cpp<Keeper>();
+        AddComponent<Keeper>();
 
-        FeedbackInfo = Config.Bind("02. UI", "Feedback Info", true, new ConfigDescription("Toggle the feedback info from the main menu.", null, new ConfigurationManagerAttributes { Order = 85 }));
-        FeedbackInfo.SettingChanged += (_, _) => { UpdateFeedback(); };
-
-        RemoveFogLayer = Config.Bind("03. Misc", "Remove Fog Layer", false, new ConfigDescription("Remove the lower fog layer sometimes present. Doesn't scale with ultra-wide well.", null, new ConfigurationManagerAttributes { Order = 83 }));
-        RemoveFogLayer.SettingChanged += (_, _) => { UpdateFogLayer(); };
-
-        RunInBackground = Config.Bind("03. Misc", "Run In Background", true, new ConfigDescription("Allows the game to run even when not in focus.", null, new ConfigurationManagerAttributes { Order = 82 }));
-        RunInBackground.SettingChanged += (_, _) => { Application.runInBackground = RunInBackground.Value; };
-
-        MuteInBackground = Config.Bind("03. Misc", "Mute In Background", false, new ConfigDescription("Mutes the game's audio when it is not in focus.", null, new ConfigurationManagerAttributes { Order = 81 }));
-
-        Application.focusChanged += (Il2CppSystem.Action<bool>)FocusChanged;
-
-        SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>)OnSceneLoaded;
-
-        Logger.LogInfo($"BepInEx_Plugin {PluginName} is loaded!");
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
-    }
-#endif
-
-#if MELONLOADER
-    private static MelonPreferences_Category PerformanceCategory { get; set; }
-    private static MelonPreferences_Entry<bool> CorrectFixedUpdateRate { get; set; }
-    private static MelonPreferences_Entry<bool> UseRefreshRateForFixedUpdateRate { get; set; }
-
-    private static MelonPreferences_Category UICategory { get; set; }
-    internal static MelonPreferences_Entry<bool> ConstrainMainMenu { get; private set; }
-    internal static MelonPreferences_Entry<float> UIScale { get; private set; }
-    private static MelonPreferences_Entry<bool> MainMenuSocials { get; set; }
-    private static MelonPreferences_Entry<bool> FeedbackInfo { get; set; }
-
-    private static MelonPreferences_Category MiscCategory { get; set; }
-    internal static MelonPreferences_Entry<bool> RemoveFogLayer { get; private set; }
-
-    private static MelonPreferences_Entry<bool> RunInBackground { get; set; }
-    private static MelonPreferences_Entry<bool> MuteInBackground { get; set; }
-
-    public override void OnInitializeMelon()
-    {
-        Melon<DrovaMelon>.Logger.Msg("Initializing Ultra-Wide Mod...");
-        ClassInjector.RegisterTypeInIl2Cpp<WriteOnceFloat>();
-        ClassInjector.RegisterTypeInIl2Cpp<WriteOnceVector2>();
-        
-        // Create preferences categories and entries
-        PerformanceCategory = MelonPreferences.CreateCategory("Drova Ultra-Wide -> Performance");
-        CorrectFixedUpdateRate = PerformanceCategory.CreateEntry("ModifyPhysicsRate", true, "Modify Physics Rate","Adjusts the fixed update rate to minimum amount to reduce camera judder based on your refresh rate. This is a generic Unity fix, may not be applicable to this particular game.");
-        CorrectFixedUpdateRate.OnEntryValueChanged.Subscribe((_, _) => { UpdateFixedDeltaTime(); });
-       
-        UseRefreshRateForFixedUpdateRate = PerformanceCategory.CreateEntry("UseRefreshRateForPhysicsRate", false, "Use Refresh Rate For Physics Rate","Sets the fixed update rate based on the monitor's refresh rate for smoother gameplay. Just the top option should be sufficient to reduce camera judder, but you can experiment.");
-        UseRefreshRateForFixedUpdateRate.OnEntryValueChanged.Subscribe((_, _) => { UpdateFixedDeltaTime(); });
-        
-        UICategory = MelonPreferences.CreateCategory("Drova Ultra-Wide -> UI");
-        ConstrainMainMenu = UICategory.CreateEntry("ConstrainMainMenu", true, "Constrain Main Menu", "Keeps the main menu in the 16:9 view.");
-        ConstrainMainMenu.OnEntryValueChanged.Subscribe((_, _) => { UpdateMainMenu(); });
-        
-        UIScale = UICategory.CreateEntry("UIScale", 4f, "UI Scale", "Set the UI scale.");
-        UIScale.OnEntryValueChanged.Subscribe((_, _) =>
-        {
-            UIScale.Value = Mathf.Round(UIScale.Value * 4f) / 4f;
-            UpdateScalers();
-        });
-        
-        MainMenuSocials = UICategory.CreateEntry("MainMenuSocials", false, "Main Menu Socials","Toggle the socials from the main menu.");
-        MainMenuSocials.OnEntryValueChanged.Subscribe((_, _) => { UpdateSocial(); });
-        
-        FeedbackInfo = UICategory.CreateEntry("FeedbackInfo", false, "Feedback Info","Toggle the feedback info from the main menu.");
-        FeedbackInfo.OnEntryValueChanged.Subscribe((_, _) => { UpdateFeedback(); });
-       
-        MiscCategory = MelonPreferences.CreateCategory("Drova Ultra-Wide -> Misc");
-        RemoveFogLayer = MiscCategory.CreateEntry("RemoveFogLayer", false, "Remove Fog Layer","Remove the lower fog layer sometimes present.");
-        RemoveFogLayer.OnEntryValueChanged.Subscribe((_, _) => { UpdateFogLayer(); });
-        
-        RunInBackground = MiscCategory.CreateEntry("RunInBackground", true, "Run In Background","Allows the game to run even when not in focus.");
-        RunInBackground.OnEntryValueChanged.Subscribe((_, _) => { Application.runInBackground = RunInBackground.Value; });
-        
-        MuteInBackground = MiscCategory.CreateEntry("MuteInBackground", false, "Mute In Background","Mutes the game's audio when it is not in focus.");
-      
-        MelonPreferences.Save();
-        
-        Application.focusChanged += (Il2CppSystem.Action<bool>)FocusChanged;
-        SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>)OnSceneLoaded;
-        
-        Melon<DrovaMelon>.Logger.Msg("Ultra-Wide Mod Initialized Successfully!");
+        Log.LogInfo($"Plugin {PluginName} is loaded!");
     }
 
-#endif
-
-    private static void FocusChanged(bool focus)
+    private static void OnMainMenuChanged(object sender, EventArgs e)
     {
-        Application.runInBackground = RunInBackground.Value;
-        var audioSources = Resources.FindObjectsOfTypeAll<AudioSource>();
-        foreach (var audioSource in audioSources)
-        {
-            audioSource.mute = !focus && MuteInBackground.Value;
-        }
-    }
-
-    private static void UpdateFogLayer()
-    {
-        if (!Patches.Patches.FloorFogInstance)
-        {
-            Patches.Patches.FloorFogInstance = Utils.FindIl2CppType<FloorFogBhvr>().FirstOrDefault();
-        }
-
-        if (Patches.Patches.FloorFogInstance)
-        {
-            if (RemoveFogLayer.Value)
-            {
-                Patches.Patches.FloorFogInstance.ClearAll();
-            }
-        }
-    }
-
-    private static void UpdateSocial()
-    {
-        Sp = Utils.FindIl2CppType<ActivateByPlatform>().FirstOrDefault(a => a.name == "SocialPanel");
-        if (Sp)
-        {
-            Sp.gameObject.SetActive(MainMenuSocials.Value);
-        }
-    }
-
-    private static void UpdateFeedback()
-    {
-        var f1 = Utils.FindIl2CppType<GUI_UserReportBhvr>();
-        foreach (var f in f1)
-        {
-            f.gameObject.SetActive(FeedbackInfo.Value);
-        }
-
-        var f2 = Utils.FindIl2CppType<TMP_GameVersionString>();
-        foreach (var f in f2)
-        {
-            f.gameObject.SetActive(FeedbackInfo.Value);
-        }
-    }
-
-    private static void UpdateMainMenu()
-    {
-        if (!Patches.Patches.MainMenuCamera) return;
-
-        Patches.Patches.MainMenuCamera.cropFrame = ConstrainMainMenu.Value ? PixelPerfectCamera.CropFrame.Pillarbox : PixelPerfectCamera.CropFrame.None;
-    }
-
-    private static void UpdateScalers()
-    {
-        foreach (var scaler in Patches.Patches.HudScalers.Where(scaler => scaler))
-        {
-            scaler.scaleFactor = UIScale.Value;
-        }
-    }
-
-    internal static void UpdateFixedDeltaTime()
-    {
-        OriginalFixedDeltaTime.Value = Mathf.RoundToInt(1f / Time.fixedDeltaTime);
-
-        var targetRefresh = Screen.currentResolution.refreshRate;
-        if (targetRefresh <= 0)
-        {
-#if MELONLOADER
-            Melon<DrovaMelon>.Logger.Warning("Custom refresh rate is set to 0 or less. Skipping update.");
-#endif
-#if BEPINEX
-            Logger.LogWarning("Custom refresh rate is set to 0 or less. Skipping update.");
-#endif
-            return;
-        }
-
-        if (Mathf.Approximately(targetRefresh, OriginalFixedDeltaTime.Value) || OriginalFixedDeltaTime.Value > targetRefresh)
-        {
-#if MELONLOADER
-            Melon<DrovaMelon>.Logger.Msg("Game's physics update rate is already equal to (or greater than) your chosen refresh. Skipping update.");
-#endif
-#if BEPINEX
-            Logger.LogInfo("Game's physics update rate is already equal to (or greater than) your chosen refresh. Skipping update.");
-#endif
-            return;
-        }
-
-        if (CorrectFixedUpdateRate.Value)
-        {
-            if (UseRefreshRateForFixedUpdateRate.Value)
-            {
-                Time.fixedDeltaTime = 1f / targetRefresh;
-            }
-            else
-            {
-                Time.fixedDeltaTime = 1f / Utils.FindLowestFrameRateMultipleAboveFifty(targetRefresh);
-            }
-        }
-        else
-        {
-            Time.fixedDeltaTime = 1f / OriginalFixedDeltaTime.Value;
-        }
-
-
-        var currentFixedDelta = 1f / Time.fixedDeltaTime;
-        if (Mathf.Approximately(currentFixedDelta, OriginalFixedDeltaTime.Value)) return;
-#if MELONLOADER
-        Melon<DrovaMelon>.Logger.Warning($"Physics update rate set to {currentFixedDelta}Hz");
-#endif
-#if BEPINEX
-        Logger.LogInfo($"Physics update rate set to {currentFixedDelta}Hz");
-#endif
-    }
-
-
-    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
-    {
-        if (mode != LoadSceneMode.Single) return;
-        if (scene.name != "Scene_MainMenu") return;
-
-        UpdateMainMenu();
-        UpdateFeedback();
-        UpdateSocial();
+        Patches.ApplyMainMenu();
     }
 }
+
+public class Keeper : MonoBehaviour
+{
+    private void LateUpdate()
+    {
+        Patches.LateUpdate();
+    }
+}
+#endif
+
+#if MELONLOADER
+[assembly: MelonInfo(typeof(DrovaForsakenKin.DrovaMelon), "Drova Forsaken Kin Ultra-Wide (MelonLoader)", "0.1.3", "p1xel8ted")]
+[assembly: MelonPlatformDomain(MelonPlatformDomainAttribute.CompatibleDomains.IL2CPP)]
+
+namespace DrovaForsakenKin;
+
+// Limits a text setting to a list of values. Any other value goes back to the first one.
+public class AllowedValues : MelonLoader.Preferences.ValueValidator
+{
+    public string[] Values { get; }
+
+    public AllowedValues(string[] values)
+    {
+        Values = values;
+    }
+
+    public override bool IsValid(object value)
+    {
+        return value is string text && Values.Contains(text);
+    }
+
+    public override object EnsureValid(object value)
+    {
+        return IsValid(value) ? value : Values[0];
+    }
+}
+
+public class DrovaMelon : MelonMod
+{
+    public override void OnInitializeMelon()
+    {
+        Settings.Info = message => LoggerInstance.Msg(message);
+        Settings.Warn = message => LoggerInstance.Warning(message);
+
+        // The settings window in the fix's download groups categories named "Mod: Section" under
+        // one button, and draws a dropdown for a setting whose rule lists its allowed values.
+        var settings = MelonPreferences.CreateCategory("DrovaUltraWide_Display", "Drova Ultra-Wide: 01. Display");
+        var uiAspect = settings.CreateEntry("UIAspect", "Auto", "UI Aspect", "How wide the menus and HUD are. Auto spreads them across the whole screen. Pick 16:9 to keep them in the middle.", validator: new AllowedValues(Settings.AvailableUiAspects()));
+        Settings.UiAspect = () => uiAspect.Value;
+
+        // A range is what makes MelonPrefManager draw a slider.
+        var uiScale = settings.CreateEntry("UIScale", 100, "UI Scale (%)", "Makes the HUD and menus bigger or smaller. 100 is the game's own size.", validator: new MelonLoader.Preferences.ValueRange<int>(50, 150));
+        Settings.UiScalePercent = () => uiScale.Value;
+
+        var general = MelonPreferences.CreateCategory("DrovaUltraWide_General", "Drova Ultra-Wide: 02. General");
+        var socials = general.CreateEntry("MainMenuSocials", true, "Main Menu Socials", "Shows the social media buttons on the main menu.");
+        socials.OnEntryValueChanged.Subscribe(OnMainMenuChanged);
+        Settings.MainMenuSocials = () => socials.Value;
+
+        var feedback = general.CreateEntry("FeedbackInfo", true, "Feedback Info", "Shows the bug report hint and version number.");
+        feedback.OnEntryValueChanged.Subscribe(OnMainMenuChanged);
+        Settings.FeedbackInfo = () => feedback.Value;
+
+        LoggerInstance.Msg("Drova Forsaken Kin Ultra-Wide is loaded!");
+    }
+
+    private static void OnMainMenuChanged(bool previous, bool current)
+    {
+        Patches.ApplyMainMenu();
+    }
+
+    public override void OnLateUpdate()
+    {
+        Patches.LateUpdate();
+    }
+}
+#endif
