@@ -2,7 +2,8 @@
   
 ![header](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/04c34280-ef70-4db3-95bc-26295f83e0d2)
 <br/><br/>
-### A growing collection of ultra wide fixes for games based on the Unity engine.
+### A growing collection of ultra wide fixes for games based on the Unity engine\*.
+<sub>\*Mostly. A couple of the games here use other engines.</sub>
 <br/>
 
 Please consider supporting the project! Your support helps keep the fixes coming (and maintained), improving the experience for all.<br/>
@@ -14,7 +15,7 @@ Thank you for supporting the project!
 Expand a section, and click on the game title to access the specific fix.<br/><br/>
 
 <div id="2"/>
-<details><summary>2 (2)</summary>
+<details><summary>2 (3)</summary>
   
 ## [20 Minutes Till Dawn](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/20MinutesTillDawn)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/20MinutesTillDawn/total?label=downloads&style=for-the-badge)
@@ -25,6 +26,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/1000xRESIST/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/18aff997-e390-457f-955a-22e4b809a916) ![main_game2](https://github.com/user-attachments/assets/8fd96991-7081-4553-a78e-66fd17fd242c)
+
+## [9th Dawn II](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/9thDawnII)
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/9thDawnII/total?label=downloads&style=for-the-badge)
 
 </details>
 <div id="A"/>
@@ -722,15 +726,22 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 This project is made possible thanks to the following open-source projects and their contributors:
 
-[BepInEx](https://github.com/BepInEx/BepInEx) - Unity modding framework<br/>
-[HarmonyX](https://github.com/BepInEx/HarmonyX) - Runtime method patching library<br/>
+[BepInEx](https://github.com/BepInEx/BepInEx) - Unity modding framework by the [BepInEx team](https://github.com/BepInEx)<br/>
+[HarmonyX](https://github.com/BepInEx/HarmonyX) - Runtime method patching library by the [BepInEx team](https://github.com/BepInEx)<br/>
 [BepInEx.ConfigurationManager](https://github.com/BepInEx/BepInEx.ConfigurationManager) - In-game configuration menu by [ManlyMarco](https://github.com/ManlyMarco)<br/>
-[MelonLoader](https://github.com/LavaGang/MelonLoader) - Unity modding framework for IL2CPP games<br/>
+[MelonLoader](https://github.com/LavaGang/MelonLoader) - Unity modding framework for IL2CPP games by [LavaGang](https://github.com/LavaGang)<br/>
 [Unity Explorer](https://github.com/yukieiji/UnityExplorer) / [UniverseLib](https://github.com/yukieiji/UniverseLib) - Runtime Unity inspector and debugging tools (originally by [sinai-dev](https://github.com/sinai-dev))<br/>
-[Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) - IL2CPP interoperability layer<br/>
-[BepInEx.AssemblyPublicizer](https://github.com/BepInEx/BepInEx.AssemblyPublicizer) - Assembly publicizing build tool<br/>
+[Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) - IL2CPP interoperability layer by the [BepInEx team](https://github.com/BepInEx)<br/>
+[BepInEx.AssemblyPublicizer](https://github.com/BepInEx/BepInEx.AssemblyPublicizer) - Assembly publicizing build tool by the [BepInEx team](https://github.com/BepInEx)<br/>
 [Cpp2IL](https://github.com/SamboyCoding/Cpp2IL) - IL2CPP decompilation tool by [Samboy](https://github.com/SamboyCoding)<br/>
-[NStrip](https://github.com/BepInEx/NStrip) - Assembly publicizing and stripping tool
+[NStrip](https://github.com/BepInEx/NStrip) - Assembly publicizing and stripping tool by the [BepInEx team](https://github.com/BepInEx)<br/>
+[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) - Loader for the non-Unity fixes by [ThirteenAG](https://github.com/ThirteenAG)<br/>
+[Ghidra](https://github.com/NationalSecurityAgency/ghidra) - Reverse engineering suite by the [NSA](https://github.com/NationalSecurityAgency)<br/>
+[Il2CppInspectorRedux](https://github.com/LukeFZ/Il2CppInspectorRedux) - IL2CPP metadata dumper by [LukeFZ](https://github.com/LukeFZ)<br/>
+[ReVa](https://github.com/cyberkaida/reverse-engineering-assistant) - Ghidra assistant by [cyberkaida](https://github.com/cyberkaida)<br/>
+[GhidraMCP](https://github.com/LaurieWired/GhidraMCP) - Ghidra bridge by [LaurieWired](https://github.com/LaurieWired)<br/>
+[UnityPy](https://github.com/K0lb3/UnityPy) - Unity asset reader by [K0lb3](https://github.com/K0lb3)<br/>
+[Claude](https://claude.com/claude-code) - AI assistant by Anthropic, used for reverse engineering and code
 
 Special thanks to the [Widescreen Gaming Forum](https://discord.gg/FcVYWgh) Discord community for their support, knowledge, and passion for ultrawide gaming.
 
