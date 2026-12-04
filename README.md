@@ -23,7 +23,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![1](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/35313973-6c27-4eb7-8b36-365a26cdc35e) ![2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/372f8245-fe2b-40b8-a5ec-bffb519d7678)
 
 ## [1000xRESIST](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/1000xRESIST)
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/1000xRESIST/total?label=downloads&style=for-the-badge)
+![Static Badge](https://img.shields.io/badge/Pre--Cleanup-265-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/1000xRESIST/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/18aff997-e390-457f-955a-22e4b809a916) ![main_game2](https://github.com/user-attachments/assets/8fd96991-7081-4553-a78e-66fd17fd242c)
 
@@ -40,7 +40,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![1](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/6e1ca916-bd08-4d57-a6d7-c1cbd64862bf) ![2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/988ff2e3-25e6-4656-8e52-9acfad452cc6)
 
 ## [AI LIMIT](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/AiLimit)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/AiLimit/total?label=downloads&style=for-the-badge)
+![Static Badge](https://img.shields.io/badge/Pre--Cleanup-2.1k-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/AiLimit/total?label=downloads&style=for-the-badge)
 
 ![main_menu1](https://github.com/user-attachments/assets/be305fbd-f33b-4afe-b2b7-ca0f4fdf2f8a) ![main_game](https://github.com/user-attachments/assets/53c4765f-a876-49a5-8e5e-00d6b6859929)
 
@@ -95,7 +95,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 <details><summary>B (7)</summary>
 
 ## [BAKERU](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/bakeru)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/bakeru/total?label=downloads&style=for-the-badge)
+![Static Badge](https://img.shields.io/badge/Pre--Cleanup-76-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/bakeru/total?label=downloads&style=for-the-badge)
 
 ![main_menu-constrain](https://github.com/user-attachments/assets/2511c0a3-25ee-4315-8b40-4c4ac136f206) ![main_cutscene3](https://github.com/user-attachments/assets/c72bec05-815e-4953-8539-fa31dc9f2239)
 
@@ -344,7 +344,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/aa3d8ac7-921a-4e93-8847-f5ed9a083386) ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/bb6cc856-8da2-4d7d-b7f2-9b1ab8b19d16)
 
 ## [Life is Strange: Before the Storm Remastered](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LifeIsStrangeBeforeTheStormRemastered)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LifeIsStrangeBeforeTheStormRemastered/total?label=downloads&style=for-the-badge)
+![Static Badge](https://img.shields.io/badge/Pre--Cleanup-868-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LifeIsStrangeBeforeTheStormRemastered/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/a1ca23d4-55de-4703-a9f3-9a65ae6a48bc) ![main_game](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/0ffaea39-51dd-4148-a3bb-b9296f25da9c)
 
@@ -488,7 +488,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 <details><summary>R (3)</summary>
 
 ## [REPLACED](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Replaced)  
-![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Replaced/total?label=downloads&style=for-the-badge)
+![Static Badge](https://img.shields.io/badge/Pre--Cleanup-274-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Replaced/total?label=downloads&style=for-the-badge)
 
 <img width="960" height="270" alt="main_menu" src="https://github.com/user-attachments/assets/c2b3481e-34cf-42a5-8d06-d7985247187f" />
 <img width="960" height="270" alt="main_game" src="https://github.com/user-attachments/assets/aabb80fa-6eba-4f2b-b4c2-61242f6f7744" />
