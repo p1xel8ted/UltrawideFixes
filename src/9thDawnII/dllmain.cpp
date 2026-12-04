@@ -62,6 +62,7 @@ static MenuDrawFn g_menuDraw;
 static PlaceWindowFn g_placeWindow;
 static DrawSpriteFn g_drawSprite;
 static bool g_borderless;
+static bool g_nativeScale;
 static char g_iniPath[MAX_PATH];
 static char g_logPath[MAX_PATH];
 
@@ -121,10 +122,14 @@ static void __fastcall SetSizesHook(void* self, void*, int windowWidth, int wind
 
     if (!settings->windowed && windowWidth > 0 && windowHeight > 0 && settings->chosenHeight > 0)
     {
-        int width = MulDiv(settings->chosenHeight, windowWidth, windowHeight) & ~1;
+        // Normally the launcher's height is kept, which keeps the game's zoom. At 1:1 the drawing
+        // size is the screen itself, so nothing is scaled up and more of the world fits.
+        int height = g_nativeScale ? windowHeight : settings->chosenHeight;
+        int width = g_nativeScale ? windowWidth : MulDiv(height, windowWidth, windowHeight) & ~1;
         Log("Window %dx%d, drawing size %dx%d changed to %dx%d", windowWidth, windowHeight,
-            settings->chosenWidth, settings->chosenHeight, width, settings->chosenHeight);
+            settings->chosenWidth, settings->chosenHeight, width, height);
         settings->chosenWidth = width;
+        settings->chosenHeight = height;
 
         // The graphics driver treats a window exactly the size of the screen as exclusive
         // fullscreen, which flashes on alt-tab. One extra row hidden above the top edge stops that.
@@ -294,6 +299,7 @@ static void InstallDisplay()
         return;
     }
 
+    g_nativeScale = GetPrivateProfileIntA("Display", "NativeScale", 0, g_iniPath) != 0;
     g_setSizes = (SetSizesFn)(g_base + SetSizesRva);
     PointCallAt(SetSizesCallRva, &SetSizesHook);
     Log("Drawing size: on");
