@@ -256,6 +256,9 @@ public static class Patches
 
     // Touch areas and backdrops inside that box still have to cover the whole screen.
     private static readonly List<(RectTransform Piece, float Width)> FullWidthPieces = [];
+    // The second battle canvas, with the hit counter, passive notices and timers.
+    private static Transform LowerCanvas;
+
     private static readonly string[] FullWidthNames = ["panelBackDrop", "TouchPanel", "Interactable/TouchBehind", "Interactable/TouchTarget"];
 
     // Turns an option like "21:9" into 2.333.
@@ -290,12 +293,12 @@ public static class Patches
 
         // Hit counter, passive notices and timers are on a second canvas beside this one.
         var canvas = layer.parent;
-        var lower = canvas && canvas.parent ? canvas.parent.Find("UILowerCanvas") : null;
-        if (lower)
+        LowerCanvas = canvas && canvas.parent ? canvas.parent.Find("UILowerCanvas") : null;
+        if (LowerCanvas)
         {
-            for (var i = 0; i < lower.childCount; i++)
+            for (var i = 0; i < LowerCanvas.childCount; i++)
             {
-                AddHudBox(lower.GetChild(i));
+                AddHudBox(LowerCanvas.GetChild(i));
             }
         }
         else
@@ -459,37 +462,65 @@ public static class Patches
     }
 
     // A summon video is drawn over the battle HUD and the game counts on it covering the screen.
-    // Fitted by height it is a strip, so the HUD is hidden until the game stops the video.
+    // Fitted by height it is a strip, so the HUD is hidden until the game stops the video. How much
+    // of it is hidden is the player's choice.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(World.Battle.UI.BattleUIManager), nameof(World.Battle.UI.BattleUIManager.PlayMovie))]
     public static void BattleUIManager_PlayMovie(World.Battle.UI.BattleUIManager __instance)
     {
-        ShowBattleHud(__instance, false);
+        var choice = Plugin.SummonHudOption.Value;
+        if (choice == Plugin.SummonHud.ShowAll) return;
+
+        if (choice == Plugin.SummonHud.HideBottomButtons)
+        {
+            Show(BottomButtons(), false);
+            return;
+        }
+
+        Show(BattleCanvas(__instance), false);
+        Show(LowerCanvas, false);
     }
 
+    // Everything comes back, whatever the setting was when the video started.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(World.Battle.UI.BattleUIManager), nameof(World.Battle.UI.BattleUIManager.StopMovie))]
     [HarmonyPatch(typeof(World.Battle.UI.BattleUIManager), nameof(World.Battle.UI.BattleUIManager.OnStopMovie))]
     public static void BattleUIManager_StopMovie(World.Battle.UI.BattleUIManager __instance)
     {
-        ShowBattleHud(__instance, true);
+        Show(BattleCanvas(__instance), true);
+        Show(LowerCanvas, true);
+        Show(BottomButtons(), true);
     }
 
-    private static void ShowBattleHud(World.Battle.UI.BattleUIManager battle, bool show)
+    private static Transform BattleCanvas(World.Battle.UI.BattleUIManager battle)
     {
         var canvas = battle.uiCanvas;
-        if (!canvas)
+        return canvas ? canvas.transform : null;
+    }
+
+    private static Transform BottomButtons()
+    {
+        return Actions ? Actions.parent : null;
+    }
+
+    private static void Show(Transform piece, bool show)
+    {
+        if (!piece)
         {
-            Plugin.Logger.LogWarning("The battle HUD was not found, so it stays on screen during summon videos.");
+            if (!show)
+            {
+                Plugin.Logger.LogWarning("Part of the battle HUD was not found, so it stays on screen during summon videos.");
+            }
+
             return;
         }
 
-        var group = canvas.GetComponent<CanvasGroup>();
+        var group = piece.GetComponent<CanvasGroup>();
         if (!group)
         {
             if (show) return;
 
-            group = canvas.gameObject.AddComponent<CanvasGroup>();
+            group = piece.gameObject.AddComponent<CanvasGroup>();
         }
 
         group.alpha = show ? 1f : 0f;

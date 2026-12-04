@@ -5,7 +5,7 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.lastcloudia.ultrawide";
     private const string PluginName = "Last Cloudia Ultra-Wide";
-    private const string PluginVersion = "0.1.5";
+    private const string PluginVersion = "0.1.6";
 
     internal const float SuperWideAspectRatio = 32f / 9f;
     internal const float BaseAspectRatio = 16f / 9f;
@@ -46,6 +46,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<HudLayout> HudLayoutOption { get; private set; }
     internal static ConfigEntry<MagicHudLayout> MagicHudLayoutOption { get; private set; }
     internal static ConfigEntry<SpecialSkillPlace> SpecialSkillOption { get; private set; }
+    internal static ConfigEntry<SummonHud> SummonHudOption { get; private set; }
     internal static ConfigEntry<bool> UseNewMainMenu { get; private set; }
     internal static ConfigEntry<bool> SkipIntro { get; private set; }
     internal static ConfigEntry<RightClickMode> RightClickModeOption { get; private set; }
@@ -92,6 +93,7 @@ public class Plugin : BasePlugin
         MagicHudLayoutOption.SettingChanged += (object _, EventArgs _) => Patches.MoveHud();
         SpecialSkillOption = Config.Bind("03. HUD", "Special Skill Position", SpecialSkillPlace.BesideAttack, "Where the special skill button sits in the New layout. Far Right swaps it with the skill on the far right.");
         SpecialSkillOption.SettingChanged += (object _, EventArgs _) => Patches.MoveHud();
+        SummonHudOption = Config.Bind("03. HUD", "HUD During Summon Videos", SummonHud.HideAll, "What is hidden while a summon video plays. Hide All leaves only the video. Hide Bottom Buttons keeps the enemy bar, hit counter and Auto button on screen. Show All hides nothing.");
 
         UseNewMainMenu = Config.Bind("04. Main Menu", "Use New Main Menu", true, "Use the partially AI generated main menu picture, which fills the screen at 21:9 and 32:9. Takes effect the next time the title screen loads.");
 
@@ -235,6 +237,13 @@ public class Plugin : BasePlugin
     {
         BesideAttack,
         FarRight
+    }
+
+    internal enum SummonHud
+    {
+        HideAll,
+        HideBottomButtons,
+        ShowAll
     }
 
     internal enum MagicHudLayout
