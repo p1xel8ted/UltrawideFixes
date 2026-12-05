@@ -558,7 +558,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="T"/>
-<details><summary>T (15)</summary>
+<details><summary>T (16)</summary>
   
 ## [Tails of Iron](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TailsOfIron) 
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TailsOfIron/total?label=downloads&style=for-the-badge)
@@ -586,6 +586,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/cdc23061-11b4-439a-a332-619bb129f1ae)
 ![main_game_spanned](https://github.com/user-attachments/assets/1676efa5-df9b-40f8-926e-1124b43753a8)
+
+## [The Ninja Saviors: Return of the Warriors](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TheNinjaSaviors)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TheNinjaSaviors/total?label=downloads&style=for-the-badge)
 
 ## [The Rogue Prince of Persia](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/RoguePrinceOfPersia)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/RoguePrinceOfPersia/total?label=downloads&style=for-the-badge)
