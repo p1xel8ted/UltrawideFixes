@@ -684,6 +684,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ## [Warhammer 40,000: Dawn of War IV](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/DawnOfWar4)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/DawnOfWar4/total?label=downloads&style=for-the-badge)
 
+<img width="600" height="169" alt="main_main_menu_21-9" src="https://github.com/user-attachments/assets/04ad96f1-ba4d-4215-b52f-c80d0e2a831a" />
+<img width="600" height="169" alt="main_battle_16-9" src="https://github.com/user-attachments/assets/18cc3bfe-3467-49f7-8eb5-2eadeb4ee928" />
+
 ## [Wild Woods](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/WildWoods)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/WildWoods/total?label=downloads&style=for-the-badge)
 
