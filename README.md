@@ -679,7 +679,10 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="W"/>
-<details><summary>W (5)</summary>
+<details><summary>W (6)</summary>
+
+## [Warhammer 40,000: Dawn of War IV](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/DawnOfWar4)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/DawnOfWar4/total?label=downloads&style=for-the-badge)
 
 ## [Wild Woods](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/WildWoods)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/WildWoods/total?label=downloads&style=for-the-badge)
