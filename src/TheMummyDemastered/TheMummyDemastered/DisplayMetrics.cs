@@ -1,27 +1,19 @@
-using System.Linq;
-
 namespace TheMummyDemastered;
 
-// Display info, read once on first use. Used wherever a patch needs the player's actual screen
-// size or aspect (resolution list, aspect fitters, etc.).
 internal static class DisplayMetrics
 {
-    // internal static readonly int NativeSystemWidth = Display.main.systemWidth;
-    // internal static readonly int NativeSystemHeight = Display.main.systemHeight;
-    // internal static readonly float NativeSystemAspect = NativeSystemWidth / (float)NativeSystemHeight;
-
-    internal static int CurrentWidth => Screen.width;
-    internal static int CurrentHeight => Screen.height;
-
-    internal static float CurrentAspect => Screen.width / (float)Screen.height;
-
-    // 16:9, used where we want to keep something at the game's intended aspect (e.g. main menu).
+    // 16:9, the shape the game was made for.
     internal const float NativeAspect = 16f / 9f;
 
-    internal static readonly float PositiveScaleFactor = CurrentAspect / NativeAspect;
-    internal static bool IsWiderThanNative => CurrentAspect > NativeAspect;
+    internal static float CurrentAspect => Screen.width / (float)Screen.height;
+    internal static bool IsWiderThanNative => CurrentAspect > NativeAspect + 0.01f;
 
-    // Highest refresh rate the display reports. Used when we add the player's native resolution
-    // to the in-game list.
-    public static readonly int MaxRefreshRate = Screen.resolutions.Max(r => r.refreshRate);
+    internal static int MonitorWidth => Display.main.systemWidth;
+    internal static int MonitorHeight => Display.main.systemHeight;
+
+    internal static float AspectOf(string option)
+    {
+        var parts = option.Split(':');
+        return float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture) / float.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+    }
 }

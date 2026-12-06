@@ -1,4 +1,4 @@
-using System.Linq;
+using System.Reflection.Emit;
 
 namespace TheMummyDemastered;
 
@@ -13,188 +13,187 @@ public static class Patches
         preferredRefreshRate = 0;
     }
     
-    // Set to true while ProCamera2DRooms is clamping the view to fit a specific room
-    // (either explicitly via ScaleCameraToFit/Zoom, or because the room is wider than our
-    // display). While true, the orthoSize getter skips the PositiveScaleFactor multiplier
-    // so the game's intended room framing isn't inflated past the room's bounds.
-    private static bool s_roomConstrainingSize;
-    
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(ProCamera2DRooms), nameof(ProCamera2DRooms.TransitionToRoom))]
-    public static void ProCamera2DRooms_TransitionToRoom_Prefix(Room room)
+    // The game shrinks the camera whenever the screen is wider than the room, so most rooms
+    // (one 16:9 screen wide) get zoomed in on wide screens. Fit rooms against a 16:9 screen
+    // instead, so the view is always as tall as it is at 16:9.
+    [HarmonyTranspiler]
+    [HarmonyPatch(typeof(ProCamera2DNumericBoundaries), nameof(ProCamera2DNumericBoundaries.OverrideSize))]
+    public static IEnumerable<CodeInstruction> ProCamera2DNumericBoundaries_OverrideSize(IEnumerable<CodeInstruction> instructions)
     {
-        if (room == null)
+        var getAspect = AccessTools.PropertyGetter(typeof(Camera), nameof(Camera.aspect));
+        var capped = AccessTools.Method(typeof(Patches), nameof(CappedAspect));
+        var replaced = 0;
+        foreach (var instruction in instructions)
         {
-            s_roomConstrainingSize = false;
-            return;
-        }
-    
-        var w = room.Dimensions.width;
-        var h = room.Dimensions.height;
-        var roomAspect = h > 0f ? w / h : 0f;
-        var roomIsWide = roomAspect >= DisplayMetrics.NativeAspect;
-        s_roomConstrainingSize = room.ScaleCameraToFit || room.Zoom || roomIsWide;
-    
-        Plugin.Log.LogInfo($"ProCamera2DRooms.TransitionToRoom: id='{room.ID}' dims={w:F2}x{h:F2} aspect={roomAspect:F3} scaleToFit={room.ScaleCameraToFit} zoom={room.Zoom} -> constraining={s_roomConstrainingSize}");
-    }
-    
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(ProCamera2DRooms), nameof(ProCamera2DRooms.ExitRoom))]
-    public static void ProCamera2DRooms_ExitRoom_Prefix()
-    {
-        if (s_roomConstrainingSize)
-        {
-            Plugin.Log.LogInfo("ProCamera2DRooms.ExitRoom: clearing room-constraining flag");
-        }
-    
-        s_roomConstrainingSize = false;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(Camera), nameof(Camera.orthographicSize), MethodType.Getter)]
-    public static void Camera_orthographicSize_Getter(Camera __instance, ref float __result)
-    {
-        if (s_roomConstrainingSize) return;
-        __result *= DisplayMetrics.PositiveScaleFactor;
-    }
-
-    // Pillarbox every cinematic, not just the Quote intro. All cinematic controllers
-    // derive from CinematicController and call base.Start(), so patching the base
-    // covers the whole lineage (IntroCinematicController, EndCinematicController,
-    // AhmanetIntroCinematic, BossScarabDeathCinematic, etc.) with a single hook.
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CinematicController), nameof(CinematicController.Start))]
-    public static void CinematicController_Start(CinematicController __instance)
-    {
-        if (!DisplayMetrics.IsWiderThanNative) return;
-
-        // Primary target: existing known path (preserves the original Quote-intro behavior).
-        var panel = GameObject.Find("Canvas/MainPanel/Panel_1");
-        if (panel)
-        {
-            ApplyPillarbox(panel, "Canvas/MainPanel/Panel_1");
-            return;
-        }
-
-        // Fallback: scan every active Canvas in the scene and pillarbox its first
-        // full-stretch direct child (the typical "full-screen cutscene frame").
-        var canvases = UnityEngine.Object.FindObjectsOfType<Canvas>();
-        Plugin.Log.LogInfo($"CinematicController.Start '{__instance.GetType().Name}' on '{__instance.name}': Canvas/MainPanel/Panel_1 not found, scanning {canvases.Length} canvas(es)");
-
-        foreach (var canvas in canvases)
-        {
-            var canvasRt = canvas.transform as RectTransform;
-            if (!canvasRt) continue;
-
-            for (var i = 0; i < canvasRt.childCount; i++)
+            if (instruction.Calls(getAspect))
             {
-                var child = canvasRt.GetChild(i) as RectTransform;
-                if (!child) continue;
-                if (!child.gameObject.activeInHierarchy) continue;
-
-                var amin = child.anchorMin;
-                var amax = child.anchorMax;
-                var isFullStretch = amin is { x: <= 0.01f, y: <= 0.01f } && amax is { x: >= 0.99f, y: >= 0.99f };
-                if (!isFullStretch) continue;
-
-                ApplyPillarbox(child.gameObject, $"{canvas.name}/{child.name}");
+                replaced++;
+                yield return new CodeInstruction(OpCodes.Call, capped);
+                continue;
             }
-        }
-    }
 
-    private static void ApplyPillarbox(GameObject go, string pathLabel)
-    {
-        if (!go) return;
-        var existing = go.GetComponent<AspectRatioFitter>();
-        if (existing != null)
+            yield return instruction;
+        }
+
+        if (replaced == 0)
         {
-            Plugin.Log.LogInfo($"CinematicController.Start: '{pathLabel}' already has AspectRatioFitter (ratio={existing.aspectRatio:F4}) - skipping");
-            return;
+            Plugin.Log.LogWarning("ProCamera2DNumericBoundaries.OverrideSize: camera aspect not found, rooms will still zoom in on wide screens.");
         }
-
-        var arf = go.AddComponent<AspectRatioFitter>();
-        arf.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
-        arf.aspectRatio = DisplayMetrics.NativeAspect;
-        Plugin.Log.LogInfo($"CinematicController.Start: added AspectRatioFitter to '{pathLabel}' with ratio {arf.aspectRatio:F4}");
     }
 
-    // Diagnostic: log the RectTransform anchoring of every cinematic subtitle so we can
-    // figure out why text escapes the 16:9 safe area on ultrawide. Once anchors are
-    // known, this block gets replaced with the actual re-anchor fix.
+    public static float CappedAspect(Camera camera)
+    {
+        return Mathf.Min(camera.aspect, DisplayMetrics.NativeAspect);
+    }
+
+    private static float _savedLeft;
+    private static float _savedRight;
+    private static bool _centred;
+
+    // The game keeps the room's left wall on the screen's left edge, so a room narrower than
+    // the screen sits to the left. Widen the room around its middle while the camera position
+    // is worked out, so the camera stays centred on it.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(ProCamera2DNumericBoundaries), nameof(ProCamera2DNumericBoundaries.AdjustDelta))]
+    public static void ProCamera2DNumericBoundaries_AdjustDelta_Prefix(ProCamera2DNumericBoundaries __instance)
+    {
+        _centred = false;
+        if (!__instance.UseLeftBoundary || !__instance.UseRightBoundary) return;
+
+        var viewWidth = __instance.ProCamera2D.ScreenSizeInWorldCoordinates.x;
+        var roomWidth = __instance.RightBoundary - __instance.LeftBoundary;
+        if (viewWidth <= roomWidth) return;
+
+        _savedLeft = __instance.LeftBoundary;
+        _savedRight = __instance.RightBoundary;
+        _centred = true;
+
+        var middle = (_savedLeft + _savedRight) / 2f;
+        __instance.LeftBoundary = middle - viewWidth / 2f;
+        __instance.RightBoundary = middle + viewWidth / 2f;
+    }
+
     [HarmonyPostfix]
+    [HarmonyPatch(typeof(ProCamera2DNumericBoundaries), nameof(ProCamera2DNumericBoundaries.AdjustDelta))]
+    public static void ProCamera2DNumericBoundaries_AdjustDelta_Postfix(ProCamera2DNumericBoundaries __instance)
+    {
+        if (!_centred) return;
+
+        __instance.LeftBoundary = _savedLeft;
+        __instance.RightBoundary = _savedRight;
+        _centred = false;
+    }
+
+    // Cutscene pictures and subtitles. Run before the game's own Start, because subtitles are
+    // split into lines from their box width there.
+    [HarmonyPrefix]
     [HarmonyPatch(typeof(CinematicText), nameof(CinematicText.Start))]
     public static void CinematicText_Start(CinematicText __instance)
     {
-        if (!__instance || !__instance.m_textComponent) return;
-
-        var rt = __instance.m_textComponent.rectTransform;
-        var path = BuildTransformPath(__instance.transform);
-        var hasFitter = __instance.GetComponentInParent<AspectRatioFitter>() != null;
-
-        Plugin.Log.LogInfo(
-            $"CinematicText.Start '{__instance.name}': " +
-            $"anchorMin={rt.anchorMin} anchorMax={rt.anchorMax} pivot={rt.pivot} " +
-            $"anchoredPos={rt.anchoredPosition} sizeDelta={rt.sizeDelta} " +
-            $"alignment={__instance.m_textComponent.alignment} " +
-            $"parentHasFitter={hasFitter} " +
-            $"path='{path}'");
+        FitCinematic(__instance.transform);
     }
-
-    private static string BuildTransformPath(Transform t)
-    {
-        if (!t) return "<null>";
-        var names = new List<string>();
-        var cur = t;
-        while (cur)
-        {
-            names.Add(cur.name);
-            cur = cur.parent;
-        }
-
-        names.Reverse();
-        return string.Join("/", names.ToArray());
-    }
-
 
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(UiUtils), nameof(UiUtils.FindClosestResolution))]
-    public static void UiUtils_FindClosestResolution(ref List<string> resolutions, ref int width, ref int height)
+    [HarmonyPatch(typeof(CinematicImage), nameof(CinematicImage.Start))]
+    public static void CinematicImage_Start(CinematicImage __instance)
     {
-        width = Display.main.systemWidth;
-        height = Display.main.systemHeight;
-        var newResolutions = new List<string>
+        FitCinematic(__instance.transform);
+    }
+
+    private static readonly HashSet<int> Fitted = [];
+
+    // Full-screen cutscenes sit in full-width panels under the canvas: keep the whole panel 16:9.
+    // In-level dialogue puts its text straight on the canvas: pull just the text into the middle 16:9.
+    private static void FitCinematic(Transform t)
+    {
+        if (!DisplayMetrics.IsWiderThanNative) return;
+
+        var canvas = t.GetComponentInParent<Canvas>();
+        if (!canvas) return;
+
+        var root = canvas.rootCanvas.transform;
+
+        // Subtitles are split into lines from their box size, so the canvas has to be scaled
+        // to the screen before that happens.
+        var scaler = root.GetComponent<CanvasScaler>();
+        if (scaler)
         {
-            $"{width}x{height}",
-            $"{width}x{height}",
-            $"{width}x{height}",
-            "3200 x 600",
-            "3200 x 900"
-            // $"{Mathf.RoundToInt(height * DisplayMetrics.NativeAspect)}x{height}"
-        };
-        resolutions.Clear();
-        resolutions.AddRange(newResolutions);
-        foreach (var resolution in newResolutions)
-        {
-            Plugin.Log.LogInfo($"UiUtils.FindClosestResolution: added '{resolution}' to resolutions list");
+            scaler.Handle();
+            Canvas.ForceUpdateCanvases();
         }
+        var top = t;
+        while (top.parent && top.parent != root)
+        {
+            top = top.parent;
+        }
+
+        if (top.parent != root) return;
+
+        var rect = top as RectTransform;
+        if (!rect || !Fitted.Add(rect.GetInstanceID())) return;
+
+        var fullScreen = rect.anchorMin is { x: <= 0.01f, y: <= 0.01f } && rect.anchorMax is { x: >= 0.99f, y: >= 0.99f };
+        if (fullScreen)
+        {
+            var fitter = rect.gameObject.AddComponent<AspectRatioFitter>();
+            fitter.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
+            fitter.aspectRatio = DisplayMetrics.NativeAspect;
+            fitter.UpdateRect();
+            Plugin.Log.LogInfo($"Cutscene '{root.name}/{rect.name}' kept to 16:9.");
+            return;
+        }
+
+        var inset = (1f - DisplayMetrics.NativeAspect / DisplayMetrics.CurrentAspect) / 2f;
+        var min = rect.anchorMin;
+        var max = rect.anchorMax;
+        min.x = inset + min.x * (1f - 2f * inset);
+        max.x = inset + max.x * (1f - 2f * inset);
+        rect.anchorMin = min;
+        rect.anchorMax = max;
+        Plugin.Log.LogInfo($"Subtitle '{root.name}/{rect.name}' moved into the middle 16:9.");
+    }
+
+    // The options menu builds its resolution list just before asking for the closest match,
+    // so the monitor's own size can be added to it here.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(UiUtils), nameof(UiUtils.FindClosestResolution))]
+    public static void UiUtils_FindClosestResolution(List<string> resolutions)
+    {
+        var width = DisplayMetrics.MonitorWidth;
+        var height = DisplayMetrics.MonitorHeight;
+        foreach (var entry in resolutions)
+        {
+            if (UiUtils.DecodeResolution(entry, out var w, out var h) && w == width && h == height) return;
+        }
+
+        resolutions.Add($"{width} x {height}");
+        Plugin.Log.LogInfo($"Added the monitor's resolution, {width} x {height}, to the game's list.");
     }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(SplashScreen), nameof(SplashScreen.Start))]
-    public static bool SplashScreen_Start_Prefix(SplashScreen __instance)
+    public static bool SplashScreen_Start(SplashScreen __instance)
     {
-        Plugin.Log.LogInfo($"SplashScreen.Start '{__instance.name}' prefix: bypassing splash, going to '{__instance.NextScene}'.");
-        DynamicAssets.PreloadBundle("startup");
-        SceneLoader.GotoScene(__instance.NextScene, string.Empty, Vector2.zero, 1f, 0f);
-        Transition.Snap();
+        if (!Plugin.SkipIntro.Value) return true;
+
+        SkipSplash(__instance);
         return false;
+    }
+
+    // Does what the logo scene does when its time is up, straight away.
+    internal static void SkipSplash(SplashScreen splash)
+    {
+        Plugin.Log.LogInfo($"Skipping the '{splash.name}' logo, going to '{splash.NextScene}'.");
+        DynamicAssets.PreloadBundle("startup");
+        SceneLoader.GotoScene(splash.NextScene, string.Empty, Vector2.zero, 1f, 0f);
+        Transition.Snap();
     }
 
     private static readonly HashSet<int> _canvasScalerLogged = [];
 
     private const string Sinai = "sinai";
 
-    // UI scaling. Expand keeps UI anchored to the 16:9 safe area on ultrawide instead of stretching it horizontally.
+    // Size the UI from the screen height, so it is as big as at 16:9 and wider screens add room at the sides.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
     public static void CanvasScaler_OnEnable(CanvasScaler __instance)
@@ -214,9 +213,11 @@ public static class Patches
             var bg = __instance.transform.Find("FileSelectBg");
             if (bg)
             {
-                bg.localScale = new Vector3(DisplayMetrics.PositiveScaleFactor, 1f, 1f);
+                bg.localScale = new Vector3(Mathf.Max(1f, DisplayMetrics.CurrentAspect / DisplayMetrics.NativeAspect), 1f, 1f);
             }
         }
+
+        if (!DisplayMetrics.IsWiderThanNative) return;
 
         if (__instance.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight && Mathf.Approximately(__instance.matchWidthOrHeight, 1f))
         {
@@ -238,38 +239,58 @@ public static class Patches
         }
     }
 
-    // Hud.FixedUpdate writes localPosition every frame as m_*BasePos + slide-in offset. Set the base
-    // positions to the manually-dialed-in targets: X stays on the 16:9 inner column, Y pushed to the
-    // canvas top/bottom edges (canvas ref is 480x270, so ±130 is 5 units from each horizontal edge).
+    private static Hud _hud;
+    private static Vector2 _healthPos;
+    private static Vector2 _weaponsPos;
+    private static Vector2 _minimapPos;
+
+    // The game reads where the boxes sit when the HUD starts, but on a wide screen the HUD canvas
+    // has not been resized yet at that point, which puts them too close to the middle. Resize it first.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(Hud), nameof(Hud.Start))]
+    public static void Hud_Start_Prefix(Hud __instance)
+    {
+        var scaler = __instance.GetComponentInParent<CanvasScaler>();
+        if (!scaler) return;
+
+        scaler.Handle();
+        Canvas.ForceUpdateCanvases();
+    }
+
+    // The game moves the health, weapon and map boxes to their base positions every tick.
+    // Note where the game put them, then spread them out to the chosen UI Aspect.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(Hud), nameof(Hud.Start))]
     public static void Hud_Start(Hud __instance)
     {
-        __instance.m_healthBasePos = new Vector2(-230f, 130f);
-        __instance.m_weaponsBasePos = new Vector2(219f, 130f);
-        __instance.m_minimapBasePos = new Vector2(219f, -130f);
+        _hud = __instance;
 
-        Plugin.Log.LogInfo($"Hud.Start: Health={__instance.m_healthBasePos} Weapons={__instance.m_weaponsBasePos} MiniMap={__instance.m_minimapBasePos}");
+        // The boxes are pinned to the canvas edges, so take off what the wider canvas already added
+        // to get their 16:9 places.
+        var canvas = __instance.GetComponentInParent<Canvas>();
+        var already = canvas ? Mathf.Max(0f, ((RectTransform)canvas.rootCanvas.transform).rect.width / 2f - 135f * DisplayMetrics.NativeAspect) : 0f;
+        _healthPos = Spread(__instance.m_healthBasePos, -already);
+        _weaponsPos = Spread(__instance.m_weaponsBasePos, -already);
+        _minimapPos = Spread(__instance.m_minimapBasePos, -already);
+        ApplyHudPositions();
     }
 
-    // Allow cinematic hide calls through, but ignore other callers' setMinimapVisible(false) — those
-    // are keeping enterT.targetPos at 0 in scenes where the minimap should be visible with the new basePos.
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Hud), nameof(Hud.setMinimapVisible))]
-    public static bool Hud_setMinimapVisible_Prefix(ref bool bVisible)
+    internal static void ApplyHudPositions()
     {
-        if (bVisible) return true;
+        if (!_hud) return;
 
-        var frames = new System.Diagnostics.StackTrace(1, false).GetFrames();
-        var fromCinematic = frames != null && frames.Any(f =>
-        {
-            var t = f.GetMethod()?.DeclaringType;
-            return t is { FullName: not null } && (t.Name.Contains("Cinematic") || t.FullName.Contains("Cinematic"));
-        });
+        var aspect = Plugin.UiAspect.Value == "Auto" ? DisplayMetrics.CurrentAspect : Mathf.Min(DisplayMetrics.CurrentAspect, DisplayMetrics.AspectOf(Plugin.UiAspect.Value));
 
-        if (fromCinematic) return true; // let cinematics hide it
+        // The HUD canvas is 270 units tall, so each side gains this much over 16:9.
+        var extra = Mathf.Max(0f, 135f * (aspect - DisplayMetrics.NativeAspect));
+        _hud.m_healthBasePos = Spread(_healthPos, extra);
+        _hud.m_weaponsBasePos = Spread(_weaponsPos, extra);
+        _hud.m_minimapBasePos = Spread(_minimapPos, extra);
+        Plugin.Log.LogInfo($"HUD spread to {aspect:F2} on a {Screen.width}x{Screen.height} screen: health {_hud.m_healthBasePos}, weapons {_hud.m_weaponsBasePos}, map {_hud.m_minimapBasePos}.");
+    }
 
-        Plugin.Log.LogInfo("Hud.setMinimapVisible(false) skipped (not from cinematic)");
-        return false; // skip original method; leave enterT.targetPos alone
+    private static Vector2 Spread(Vector2 position, float extra)
+    {
+        return new Vector2(position.x + Mathf.Sign(position.x) * extra, position.y);
     }
 }
