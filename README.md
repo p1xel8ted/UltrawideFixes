@@ -751,6 +751,7 @@ This project is made possible thanks to the following open-source projects and t
 [Cpp2IL](https://github.com/SamboyCoding/Cpp2IL) - IL2CPP decompilation tool by [Samboy](https://github.com/SamboyCoding)<br/>
 [NStrip](https://github.com/BepInEx/NStrip) - Assembly publicizing and stripping tool by the [BepInEx team](https://github.com/BepInEx)<br/>
 [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) - Loader for the non-Unity fixes by [ThirteenAG](https://github.com/ThirteenAG)<br/>
+[MinHook](https://github.com/TsudaKageyu/minhook) - Function hooking library for the non-Unity fixes by [Tsuda Kageyu](https://github.com/TsudaKageyu)<br/>
 [Ghidra](https://github.com/NationalSecurityAgency/ghidra) - Reverse engineering suite by the [NSA](https://github.com/NationalSecurityAgency)<br/>
 [Il2CppInspectorRedux](https://github.com/LukeFZ/Il2CppInspectorRedux) - IL2CPP metadata dumper by [LukeFZ](https://github.com/LukeFZ)<br/>
 [ReVa](https://github.com/cyberkaida/reverse-engineering-assistant) - Ghidra assistant by [cyberkaida](https://github.com/cyberkaida)<br/>
