@@ -92,7 +92,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 </details>
 
 <div id="B"/>
-<details><summary>B (7)</summary>
+<details><summary>B (8)</summary>
 
 ## [BAKERU](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/bakeru)  
 ![Static Badge](https://img.shields.io/badge/Pre--Cleanup-76-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/bakeru/total?label=downloads&style=for-the-badge)
@@ -108,6 +108,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/BingWonderland/total?label=downloads&style=for-the-badge)
 
 ![1](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/a355bb7e-7b2e-425a-aeea-06db1714f4e3) ![2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/057e5167-40ca-4e43-9e5c-89eba7c71c88)
+
+## [Blades & Battles](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/BladesAndBattles)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/BladesAndBattles/total?label=downloads&style=for-the-badge)
 
 ## [Blue Oak Bridge](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/BlueOakBridge)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/BlueOakBridge/total?label=downloads&style=for-the-badge)
