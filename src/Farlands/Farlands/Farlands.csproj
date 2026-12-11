@@ -1,70 +1,33 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
-
-    <!--Base Settings-->
     <PropertyGroup>
-        <Description>$(MSBuildProjectName)</Description>
         <TargetFramework>netstandard2.1</TargetFramework>
-        <LangVersion>latest</LangVersion>
+        <Product>Farlands Ultra-Wide</Product>
+        <Version>0.1.2</Version>
+        <!-- Same file name as earlier releases, so an update replaces the old DLL. -->
+        <AssemblyName>Farlands</AssemblyName>
+        <AssemblyVersion>$(Version)</AssemblyVersion>
+        <FileVersion>$(Version)</FileVersion>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-        <IsPackable>false</IsPackable>
-        <Authors>p1xel8ted</Authors>
-        <Company>$(Authors)</Company>
-        <Product>$(MSBuildProjectName)</Product>
-        <PackageId>$(MSBuildProjectName)</PackageId>
+        <LangVersion>latest</LangVersion>
         <RestoreAdditionalProjectSources>
             https://api.nuget.org/v3/index.json;
-            https://nuget.bepinex.dev/v3/index.json;
-            https://nuget.samboy.dev/v3/index.json
+            https://nuget.bepinex.dev/v3/index.json
         </RestoreAdditionalProjectSources>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+        <DebugType>embedded</DebugType>
+        <DebugSymbols>true</DebugSymbols>
+        <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+        <Deterministic>true</Deterministic>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
 
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-        <DebugType>portable</DebugType>
-    </PropertyGroup>
-
-    <ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
-        <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all"/>
-    </ItemGroup>
+    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
     </ItemGroup>
-
-    <PropertyGroup>
-        <Version>0.1.1</Version>
-        <AssemblyVersion>$(Version)</AssemblyVersion>
-        <FileVersion>$(Version)</FileVersion>
-    </PropertyGroup>
-
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-        <DefineConstants>TRACE</DefineConstants>
-        <OutputPath>$(BepInExPluginsPath)</OutputPath>
-    </PropertyGroup>
-
-    <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
-        <DefineConstants>TRACE</DefineConstants>
-        <OutputPath>$(BepInExPluginsPath)</OutputPath>
-    </PropertyGroup>
-
-    <ItemGroup>
-      <None Remove="Farlands.csproj.DotSettings" />
-      <None Remove="libs\**" />
-      <None Remove="assets\**" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <Compile Remove="libs\**" />
-      <Compile Remove="assets\**" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <EmbeddedResource Remove="libs\**" />
-      <EmbeddedResource Remove="assets\**" />
-    </ItemGroup>
-
-    <Import Project="../../zip.target"/>
 
     <ItemGroup>
         <Reference Include="$(StrippedLibs)\*.dll">

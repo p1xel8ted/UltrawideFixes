@@ -1,189 +1,182 @@
-﻿namespace Farlands;
+﻿using Farlands.EnergySystem;
+using Farlands.Inventory;
+using Farlands.UI;
+using JanduSoft.Intro;
+using PixelPerfectCamera = UnityEngine.Rendering.Universal.PixelPerfectCamera;
+
+namespace Farlands;
 
 [Harmony]
-public static class Patches
+internal static class Patches
 {
-    private const string BaseCanvas = "BaseCanvas";
-    private const string Crossfade = "Crossfade";
-    private const string Black = "Black";
-    private const string DialogueManager = "Dialogue Manager";
-    private const string Sinai = "sinai";
-    internal static CanvasScaler BaseCanvasCanvasScaler;
-    internal static CanvasScaler DialogScaler;
+    private static readonly ConditionalWeakTable<WorldItem, float[]> GameItemValues = new();
+    private static PlayVideo _logoVideo;
 
-    internal static readonly Dictionary<CinemachineVirtualCamera, WriteOnce<float>> CameraOrthographicSize = new();
+    // The game builds its resolution list from Screen.resolutions; the monitor's own size is added to it.
+    [HarmonyTranspiler]
+    [HarmonyPatch(typeof(ResolutionSelectorScript), nameof(ResolutionSelectorScript.PopulateAvailableResolutions))]
+    private static IEnumerable<CodeInstruction> ResolutionSelectorScript_PopulateAvailableResolutions_Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var gameList = AccessTools.PropertyGetter(typeof(Screen), nameof(Screen.resolutions));
+        var withMonitor = AccessTools.Method(typeof(Patches), nameof(ResolutionsWithMonitor));
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Calls(gameList))
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = withMonitor;
+            }
+            yield return instruction;
+        }
+    }
+
+    // Added at the end; the game drops repeated sizes and sorts the list itself.
+    private static Resolution[] ResolutionsWithMonitor()
+    {
+        var list = Screen.resolutions.ToList();
+        if (!list.Any(r => r.width == Plugin.MonitorWidth && r.height == Plugin.MonitorHeight))
+        {
+            list.Add(new Resolution { width = Plugin.MonitorWidth, height = Plugin.MonitorHeight, refreshRateRatio = Screen.currentResolution.refreshRateRatio });
+        }
+        return list.ToArray();
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(PixelPerfectCamera), nameof(PixelPerfectCamera.UpdateCameraProperties))]
+    private static void PixelPerfectCamera_UpdateCameraProperties(PixelPerfectCamera __instance)
+    {
+        Layout.FitCamera(__instance);
+    }
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
-    public static void CanvasScaler_OnEnable(CanvasScaler __instance)
+    private static void CanvasScaler_OnEnable(CanvasScaler __instance)
     {
-        if (__instance.name.Contains(Sinai)) return;
-
-        __instance.uiScaleMode = Plugin.ScaleMode.Value;
-        __instance.screenMatchMode = Plugin.ScreenMatchMode.Value;
-        __instance.scaleFactor = Plugin.ScaleFactor.Value;
-
-        //find and set the base UI canvas (hud/toolbar)
-        var baseCanvas = __instance.transform.Find(BaseCanvas);
-        if (baseCanvas)
-        {
-            BaseCanvasCanvasScaler = __instance;
-            Plugin.UpdateExtraCanvasScalers();
-        }
-
-        //find and set the dialogue canvas
-        var dialogueSystemController = __instance.gameObject.GetFullPath().StartsWith(DialogueManager);
-        if (dialogueSystemController)
-        {
-            DialogScaler = __instance;
-            Plugin.UpdateExtraCanvasScalers();
-        }
-
-        //scale the fade to black screens
-        if (__instance.name.Equals(Crossfade))
-        {
-            var black = __instance.transform.Find(Black);
-            if (black)
-            {
-                black.transform.localScale = new Vector3(100f, 100f, 1);
-            }
-        }
+        Layout.FitScaler(__instance);
     }
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(AspectRatioFitter), nameof(AspectRatioFitter.OnEnable))]
-    [HarmonyPatch(typeof(AspectRatioFitter), nameof(AspectRatioFitter.Start))]
-    public static void AspectRatioFitter_OnEnable(AspectRatioFitter __instance)
+    private static void AspectRatioFitter_OnEnable(AspectRatioFitter __instance)
     {
-        if (__instance.name.Equals(BaseCanvas))
-        {
-            if (Plugin.ExpandHUD.Value)
-            {
-                __instance.aspectRatio = Plugin.MainWidth / (float) Plugin.MainHeight;
-            }
-            else
-            {
-                __instance.aspectRatio = Plugin.NativeAspectRatio;
-            }
-        }
-        __instance.SetDirty();
+        Layout.FitHud(__instance);
     }
-
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(LoadGameAds), nameof(LoadGameAds.OnEnable))]
-    public static bool LoadGameAds_OnEnable(LoadGameAds __instance)
-    {
-        __instance.adsData.show_banner = false;
-        __instance.adsData = null;
-        return false;
-    }
-
 
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(PixelPerfectCamera), nameof(PixelPerfectCamera.OnEnable))]
-    public static void PixelPerfectCamera_OnEnable(PixelPerfectCamera __instance)
+    [HarmonyPatch(typeof(IntroJanduSoft), nameof(IntroJanduSoft.Awake))]
+    private static void IntroJanduSoft_Awake(IntroJanduSoft __instance)
     {
-        __instance.cropFrame = PixelPerfectCamera.CropFrame.None;
-        __instance.m_CinemachineCompatibilityMode = true;
+        if (__instance.logoInstance)
+        {
+            Layout.FitLogoVideo(__instance.logoInstance);
+        }
     }
 
+    // The logo can be skipped by the player once the menu has loaded behind it. As soon as it can, it is
+    // ended and the game goes on to the menu itself.
+    internal static void SkipLogo()
+    {
+        if (!_logoVideo)
+        {
+            if (SceneManager.GetActiveScene().buildIndex != 0) return;
+
+            _logoVideo = UnityEngine.Object.FindAnyObjectByType<PlayVideo>();
+            if (!_logoVideo) return;
+        }
+
+        if (!_logoVideo.canSkip || _logoVideo.isComplete) return;
+
+        // Marking it finished is what the menu's loader waits for. Stopping the video instead can leave the
+        // logo's own player waiting for it forever.
+        _logoVideo.isComplete = true;
+        _logoVideo = null;
+        Plugin.Log.LogInfo("Skipped the intro logo.");
+    }
+
+    // The story video at the start of a new game fills the width and loses its top and bottom on wide screens.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(IntroScript), nameof(IntroScript.Start))]
-    public static void IntroScript_Start(IntroScript __instance)
+    private static void IntroScript_Start(IntroScript __instance)
     {
-        var videoPlayer = __instance.GetComponent<VideoPlayer>();
-        videoPlayer.aspectRatio = VideoAspectRatio.FitVertically;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CinemachineVirtualCamera), nameof(CinemachineVirtualCamera.OnEnable))]
-    public static void CinemachineVirtualCamera_OnEnable(CinemachineVirtualCamera __instance)
-    {
-        var orthographicSize = new WriteOnce<float>
+        if (__instance.videoPlayer)
         {
-            Value = __instance.m_Lens.OrthographicSize
-        };
-
-        if (CameraOrthographicSize.TryAdd(__instance, orthographicSize))
-        {
-            Plugin.UpdateCamera(__instance, orthographicSize.Value);
+            __instance.videoPlayer.aspectRatio = VideoAspectRatio.FitInside;
         }
     }
 
-    internal static float GetMoveSpeed(float current)
-    {
-        var pctIncrease = Plugin.MoveSpeedMultiplier.Value / 100f;
-        return current * (1f + pctIncrease);
-    }
-
-    internal static float GetPickupRange(float current)
-    {
-        var pctIncrease = Plugin.PickupRangeMultiplier.Value / 100f;
-        return current * (1f + pctIncrease);
-    }
-
-    internal static float GetPickupSpeed(float current)
-    {
-        var pctIncrease = Plugin.PickupSpeedMultiplier.Value / 100f;
-        return current * (1f + pctIncrease);
-    }
-
-    internal static float GetEnergyReduction(float current)
-    {
-        var pctReduction = Plugin.EnergyReductionMultiplier.Value / 100f;
-        return current * (1f - pctReduction);
-    }
-
+    // The banner is switched off in the ad settings the game downloads, before it acts on them.
     [HarmonyTranspiler]
-    [HarmonyPatch(typeof(BugCatcherScript), nameof(BugCatcherScript.FixedUpdate))]
-    [HarmonyPatch(typeof(BugCatcherScript), nameof(BugCatcherScript.OnDestroy))]
-    public static IEnumerable<CodeInstruction> BugCatcherScript_Update(IEnumerable<CodeInstruction> instructions)
+    [HarmonyPatch(typeof(LoadGameAds), nameof(LoadGameAds.ProcessData))]
+    private static IEnumerable<CodeInstruction> LoadGameAds_ProcessData_Transpiler(IEnumerable<CodeInstruction> instructions)
     {
-        var codes = instructions.ToList();
-        var getSpeedMethod = AccessTools.Method(typeof(Patches), nameof(GetMoveSpeed));
-        var moveSpeedField = AccessTools.Field(typeof(PlayerController), nameof(PlayerController.m_movementSpeed));
-        for (var index = 0; index < codes.Count; index++)
+        var read = AccessTools.Method(typeof(JsonUtility), nameof(JsonUtility.FromJson), [typeof(string)]).MakeGenericMethod(typeof(LoadGameAds.GameAdsData));
+        var readWithoutBanner = AccessTools.Method(typeof(Patches), nameof(ReadAdsWithoutBanner));
+        var found = false;
+        foreach (var instruction in instructions)
         {
-            if (codes[index].opcode == OpCodes.Ldc_R4 && codes[index].OperandIs(40f))
+            if (instruction.Calls(read))
             {
-                codes[index] = new CodeInstruction(OpCodes.Ldc_R4, 40f);
-                codes.Insert(index + 1, new CodeInstruction(OpCodes.Call, getSpeedMethod));
+                instruction.operand = readWithoutBanner;
+                found = true;
             }
-
-            if (codes[index].opcode == OpCodes.Ldc_R4 && codes[index].OperandIs(85f))
-            {
-                codes[index] = new CodeInstruction(OpCodes.Ldc_R4, 85f);
-                codes.Insert(index + 1, new CodeInstruction(OpCodes.Call, getSpeedMethod));
-            }
+            yield return instruction;
         }
-        return codes.AsEnumerable();
+        if (!found)
+        {
+            Plugin.Log.LogWarning("Could not find where the game reads its ad settings; the banner is left alone.");
+        }
     }
 
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.MoveUpdate))]
-    public static void PlayerController_MoveUpdate(PlayerController __instance)
+    private static LoadGameAds.GameAdsData ReadAdsWithoutBanner(string json)
     {
-        __instance.m_movementSpeed = GetMoveSpeed(85f);
+        var data = JsonUtility.FromJson<LoadGameAds.GameAdsData>(json);
+        if (data != null && Plugin.HideAdBanner.Value && data.show_banner)
+        {
+            data.show_banner = false;
+            Plugin.Log.LogInfo("Hid the ad banner.");
+        }
+        return data;
+    }
+
+    // Scales the speed the game has just set, so its own slowdowns still apply.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.MoveUpdate))]
+    private static void PlayerController_MoveUpdate(PlayerController __instance)
+    {
+        __instance.m_rb.linearVelocity *= 1f + Plugin.MoveSpeed.Value / 100f;
     }
 
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(WorldItem), nameof(WorldItem.Start))]
     [HarmonyPatch(typeof(WorldItem), nameof(WorldItem.Awake))]
-    public static void WorldItem_Start(WorldItem __instance)
+    private static void WorldItem_Awake(WorldItem __instance)
     {
-        __instance.detectionRange = GetPickupRange(50f);
-        __instance.pickupRange = GetPickupRange(15f);
-        __instance.moveSpeed = GetPickupSpeed(200f);
+        ApplyPickup(__instance);
+    }
+
+    internal static void UpdateItems()
+    {
+        foreach (var item in UnityEngine.Object.FindObjectsByType<WorldItem>(FindObjectsSortMode.None))
+        {
+            ApplyPickup(item);
+        }
+    }
+
+    // The game compares squared distances it works out in Awake, so those are set too.
+    private static void ApplyPickup(WorldItem item)
+    {
+        var game = GameItemValues.GetValue(item, i => [i.detectionRange, i.pickupRange, i.moveSpeed]);
+        var range = 1f + Plugin.PickupRange.Value / 100f;
+        item.detectionRange = game[0] * range;
+        item.pickupRange = game[1] * range;
+        item.detectionRangeSqr = item.detectionRange * item.detectionRange;
+        item.pickupRangeSqr = item.pickupRange * item.pickupRange;
+        item.moveSpeed = game[2] * (1f + Plugin.PickupSpeed.Value / 100f);
     }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(PlayerEnergySystem), nameof(PlayerEnergySystem.ConsumeEnergy))]
-    public static void PlayerEnergySystem_ConsumeEnergy(ref float amount)
+    private static void PlayerEnergySystem_ConsumeEnergy(ref float amount)
     {
-       var ogAmount = amount;
-       var newAmount = GetEnergyReduction(ogAmount);
-       amount = newAmount;
+        amount *= 1f - Plugin.EnergyReduction.Value / 100f;
     }
 }

@@ -1,379 +1,207 @@
-﻿
+﻿namespace Farlands;
 
-namespace Farlands;
-
-[Harmony]
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class Plugin : BaseUnityPlugin
 {
     private const string PluginGuid = "p1xel8ted.farlands.ultrawide";
     private const string PluginName = "Farlands Ultra-Wide";
-    private const string PluginVersion = "0.1.1";
-    private const string LogoScene = "JanduSoftLogoScene";
-    private const string MainMenu = "MainMenu";
+    private const string PluginVersion = "0.1.2";
 
-    internal const float NativeAspectRatio = 16f / 9f;
+    private const string Unlimited = "Unlimited";
+    private const string PhysicsGameDefault = "Game Default";
+    private const string PhysicsRefreshRate = "Refresh Rate";
+    private const string PhysicsLowestSmooth = "Lowest Smooth Rate";
+    private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
 
-    private static readonly int[] CustomRefreshRates =
-    [
-        30, // Uncommon
-        50, // Uncommon
-        60, // Common
-        72, // Uncommon
-        75, // Common
-        90, // Uncommon
-        100, // Uncommon
-        120, // Common
-        144, // Common
-        165, // Common
-        180, // Common
-        200, // Uncommon
-        240, // Common
-        300, // Uncommon
-        360, // Uncommon
-        480 // Uncommon
-    ];
-
-    private static ConfigEntry<FullScreenMode> FullScreenModeConfig { get; set; }
-    internal static int MainWidth => Display.displays[DisplayToUse.Value].systemWidth;
-    internal static int MainHeight => Display.displays[DisplayToUse.Value].systemHeight;
-    
-    internal static float MainAspectRatio => MainWidth / (float) MainHeight;
-    internal static int MaxRefresh => Screen.resolutions.Max(a => a.refreshRate);
-    private static ConfigEntry<bool> RunInBackground { get; set; }
-    private static ConfigEntry<bool> MuteInBackground { get; set; }
-    private static ConfigEntry<int> CameraZoom { get; set; }
-    private static ConfigEntry<bool> CorrectFixedUpdateRate { get; set; }
-    private static ConfigEntry<bool> UseCustomRefreshRate { get; set; }
-    
-    private static WriteOnce<int> OriginalFixedDeltaTime { get; } = new();
-    private static ConfigEntry<int> CustomRefreshRate { get; set; }
-    private static ConfigEntry<bool> UseRefreshRateForFixedUpdateRate { get; set; }
-    internal static ConfigEntry<CanvasScaler.ScreenMatchMode> ScreenMatchMode { get; private set; }
-    internal static ConfigEntry<CanvasScaler.ScaleMode> ScaleMode { get; private set; }
-    internal static ConfigEntry<float> ScaleFactor { get; private set; }
-    internal static ConfigEntry<int> DisplayToUse { get; private set; }
     internal static ManualLogSource Log { get; private set; }
-    private static WindowPositioner WindowPositioner { get; set; }
-    private static ConfigEntry<int> TargetFramerate { get; set; }
-  
-    private static ConfigEntry<float> BaseCanvasScalerScaleFactor { get; set; }
-    private static ConfigEntry<bool> UseCustomBaseScale { get; set; }
-    private static ConfigEntry<float> DialogueCanvasScalerScaleFactor { get; set; }
-    private static ConfigEntry<bool> UseCustomDialogueScale { get; set; }
-    internal static ConfigEntry<bool> ExpandHUD { get; private set; }
+    internal static ConfigEntry<string> UiAspect { get; private set; }
+    private static ConfigEntry<bool> VSync { get; set; }
+    private static ConfigEntry<string> FrameRateLimit { get; set; }
+    internal static ConfigEntry<bool> SkipIntroLogo { get; private set; }
+    internal static ConfigEntry<bool> HideAdBanner { get; private set; }
+    internal static ConfigEntry<int> CameraZoom { get; private set; }
+    internal static ConfigEntry<int> HudScale { get; private set; }
+    internal static ConfigEntry<int> DialogueScale { get; private set; }
+    internal static ConfigEntry<int> PickupRange { get; private set; }
+    internal static ConfigEntry<int> PickupSpeed { get; private set; }
+    internal static ConfigEntry<int> MoveSpeed { get; private set; }
+    internal static ConfigEntry<int> EnergyReduction { get; private set; }
+    private static ConfigEntry<string> PhysicsRate { get; set; }
+    private static ConfigEntry<bool> MonitorResolutionSet { get; set; }
 
-    internal static ConfigEntry<int> PickupRangeMultiplier { get; private set; }
-    internal static ConfigEntry<int> PickupSpeedMultiplier { get; private set; }
-    public static ConfigEntry<int> MoveSpeedMultiplier { get; private set; }
-    public static ConfigEntry<int> EnergyReductionMultiplier { get; private set; }
+    internal static int MonitorWidth { get; private set; }
+    internal static int MonitorHeight { get; private set; }
+
+    private static float _gameFixedDeltaTime;
+    private int _screenWidth;
+    private int _screenHeight;
+
     private void Awake()
     {
-        Debug.unityLogger.logEnabled = false;
-        
-        var customRates = MergeUnityRefreshRates();
-
         Log = Logger;
-        SceneManager.sceneLoaded += SceneManagerOnSceneLoaded;
+        MonitorWidth = Display.main.systemWidth;
+        MonitorHeight = Display.main.systemHeight;
+#if DEBUG
+        ReadTestMonitor();
+#endif
+        _gameFixedDeltaTime = Time.fixedDeltaTime;
 
-        DisplayToUse = Config.Bind("01. Display", "Display To Use", 0, new ConfigDescription("Display to use", new AcceptableValueList<int>(Display.displays.Select((_, i) => i).ToArray()), new ConfigurationManagerAttributes {Order = 104}));
-        DisplayToUse.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-            UpdateFixedDeltaTime();
-        };
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the HUD is. Auto spreads it to the edges of the screen. Pick 16:9 to keep it in the middle like the original game.", new AcceptableValueList<string>(AvailableUiAspects()), new ConfigurationManagerAttributes { Order = 100 }));
+        UiAspect.SettingChanged += (_, _) => Layout.Refresh();
 
-        FullScreenModeConfig = Config.Bind("01. Display", "Full Screen Mode", FullScreenMode.FullScreenWindow, new ConfigDescription("Set the full screen mode", null, new ConfigurationManagerAttributes {Order = 103}));
-        FullScreenModeConfig.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-            UpdateFixedDeltaTime();
-        };
+        VSync = Config.Bind("01. Display", "VSync", false, new ConfigDescription("Matches the frame rate to the monitor's refresh rate. While it is on, Frame Rate Limit is ignored.", null, new ConfigurationManagerAttributes { Order = 99 }));
+        VSync.SettingChanged += (_, _) => ApplyFrameRate();
 
-        UseCustomRefreshRate = Config.Bind("01. Display", "Use Custom Refresh Rate", false, new ConfigDescription("Use a custom refresh rate instead of the maximum available in case Unity is reporting it wrong.", null, new ConfigurationManagerAttributes {Order = 102}));
-        UseCustomRefreshRate.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-            UpdateFixedDeltaTime();
-        };
+        var rates = Screen.resolutions.Select(r => (int)Math.Round(r.refreshRateRatio.value)).Where(r => r > 1).Distinct().OrderByDescending(r => r).Select(r => r.ToString()).ToArray();
+        FrameRateLimit = Config.Bind("01. Display", "Frame Rate Limit", Unlimited, new ConfigDescription("The highest frame rate the game runs at. Has no effect while VSync is on.", new AcceptableValueList<string>(new[] { Unlimited }.Concat(rates).ToArray()), new ConfigurationManagerAttributes { Order = 98 }));
+        FrameRateLimit.SettingChanged += (_, _) => ApplyFrameRate();
 
-        CustomRefreshRate = Config.Bind("01. Display", "Custom Refresh Rate", MaxRefresh, new ConfigDescription("Set a custom refresh rate to use instead of the maximum available.", new AcceptableValueList<int>(customRates), new ConfigurationManagerAttributes {Order = 101}));
-        CustomRefreshRate.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-            UpdateFixedDeltaTime();
-        };
+        SkipIntroLogo = Config.Bind("02. General", "Skip Intro Logo", true, new ConfigDescription("Skips the Jandusoft logo when the game starts.", null, new ConfigurationManagerAttributes { Order = 97 }));
+        HideAdBanner = Config.Bind("02. General", "Hide Ad Banner", true, new ConfigDescription("Stops the main menu's banner that advertises the studio's other games.", null, new ConfigurationManagerAttributes { Order = 96 }));
 
-        TargetFramerate = Config.Bind("01. Display", "Target Framerate", MaxRefresh, new ConfigDescription("Set the target framerate", new AcceptableValueList<int>(customRates), new ConfigurationManagerAttributes {Order = 100}));
-        TargetFramerate.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-            UpdateFixedDeltaTime();
-        };
+        CameraZoom = Config.Bind("03. Camera", "Camera Zoom Out", 0, new ConfigDescription("How much more of the world the camera shows, in percent. 0 is the game's own view and keeps the pixels sharpest. Above 0 the camera can show past the edge of the map.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes { Order = 95 }));
+        CameraZoom.SettingChanged += (_, _) => Layout.RefreshCameras();
 
-        if (PlatformHelper.Is(Platform.Windows) || PlatformHelper.Is(Platform.Wine))
-        {
-            WindowPositioner = gameObject.AddComponent<WindowPositioner>();
-        }
+        HudScale = Config.Bind("04. HUD", "HUD Size", 100, new ConfigDescription("Size of the HUD and toolbar, in percent of the game's own size.", new AcceptableValueRange<int>(50, 150), new ConfigurationManagerAttributes { Order = 94 }));
+        HudScale.SettingChanged += (_, _) => Layout.Refresh();
+        DialogueScale = Config.Bind("04. HUD", "Dialogue Size", 100, new ConfigDescription("Size of the dialogue boxes, in percent of the game's own size.", new AcceptableValueRange<int>(50, 150), new ConfigurationManagerAttributes { Order = 93 }));
+        DialogueScale.SettingChanged += (_, _) => Layout.Refresh();
 
-        ScaleMode = Config.Bind("04. Global Scaling", "Canvas Scaler Scale Mode", CanvasScaler.ScaleMode.ScaleWithScreenSize, new ConfigDescription("The scaling mode to use for the CanvasScaler component.", null, new ConfigurationManagerAttributes {Order = 99}));
-        ScaleMode.SettingChanged += (_, _) =>
-        {
-            UpdateScalers();
-        };
+        PickupRange = Config.Bind("05. Gameplay", "Item Pickup Range", 25, new ConfigDescription("How much further away dropped items are picked up from, in percent.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes { Order = 92 }));
+        PickupRange.SettingChanged += (_, _) => Patches.UpdateItems();
+        PickupSpeed = Config.Bind("05. Gameplay", "Item Pickup Speed", 25, new ConfigDescription("How much faster dropped items fly to you, in percent.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes { Order = 91 }));
+        PickupSpeed.SettingChanged += (_, _) => Patches.UpdateItems();
+        MoveSpeed = Config.Bind("05. Gameplay", "Move Speed", 25, new ConfigDescription("How much faster you walk, in percent. The game's own slowdowns still apply on top.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes { Order = 90 }));
+        EnergyReduction = Config.Bind("05. Gameplay", "Energy Saving", 25, new ConfigDescription("How much less energy you lose, from tools and from being hit, in percent.", new AcceptableValueRange<int>(0, 75), new ConfigurationManagerAttributes { Order = 89 }));
 
-        ScreenMatchMode = Config.Bind("04. Global Scaling", "Canvas Scaler Screen Match Mode", CanvasScaler.ScreenMatchMode.Expand, new ConfigDescription("The screen match mode to use for the CanvasScaler component. Has no effect unless Scale Mode is set to ScaleWithScreenSize.", null, new ConfigurationManagerAttributes {Order = 98}));
-        ScreenMatchMode.SettingChanged += (_, _) =>
-        {
-            UpdateScalers();
-        };
+        PhysicsRate = Config.Bind("06. Performance", "Physics Rate", PhysicsRefreshRate, new ConfigDescription("How often the game moves things each second. Refresh Rate matches your monitor for the smoothest camera. Lowest Smooth Rate uses the smallest even share of your refresh rate above 50, which is lighter on the CPU.", new AcceptableValueList<string>(PhysicsGameDefault, PhysicsRefreshRate, PhysicsLowestSmooth), new ConfigurationManagerAttributes { Order = 88 }));
+        PhysicsRate.SettingChanged += (_, _) => ApplyPhysicsRate();
 
-        ScaleFactor = Config.Bind("04. Global Scaling", "Canvas Scaler Scale Factor", 3f, new ConfigDescription("The scaling factor to use for the CanvasScaler component. Has no effect when Scale Mode is set to ScaleWithScreenSize.", new AcceptableValueRange<float>(0.5f, 10f), new ConfigurationManagerAttributes {Order = 97}));
-        ScaleFactor.SettingChanged += (_, _) =>
-        {
-            ScaleFactor.Value = Mathf.Round(ScaleFactor.Value * 4) / 4;
-            UpdateScalers();
-        };
+        MonitorResolutionSet = Config.Bind("99. Internal", "Monitor Resolution Set", false, new ConfigDescription("Set once the game has been switched to your monitor's resolution and saved it.", null, new ConfigurationManagerAttributes { Browsable = false }));
 
-        CorrectFixedUpdateRate = Config.Bind("05. Performance", "Modify Physics Rate", true,
-            new ConfigDescription("Adjusts the fixed update rate to minimum amount to reduce camera judder based on your refresh rate. This may effect the game in unexpected ways. It may do nothing at all.", null, new ConfigurationManagerAttributes {Order = 92}));
-        CorrectFixedUpdateRate.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-            UpdateFixedDeltaTime();
-        };
-
-        UseRefreshRateForFixedUpdateRate = Config.Bind("05. Performance", "Use Refresh Rate For Physics Rate", true,
-            new ConfigDescription("Sets the fixed update rate based on the monitor's refresh rate for smoother gameplay. If you're playing on a potato, this may have performance impacts.", null, new ConfigurationManagerAttributes {Order = 91}));
-        UseRefreshRateForFixedUpdateRate.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-            UpdateFixedDeltaTime();
-        };
-
-        RunInBackground = Config.Bind("06. Misc", "Run In Background", true, new ConfigDescription("Allows the game to run even when not in focus.", null, new ConfigurationManagerAttributes {Order = 90}));
-        RunInBackground.SettingChanged += (_, _) =>
-        {
-            Application.runInBackground = RunInBackground.Value;
-        };
-
-        MuteInBackground = Config.Bind("06. Misc", "Mute In Background", false, new ConfigDescription("Mutes the game's audio when it is not in focus.", null, new ConfigurationManagerAttributes {Order = 89}));
-
-        ExpandHUD = Config.Bind("07. HUD", "Expand HUD", true, new ConfigDescription("Expands the HUD to fill the screen.", null, new ConfigurationManagerAttributes {Order = 88}));
-        ExpandHUD.SettingChanged += (_, _) =>
-        {
-            UpdateAspectFitters();
-        };
-
-        UseCustomBaseScale = Config.Bind("07. HUD", "Use Custom HUD Scale", true, new ConfigDescription("Use a custom scale for the HUD/Toolbar.", null, new ConfigurationManagerAttributes {Order = 87}));
-        UseCustomBaseScale.SettingChanged += (_, _) =>
-        {
-            UpdateExtraCanvasScalers();
-        };
-        BaseCanvasScalerScaleFactor = Config.Bind("07. HUD", "HUD Scale", 3f, new ConfigDescription("The scale of the HUD/Toolbar - overwrites the global scaling setting.", new AcceptableValueRange<float>(0.5f, 10f), new ConfigurationManagerAttributes {Order = 86}));
-        BaseCanvasScalerScaleFactor.SettingChanged += (_, _) =>
-        {
-            BaseCanvasScalerScaleFactor.Value = Mathf.Round(BaseCanvasScalerScaleFactor.Value * 4) / 4;
-            UpdateExtraCanvasScalers();
-        };
-
-        UseCustomDialogueScale = Config.Bind("08. Dialogue", "Use Custom Dialogue Scale", true, new ConfigDescription("Use a custom scale for the talking dialogue.", null, new ConfigurationManagerAttributes {Order = 85}));
-        UseCustomDialogueScale.SettingChanged += (_, _) =>
-        {
-            UpdateExtraCanvasScalers();
-        };
-        DialogueCanvasScalerScaleFactor = Config.Bind("08. Dialogue", "Dialogue Scale", 2f, new ConfigDescription("The scale of the talking dialogue - overwrites the global scaling setting.", new AcceptableValueRange<float>(0.5f, 10f), new ConfigurationManagerAttributes {Order = 84}));
-        DialogueCanvasScalerScaleFactor.SettingChanged += (_, _) =>
-        {
-            DialogueCanvasScalerScaleFactor.Value = Mathf.Round(DialogueCanvasScalerScaleFactor.Value * 4) / 4;
-            UpdateExtraCanvasScalers();
-        };
-
-        CameraZoom = Config.Bind("09. Camera", "Camera Zoom", 25, new ConfigDescription("The camera zoom level increase in percent. This will break mouse position when using tools. Best used with controller.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes {ShowRangeAsPercent = false, Order = 83}));
-        CameraZoom.SettingChanged += (_, _) =>
-        {
-            UpdateAllCameras();
-        };
-
-        PickupRangeMultiplier = Config.Bind("10. Gameplay", "Item Pickup Range Multiplier", 25, new ConfigDescription("Increase the pickup range of items. Default is 25% further.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes {ShowRangeAsPercent = false, Order = 82}));
-        PickupRangeMultiplier.SettingChanged += (_, _) =>
-        {
-            UpdateItems();
-        };
-        PickupSpeedMultiplier = Config.Bind("10. Gameplay", "Item Pickup Speed Multiplier", 25, new ConfigDescription("Increase the pickup speed of items. Default is 25% faster.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes {ShowRangeAsPercent = false, Order = 81}));
-        PickupSpeedMultiplier.SettingChanged += (_, _) =>
-        {
-            UpdateItems();
-        };
-        
-        MoveSpeedMultiplier = Config.Bind("10. Gameplay", "Move Speed Multiplier", 25, new ConfigDescription("Increase the player move speed by a percentage. Default is 25% faster.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes {ShowRangeAsPercent = false, Order = 80}));
-       
-        EnergyReductionMultiplier = Config.Bind("10. Gameplay", "Energy Reduction Multiplier", 25, new ConfigDescription("Reduce the energy cost of actions by a percentage. Default is 25% less.", new AcceptableValueRange<int>(0, 75), new ConfigurationManagerAttributes {ShowRangeAsPercent = false, Order = 79}));
-        
-        Application.focusChanged += FocusChanged;
-
+        ApplyFrameRate();
+        ApplyPhysicsRate();
+        SceneManager.sceneLoaded += OnSceneLoaded;
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
-        Log.LogInfo($"Plugin {PluginName} is loaded!");
+        StartCoroutine(SetMonitorResolutionOnce());
+        Log.LogInfo($"Plugin {PluginName} is loaded! Monitor {MonitorWidth}x{MonitorHeight}, UI aspects offered: {string.Join(", ", AvailableUiAspects())}");
     }
 
-    private static int[] MergeUnityRefreshRates()
+    // Only offer aspects that fit the monitor; wider ones would look the same as Auto.
+    private static string[] AvailableUiAspects()
     {
-        var unityRates = Screen.resolutions.Select(a => a.refreshRate).Distinct().ToArray();
-        var customRates = new List<int>();
-        customRates.AddRange(unityRates);
-        customRates.AddRange(CustomRefreshRates);
-        return customRates.Distinct().OrderBy(a => a).ToArray();
+        var displayAspect = MonitorWidth / (float)MonitorHeight;
+        return new[] { "Auto" }.Concat(UiAspects.Where(a => AspectOf(a) <= displayAspect + 0.01f)).ToArray();
     }
 
-    private static void UpdateItems()
+    internal static float AspectOf(string aspect)
     {
-        var resources = Resources.FindObjectsOfTypeAll<WorldItem>();
-        foreach (var resource in resources)
+        var parts = aspect.Split(':');
+        return float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture) / float.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+#if DEBUG
+    private static Vector2Int _testWindow;
+
+    private static void ReadTestMonitor()
+    {
+        var flag = Path.Combine(Paths.BepInExRootPath, "uw-autostart.txt");
+        if (!File.Exists(flag)) return;
+
+        var window = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(flag), "(?m)^size ([0-9]+)x([0-9]+)");
+        if (window.Success)
         {
-            resource.detectionRange = Patches.GetPickupRange(50f);
-            resource.pickupRange = Patches.GetPickupRange(15f);
-            resource.moveSpeed = Patches.GetPickupSpeed(200f);
+            _testWindow = new Vector2Int(int.Parse(window.Groups[1].Value), int.Parse(window.Groups[2].Value));
         }
-    }
 
-    internal static void UpdateCamera(CinemachineVirtualCamera cam, float value)
-    {
-        var pctIncrease = CameraZoom.Value / 100f;
-        cam.m_Lens.OrthographicSize = value * (1 + pctIncrease);
-    }
+        var size = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(flag), "monitor ([0-9]+)x([0-9]+)");
+        if (!size.Success) return;
 
-    private static void UpdateAllCameras()
+        MonitorWidth = int.Parse(size.Groups[1].Value);
+        MonitorHeight = int.Parse(size.Groups[2].Value);
+        Log.LogInfo($"Test run: pretending the monitor is {MonitorWidth}x{MonitorHeight}");
+    }
+#endif
+
+    private void Update()
     {
-        foreach (var cam in Patches.CameraOrthographicSize)
+        if (SkipIntroLogo.Value)
         {
-            UpdateCamera(cam.Key, cam.Value);
+            Patches.SkipLogo();
         }
+
+        if (Screen.width == _screenWidth && Screen.height == _screenHeight) return;
+
+        _screenWidth = Screen.width;
+        _screenHeight = Screen.height;
+        Layout.Refresh();
     }
 
-    private static void UpdateAspectFitters()
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        var aspectFitters = Resources.FindObjectsOfTypeAll<AspectRatioFitter>();
-        foreach (var aspectFitter in aspectFitters)
+        Layout.Refresh();
+    }
+
+    // The game opens at the desktop size until its own resolution option is used. On first launch the
+    // monitor's size is saved as the game's setting, so the game applies it itself from then on.
+    private static IEnumerator SetMonitorResolutionOnce()
+    {
+        if (MonitorResolutionSet.Value) yield break;
+
+        yield return new WaitUntil(() => JanduSoft.Singleton<JanduSoft.DataManager>.Instance && JanduSoft.Singleton<JanduSoft.DataManager>.Instance.IsLoaded());
+        var data = JanduSoft.Singleton<JanduSoft.DataManager>.Instance;
+        var settings = data.m_data.GetComponent<JanduSoftSaveData>().allData.settings;
+        var mode = settings.hasCustomResolution ? (FullScreenMode)settings.fullScreenMode : Screen.fullScreenMode;
+        var width = MonitorWidth;
+        var height = MonitorHeight;
+#if DEBUG
+        // Test runs save their window instead, since the game puts the saved size back on every scene load.
+        if (_testWindow.x > 0)
         {
-            aspectFitter.OnEnable(); //will re-trigger the postfix
+            width = _testWindow.x;
+            height = _testWindow.y;
+            mode = FullScreenMode.Windowed;
         }
+#endif
+        Screen.SetResolution(width, height, mode);
+        settings.SetResolution(width, height, mode);
+        data.Save();
+        MonitorResolutionSet.Value = true;
+        Log.LogInfo($"First launch: saved {width}x{height} ({mode}) as the game's resolution.");
     }
 
-    internal static void UpdateExtraCanvasScalers()
+    private static void ApplyFrameRate()
     {
-        if (Patches.BaseCanvasCanvasScaler)
+        QualitySettings.vSyncCount = VSync.Value ? 1 : 0;
+        Application.targetFrameRate = int.TryParse(FrameRateLimit.Value, out var limit) ? limit : -1;
+        Log.LogInfo($"VSync {(VSync.Value ? "on" : "off")}, frame rate limit {Application.targetFrameRate}.");
+    }
+
+    private static void ApplyPhysicsRate()
+    {
+        var refresh = (int)Math.Round(Screen.currentResolution.refreshRateRatio.value);
+        var rate = PhysicsRate.Value switch
         {
-            if (UseCustomBaseScale.Value)
+            PhysicsRefreshRate => refresh,
+            PhysicsLowestSmooth => LowestShareAbove50(refresh),
+            _ => 0
+        };
+
+        // Never slower than the game's own rate.
+        Time.fixedDeltaTime = rate > 0 ? Mathf.Min(_gameFixedDeltaTime, 1f / rate) : _gameFixedDeltaTime;
+        Log.LogInfo($"Physics rate {1f / Time.fixedDeltaTime:F0} per second.");
+    }
+
+    // The smallest rate above 50 that divides the refresh rate evenly, so each frame gets the same number of physics steps.
+    private static int LowestShareAbove50(int refresh)
+    {
+        for (var divisor = refresh / 50; divisor > 1; divisor--)
+        {
+            if (refresh % divisor == 0 && refresh / divisor > 50)
             {
-                Patches.BaseCanvasCanvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
-                Patches.BaseCanvasCanvasScaler.scaleFactor = BaseCanvasScalerScaleFactor.Value;
-            }
-            else
-            {
-                Patches.BaseCanvasCanvasScaler.uiScaleMode = ScaleMode.Value;
-                Patches.BaseCanvasCanvasScaler.screenMatchMode = ScreenMatchMode.Value;
-                Patches.BaseCanvasCanvasScaler.scaleFactor = ScaleFactor.Value;
-            }
-        }
-
-        if (Patches.DialogScaler)
-        {
-            if (UseCustomDialogueScale.Value)
-            {
-                Patches.DialogScaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
-                Patches.DialogScaler.scaleFactor = DialogueCanvasScalerScaleFactor.Value;
-            }
-            else
-            {
-                Patches.DialogScaler.uiScaleMode = ScaleMode.Value;
-                Patches.DialogScaler.screenMatchMode = ScreenMatchMode.Value;
-                Patches.DialogScaler.scaleFactor = ScaleFactor.Value;
-            }
-        }
-    }
-
-    private static void UpdateScalers()
-    {
-        var scalers = Resources.FindObjectsOfTypeAll<CanvasScaler>();
-        foreach (var scaler in scalers)
-        {
-            if (scaler.name.Contains("sinai")) return;
-            scaler.uiScaleMode = ScaleMode.Value;
-            scaler.screenMatchMode = ScreenMatchMode.Value;
-            scaler.scaleFactor = ScaleFactor.Value;
-        }
-
-        UpdateExtraCanvasScalers();
-    }
-
-    private static void FocusChanged(bool focus)
-    {
-        Application.runInBackground = RunInBackground.Value;
-        var audioSources = Resources.FindObjectsOfTypeAll<AudioSource>();
-        foreach (var audioSource in audioSources)
-        {
-            audioSource.mute = !focus && MuteInBackground.Value;
-        }
-    }
-
-    private static void SceneManagerOnSceneLoaded(Scene a, LoadSceneMode l)
-    {
-        if (a.name.Equals(LogoScene))
-        {
-            SceneManager.LoadScene(MainMenu);
-        }
-        UpdateDisplay();
-        UpdateFixedDeltaTime();
-        UpdateScalers();
-    }
-
-    private static void UpdateFixedDeltaTime()
-    {
-        OriginalFixedDeltaTime.Value = Mathf.RoundToInt(1f / Time.fixedDeltaTime);
-        var targetRefresh = UseCustomRefreshRate.Value ? CustomRefreshRate.Value : MaxRefresh;
-        if (targetRefresh <= 0)
-        {
-            Log.LogWarning("Custom refresh rate is set to 0 or less. Skipping update.");
-            return;
-        }
-        if (Mathf.Approximately(targetRefresh, OriginalFixedDeltaTime.Value) || OriginalFixedDeltaTime.Value > targetRefresh)
-        {
-            Log.LogInfo("Games physics update rate is already equal to (or greater than) your chosen refresh. Skipping update.");
-            return;
-        }
-
-        if (CorrectFixedUpdateRate.Value)
-        {
-            if (UseRefreshRateForFixedUpdateRate.Value)
-            {
-                Time.fixedDeltaTime = 1f / targetRefresh;
-            }
-            else
-            {
-                Time.fixedDeltaTime = 1f / Utils.FindLowestFrameRateMultipleAboveFifty(targetRefresh);
+                return refresh / divisor;
             }
         }
-        else
-        {
-            Time.fixedDeltaTime = 1f / OriginalFixedDeltaTime.Value;
-        }
-
-        Log.LogInfo($"Physics update rate set to {1f / Time.fixedDeltaTime}Hz");
-    }
-
-    private static void UpdateDisplay()
-    {
-        if (WindowPositioner)
-        {
-            WindowPositioner.Start();
-        }
-
-        Application.runInBackground = RunInBackground.Value;
-
-        Display.displays[DisplayToUse.Value].Activate();
-
-        Screen.SetResolution(MainWidth, MainHeight, FullScreenModeConfig.Value, UseCustomRefreshRate.Value ? CustomRefreshRate.Value : MaxRefresh);
-
-        Application.targetFrameRate = TargetFramerate.Value;
+        return refresh;
     }
 }
