@@ -107,6 +107,52 @@ static const DWORD ApplyOthersSlot = 680;
 // returning to the title from a game.
 static const Target PlayBoot = { 0x4E44BF0, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
 
+// Queues one picture to be drawn: where on screen, the brush (picture and settings), and its tint.
+// Screens with the ornate picture frame stay in a 16:9 box in the middle, so this draws the frame out
+// to the screen edges instead, and makes plain dimmers and fades over that box cover the whole screen.
+static const Target DrawBox = { 0x16755F0, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C } };
+// Where on screen: position in pixels, size in interface units, then the scale and pixel position
+// that turn interface units into pixels.
+static const DWORD PlacePosition = 0;
+static const DWORD PlaceSize = 0x14;
+static const DWORD PlaceScale = 0x1C;
+static const DWORD PlaceOffset = 0x2C;
+static const DWORD PlaceBytes = 0x38;
+// How many areas pictures are currently cut off to, in the list being drawn. Each picture takes the
+// newest one; with none it is drawn whole. With UI Aspect narrower than the screen, the menu box cuts
+// off the widened frame, so the frame is drawn with none.
+static const DWORD CutOffCount = 296;
+// The brush's picture size, picture, and the part of the picture it shows.
+static const DWORD BrushImageSize = 0x20;
+static const DWORD BrushPicture = 0x38;
+static const DWORD BrushPart = 0x80;
+static const DWORD BrushPartBytes = 0x14;
+// The frame picture's columns, in its own 1920 pixels: the left corner, a plain stretch, the middle
+// with the skull, another plain stretch and the right corner. Only a strip from the middle of each
+// plain stretch is widened; everything else is drawn at its true size.
+static const float FrameColumns[] = { 0, 500, 560, 1360, 1420, 1920 };
+
+// The screen glow effect lays its glows out in the biggest 16:9 box that fits the window, so on a
+// wider screen they stop short of the sides. Each change below makes it use the window's own height
+// or width instead of the box's: two where it sizes the glow area every frame, two where it places
+// each glow on it. A glow keeps its size, only its place spreads out to the edges.
+struct CodeChange
+{
+    DWORD rva;
+    int length;
+    BYTE before[11];
+    BYTE after[11];
+};
+static const CodeChange GlowChanges[] = {
+    { 0x4E5529F, 8, { 0xF2, 0x0F, 0x59, 0x35, 0x81, 0xD8, 0x88, 0x02 }, { 0x41, 0x0F, 0x28, 0xF4, 0x90, 0x90, 0x90, 0x90 } },
+    { 0x4E552B7, 11, { 0x0F, 0x28, 0xFE, 0xF2, 0x0F, 0x59, 0x3D, 0x36, 0x3D, 0xAE, 0x02 },
+        { 0x41, 0x0F, 0x28, 0xFB, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { 0x4E55F5A, 11, { 0x0F, 0x28, 0xF5, 0xF2, 0x0F, 0x59, 0x35, 0xC3, 0xCB, 0x88, 0x02 },
+        { 0x0F, 0x28, 0xF1, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { 0x4E55F85, 11, { 0x0F, 0x28, 0xE6, 0xF2, 0x0F, 0x59, 0x25, 0x68, 0x30, 0xAE, 0x02 },
+        { 0x0F, 0x28, 0xE5, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+};
+
 // The engine's text string: the letters, how many are used including the ending zero, and room.
 struct FString
 {
@@ -142,6 +188,7 @@ typedef void* (*ReadFrameRateFn)(BYTE* settings);
 typedef void (*ApplyOthersFn)(BYTE* settings);
 typedef void (*ApplyAllFn)(BYTE* settings, bool commandLine);
 typedef bool (*PlayBootFn)(void* flow, void* world);
+typedef void* (*DrawBoxFn)(void* list, int layer, BYTE* place, BYTE* brush, BYTE effects, void* tint);
 
 static BYTE* g_base;
 static UpdateCameraFn g_updateCamera;
@@ -155,6 +202,7 @@ static ResolutionOptionsFn g_resolutionOptions;
 static MakeRoomFn g_makeRoom;
 static ReadFrameRateFn g_readFrameRate;
 static PlayBootFn g_playBoot;
+static DrawBoxFn g_drawBox;
 static char g_iniPath[MAX_PATH];
 static char g_logPath[MAX_PATH];
 
@@ -437,6 +485,20 @@ static void LetPlayerBoxOverflow(BYTE* canvas)
     }
 }
 
+// Whether a canvas is inside the hand animation. Its picture sits in its own 16:9 canvas, which
+// looks like the whole interface area when UI Aspect is 16:9, and must not be stretched.
+static bool InsideHand(BYTE* canvas)
+{
+    BYTE* widget = canvas;
+    for (int depth = 0; widget != nullptr && depth < 4; depth++)
+    {
+        if (depth > 0 && KindOf(widget) == HandWidget) return true;
+        BYTE* counter = *(BYTE**)(widget + ParentCounter);
+        widget = counter != nullptr && *(int*)(counter + 8) > 0 ? *(BYTE**)(widget + ParentWidget) : nullptr;
+    }
+    return false;
+}
+
 // On a canvas that fills the whole interface area and is wider than 16:9, a piece set to stretch
 // across part of the width keeps the size it has at 16:9 instead, and stays at the side it is
 // nearest to (or in the middle). Pieces that span the whole 16:9 width, like backdrops, still fill.
@@ -450,7 +512,8 @@ static void ArrangeCanvasHook(BYTE* canvas, float* area, void* placed, void* lay
     float screen = ScreenShape();
     float shape = g_uiAspect > 0 && g_uiAspect < screen ? g_uiAspect : screen;
     int count = *(int*)(canvas + CanvasChildCount);
-    if (height <= 0 || screen <= 16.0f / 9 + 0.01f || width / height < 16.0f / 9 - 0.01f || fabsf(width - height * shape) > 2 || count <= 0)
+    if (height <= 0 || screen <= 16.0f / 9 + 0.01f || width / height < 16.0f / 9 - 0.01f || fabsf(width - height * shape) > 2 || count <= 0
+        || InsideHand(canvas))
     {
         g_arrangeCanvas(canvas, area, placed, layers);
         return;
@@ -496,6 +559,19 @@ static void ArrangeCanvasHook(BYTE* canvas, float* area, void* placed, void* lay
     bool narrowed = width < screenWidth - 1;
     if (narrowed) LetPlayerBoxOverflow(canvas);
     double screenLeft = (width - screenWidth) / 2;
+
+    // The Pick a Shot screen also cuts off what goes past its edges, which takes the side off the
+    // player's hand when the screen is narrowed to UI Aspect.
+    if (framed && narrowed && g_setClipping != nullptr && canvas[WidgetClipping] == ClipToBounds)
+    {
+        g_setClipping(canvas, ClipInherit);
+        static bool loggedClip;
+        if (!loggedClip)
+        {
+            loggedClip = true;
+            Log("Framed screen no longer cuts off the player's hand");
+        }
+    }
 
     // The hands screen cuts off what goes past its edges, which at 16:9 is the screen edge. When it is
     // narrower than the screen that cut shows mid-screen, through the hands and their banners.
@@ -614,6 +690,113 @@ static void ArrangeCanvasHook(BYTE* canvas, float* area, void* placed, void* lay
         logged = true;
         Log("Kept %d stretching interface pieces at their 16:9 size", changed);
     }
+}
+
+// Whether a picture is the ornate frame. Answers are kept per picture.
+static bool IsFramePicture(BYTE* picture)
+{
+    static BYTE* frame;
+    static BYTE* others[32];
+    static int otherCount;
+    if (picture == frame) return true;
+    for (int i = 0; i < otherCount; i++)
+    {
+        if (others[i] == picture) return false;
+    }
+    if (g_nameText == nullptr || otherCount == 32) return false;
+
+    // The engine's name text is left allocated; this runs once per picture.
+    FString name = {};
+    g_nameText(picture + 0x18, &name);
+    if (name.letters != nullptr && wcscmp(name.letters, L"T_MainGame_RunSkillFrame") == 0)
+    {
+        frame = picture;
+        return true;
+    }
+    others[otherCount++] = picture;
+    return false;
+}
+
+static void* DrawBoxHook(void* list, int layer, BYTE* place, BYTE* brush, BYTE effects, void* tint)
+{
+    float* size = (float*)(place + PlaceSize);
+    float* scale = (float*)(place + PlaceScale);
+    float* offset = (float*)(place + PlaceOffset);
+    float screenWidth = (float)g_windowWidth;
+    float screenHeight = (float)g_windowHeight;
+    float width = size[0] * scale[0];
+    float height = size[1] * scale[3];
+
+    // Only a picture covering a full height 16:9 box in the middle of a wider screen, not turned. The
+    // frame zooms in from 106% when it appears and back out when it goes, so a slightly bigger or
+    // smaller box counts too, and is widened by the same amount.
+    float zoom = screenHeight > 0 ? height / screenHeight : 0;
+    bool box = brush != nullptr && scale[1] == 0 && scale[2] == 0 && scale[0] > 0 && zoom > 0.9f && zoom < 1.15f
+        && fabsf(width / height - 16.0f / 9) < 0.01f && fabsf(offset[1] + height / 2 - screenHeight / 2) < 2
+        && fabsf(offset[0] + width / 2 - screenWidth / 2) < 2 && screenWidth * zoom > width + 1;
+    if (!box) return g_drawBox(list, layer, place, brush, effects, tint);
+    float wide = screenWidth * zoom;
+    float wideLeft = (screenWidth - wide) / 2;
+
+    BYTE* picture = *(BYTE**)(brush + BrushPicture);
+    float* imageSize = (float*)(brush + BrushImageSize);
+    bool frame = picture != nullptr && imageSize[0] == 1920 && imageSize[1] == 1080 && IsFramePicture(picture);
+    if (picture != nullptr && !frame) return g_drawBox(list, layer, place, brush, effects, tint);
+
+    BYTE moved[PlaceBytes];
+    memcpy(moved, place, PlaceBytes);
+    float* movedSize = (float*)(moved + PlaceSize);
+    float* movedOffset = (float*)(moved + PlaceOffset);
+    float* movedPosition = (float*)(moved + PlacePosition);
+
+    if (!frame)
+    {
+        // A plain dimmer or fade.
+        movedSize[0] = wide / scale[0];
+        movedOffset[0] = movedPosition[0] = wideLeft;
+        static bool logged;
+        if (!logged)
+        {
+            logged = true;
+            Log("Dimmers on framed screens cover the whole screen");
+        }
+        return g_drawBox(list, layer, moved, brush, effects, tint);
+    }
+
+    // The frame in five pieces side by side, the two plain strips taking up the extra width.
+    BYTE keptPart[BrushPartBytes];
+    memcpy(keptPart, brush + BrushPart, BrushPartBytes);
+    float* part = (float*)(brush + BrushPart);
+    int* cutOffs = (int*)((BYTE*)list + CutOffCount);
+    int keptCutOffs = *cutOffs;
+    *cutOffs = 0;
+    float perColumn = width / 1920;
+    float extra = (wide - width) / 2;
+    float left = wideLeft;
+    void* result = nullptr;
+    for (int i = 0; i < 5; i++)
+    {
+        float pieceWidth = (FrameColumns[i + 1] - FrameColumns[i]) * perColumn + (i == 1 || i == 3 ? extra : 0);
+        movedSize[0] = pieceWidth / scale[0];
+        movedOffset[0] = movedPosition[0] = left;
+        part[0] = FrameColumns[i] / 1920;
+        part[1] = 0;
+        part[2] = FrameColumns[i + 1] / 1920;
+        part[3] = 1;
+        brush[BrushPart + 16] = 1;
+        result = g_drawBox(list, layer, moved, brush, effects, tint);
+        left += pieceWidth;
+    }
+    memcpy(brush + BrushPart, keptPart, BrushPartBytes);
+    *cutOffs = keptCutOffs;
+
+    static bool logged;
+    if (!logged)
+    {
+        logged = true;
+        Log("Picture frame drawn out to the screen edges");
+    }
+    return result;
 }
 
 // Adds the size of the monitor the game is on to the end of the window and full screen Resolution
@@ -792,6 +975,31 @@ static bool Hook(const Target& target, T replacement, T* original, const char* w
     return hooked;
 }
 
+// Makes every change in the list, or none of them if any spot is not as expected.
+static void ChangeCode(const CodeChange* changes, int count, const char* what)
+{
+    for (int i = 0; i < count; i++)
+    {
+        if (memcmp(g_base + changes[i].rva, changes[i].before, changes[i].length) != 0)
+        {
+            Log("%s: game code not as expected, left alone", what);
+            return;
+        }
+    }
+
+    for (int i = 0; i < count; i++)
+    {
+        BYTE* at = g_base + changes[i].rva;
+        DWORD was;
+        VirtualProtect(at, changes[i].length, PAGE_EXECUTE_READWRITE, &was);
+        memcpy(at, changes[i].after, changes[i].length);
+        VirtualProtect(at, changes[i].length, was, &was);
+        FlushInstructionCache(GetCurrentProcess(), at, changes[i].length);
+    }
+
+    Log("%s: on", what);
+}
+
 static void Install(HMODULE self)
 {
     char folder[MAX_PATH];
@@ -831,6 +1039,8 @@ static void Install(HMODULE self)
 
     Hook(ReadFrameRate, &ReadFrameRateHook, &g_readFrameRate, "Frame rate");
     Hook(PlayBoot, &PlayBootHook, &g_playBoot, "Intro skip");
+    Hook(DrawBox, &DrawBoxHook, &g_drawBox, "Picture frame");
+    ChangeCode(GlowChanges, _countof(GlowChanges), "Screen glow across the whole screen");
     CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
     Log("Ready");
 }
