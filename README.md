@@ -373,12 +373,15 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="M"/>
-<details><summary>M (7)</summary>
+<details><summary>M (8)</summary>
 
 ## [Magenta Horizon](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MagentaHorizon)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MagentaHorizon/total?label=downloads&style=for-the-badge)
 
 ![1](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/326b7228-ed36-463c-a432-c4d6f68b8394) ![2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/e33ad818-fd43-4ba0-b7ec-48d57b6723e9)
+
+## [Marvel vs. Capcom: Infinite](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MVCI)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MVCI/total?label=downloads&style=for-the-badge)
 
 ## [MEGA MAN X DiVE Offline](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MegaManDive)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MegaManDive/total?label=downloads&style=for-the-badge)
@@ -679,7 +682,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="W"/>
-<details><summary>W (6)</summary>
+<details><summary>W (7)</summary>
 
 ## [Warhammer 40,000: Dawn of War IV](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/DawnOfWar4)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/DawnOfWar4/total?label=downloads&style=for-the-badge)
