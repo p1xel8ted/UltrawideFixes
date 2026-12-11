@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="..\MarvelCosmicInvasion\Environment.props" Condition="Exists('..\MarvelCosmicInvasion\Environment.props')"/>
+    <!-- Loads BepInEx inside Game.exe itself. Game.exe.config names this as the game's
+         AppDomainManager, so .NET Framework loads it before the game starts. -->
+    <PropertyGroup>
+        <TargetFramework>net47</TargetFramework>
+        <AssemblyName>BepInExLoader</AssemblyName>
+        <Version>1.0.0</Version>
+        <LangVersion>latest</LangVersion>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <OutputPath>$(GamePath)</OutputPath>
+        <DebugType>none</DebugType>
+        <Deterministic>true</Deterministic>
+        <IsPackable>false</IsPackable>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="$(GamePath)\BepInEx\core\BepInEx.Core.dll;$(GamePath)\BepInEx\core\BepInEx.NET.Common.dll;$(GamePath)\BepInEx\core\BepInEx.Preloader.Core.dll">
+            <Private>False</Private>
+        </Reference>
+    </ItemGroup>
+</Project>

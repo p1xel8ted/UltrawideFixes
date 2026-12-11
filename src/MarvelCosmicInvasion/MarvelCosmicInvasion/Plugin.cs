@@ -26,7 +26,7 @@ namespace MarvelCosmicInvasion
     {
         internal const string PluginGuid = "p1xel8ted.marvelcosmicinvasion.ultrawide";
         private const string PluginName = "MARVEL Cosmic Invasion Ultra-Wide";
-        private const string PluginVersion = "0.1.0";
+        private const string PluginVersion = "0.1.1";
 
         internal static ManualLogSource Logger { get; private set; }
         internal static ConfigEntry<bool> SkipIntro { get; private set; }
