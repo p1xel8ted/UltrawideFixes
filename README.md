@@ -161,7 +161,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="D"/>
-<details><summary>D (5)</summary>
+<details><summary>D (6)</summary>
 
 ## [Darkest Dungeon 2](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/DarkestDungeon2)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/DarkestDungeon2/total?label=downloads&style=for-the-badge)
@@ -187,6 +187,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![Static Badge](https://img.shields.io/badge/Pre--Cleanup-2.9k-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/DrovaForsakenKin/total?label=downloads&style=for-the-badge)
 
 ![main_menu_exp](https://github.com/user-attachments/assets/86cc4557-ca71-4507-94d2-2ef2885a3e23) ![main_game_two](https://github.com/user-attachments/assets/475afb52-6527-42ad-af23-c317acf15b32)
+
+## [Drunken Goddess Reflux](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/DrunkenGoddessReflux)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/DrunkenGoddessReflux/total?label=downloads&style=for-the-badge)
 
 </details>
 <div id="E"/>
