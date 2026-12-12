@@ -16,6 +16,8 @@ struct Target
 
 // Runs every console command the game sends. The game applies its resolution with r.SetRes.
 static const Target ConsoleCommand = { 0x17F2600, { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x49, 0x8B } };
+// The engine's own resolution change (width, height, window mode), used at start-up and by Alt+Enter.
+static const Target ResolutionChange = { 0x1A8F490, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
 // Hands the engine the camera's view to build the picture from. The battle HUD reads the camera's
 // angle elsewhere and must keep the 16:9 value or it ends up outside the screen.
 static const Target ViewPoint = { 0x181BC20, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C } };
@@ -38,6 +40,7 @@ struct FString
 };
 
 typedef void (*ConsoleCommandFn)(void* world, FString* command, void* player);
+typedef void (*ResolutionChangeFn)(unsigned int width, unsigned int height, int mode);
 typedef void (*ViewPointFn)(void* player, BYTE* view, int stereo);
 typedef bool (*LoadMapFn)(void* flow, FString* name, bool fullPath);
 typedef float* (*MenuAnchorsFn)(BYTE* widget, float* anchors);
@@ -45,6 +48,7 @@ typedef void (WINAPI* GetTimeFn)(LPFILETIME time);
 
 static BYTE* g_base;
 static ConsoleCommandFn g_consoleCommand;
+static ResolutionChangeFn g_resolutionChange;
 static ViewPointFn g_viewPoint;
 static LoadMapFn g_loadMap;
 static MenuAnchorsFn g_menuAnchors;
@@ -84,11 +88,11 @@ static void Log(const char* format, ...)
 
 static wchar_t g_command[64];
 
-// Swaps the size in the game's r.SetRes for the monitor's, keeping its window mode. The game's
-// own list only offers 16:9 sizes.
-static bool MonitorSizeCommand(FString* command, FString& changed)
+// Swaps the size in the game's r.SetRes for the monitor's, as the game's own list only offers 16:9
+// sizes. Fullscreen ("f") always becomes borderless ("wf"); the game never gets exclusive fullscreen.
+static bool ChangedSizeCommand(FString* command, FString& changed)
 {
-    if (!g_monitorResolution || command == nullptr || command->letters == nullptr) return false;
+    if (command == nullptr || command->letters == nullptr) return false;
     if (_wcsnicmp(command->letters, L"r.setres ", 9) != 0) return false;
 
     unsigned int width = 0;
@@ -96,26 +100,43 @@ static bool MonitorSizeCommand(FString* command, FString& changed)
     wchar_t mode[8] = {};
     if (swscanf_s(command->letters + 9, L"%ux%u%7s", &width, &height, mode, (unsigned)_countof(mode)) < 2) return false;
 
+    unsigned int newWidth = width;
+    unsigned int newHeight = height;
     HMONITOR monitor = MonitorFromWindow(g_window, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info = { sizeof(info) };
-    if (!GetMonitorInfoA(monitor, &info)) return false;
+    if (g_monitorResolution && GetMonitorInfoA(monitor, &info))
+    {
+        newWidth = info.rcMonitor.right - info.rcMonitor.left;
+        newHeight = info.rcMonitor.bottom - info.rcMonitor.top;
+    }
 
-    unsigned int monitorWidth = info.rcMonitor.right - info.rcMonitor.left;
-    unsigned int monitorHeight = info.rcMonitor.bottom - info.rcMonitor.top;
-    if (monitorWidth == width && monitorHeight == height) return false;
+    bool exclusive = _wcsicmp(mode, L"f") == 0;
+    if (newWidth == width && newHeight == height && !exclusive) return false;
 
-    swprintf_s(g_command, L"r.SetRes %ux%u%s", monitorWidth, monitorHeight, mode);
+    swprintf_s(g_command, L"r.SetRes %ux%u%s", newWidth, newHeight, exclusive ? L"wf" : mode);
     changed.letters = g_command;
     changed.count = (int)wcslen(g_command) + 1;
     changed.room = changed.count;
-    Log("Game asked for %ux%u, using the monitor's %ux%u", width, height, monitorWidth, monitorHeight);
+    Log("Game asked for %ux%u%ls, using %ux%u%ls", width, height, mode, newWidth, newHeight, exclusive ? L"wf" : mode);
     return true;
+}
+
+// Window mode 0 is exclusive fullscreen, 1 borderless.
+static void ResolutionChangeHook(unsigned int width, unsigned int height, int mode)
+{
+    if (mode == 0)
+    {
+        Log("Engine asked for %ux%u fullscreen, using borderless", width, height);
+        mode = 1;
+    }
+
+    g_resolutionChange(width, height, mode);
 }
 
 static void ConsoleCommandHook(void* world, FString* command, void* player)
 {
     FString changed = {};
-    if (MonitorSizeCommand(command, changed))
+    if (ChangedSizeCommand(command, changed))
     {
         g_consoleCommand(world, &changed, player);
         return;
@@ -186,6 +207,11 @@ struct MenuKind
 static MenuKind g_menuKinds[256];
 static int g_menuKindCount;
 
+static BYTE* volatile g_fadeType;
+static BYTE* volatile g_mainMenuType;
+static volatile ULONGLONG g_titleShownAt;
+static volatile bool g_titleOver;
+
 static bool NameIn(const char* name, const char* const* list, size_t count)
 {
     for (size_t i = 0; i < count; i++)
@@ -194,6 +220,18 @@ static bool NameIn(const char* name, const char* const* list, size_t count)
     }
 
     return false;
+}
+
+// The "press any button" screen is pressed through like the logos, once per launch. Pressing stops
+// as soon as the fade or the main menu shows, so no press lands on the menu.
+static void WatchTitle(BYTE* widget)
+{
+    if (!g_skipIntro || g_titleOver || g_titleShownAt == 0) return;
+
+    BYTE* type = *(BYTE**)(widget + 0x10);
+    if (type == nullptr || (type != g_fadeType && type != g_mainMenuType)) return;
+    g_titleOver = true;
+    Log("Title screen over");
 }
 
 static MenuFit FitOf(BYTE* widget)
@@ -211,9 +249,13 @@ static MenuFit FitOf(BYTE* widget)
     if (g_skipIntro && NameIn(name, IntroMenus, _countof(IntroMenus))) fit = MenuFit::Hidden;
     if (strncmp(name, "WD_BtnNavi", 10) == 0) fit = MenuFit::ButtonHints;
 
+    if (strcmp(name, "WD_Fade_C") == 0) g_fadeType = type;
+    if (strcmp(name, "WD_MainMenu_C") == 0) g_mainMenuType = type;
+
     Log("Menu %s: %s", name, fit == MenuFit::Hidden ? "hidden" : fit == MenuFit::FullWidth ? "full width"
         : fit == MenuFit::ButtonHints ? "button hints" : "UI aspect");
     if (g_menuKindCount < _countof(g_menuKinds)) g_menuKinds[g_menuKindCount++] = { type, fit };
+    WatchTitle(widget);
     return fit;
 }
 
@@ -221,6 +263,7 @@ static MenuFit FitOf(BYTE* widget)
 static float* MenuAnchorsHook(BYTE* widget, float* anchors)
 {
     g_menuAnchors(widget, anchors);
+    WatchTitle(widget);
     LONG width = g_windowWidth;
     LONG height = g_windowHeight;
     bool corner = anchors[0] == 0 && anchors[1] == 0 && anchors[2] == 0 && anchors[3] == 0;
@@ -275,6 +318,13 @@ static bool LoadMapHook(void* flow, FString* name, bool fullPath)
         if (g_skipIntro) Log("Logos over");
     }
 
+    // The "press any button" screen opens with the Title map.
+    if (g_skipIntro && g_titleShownAt == 0 && name != nullptr && name->letters != nullptr && _wcsicmp(name->letters, L"Title") == 0)
+    {
+        g_titleShownAt = GetTickCount64();
+        Log("Title screen");
+    }
+
     // The maps the story cutscenes and character and stage select play in.
     g_flatScenes = name != nullptr && name->letters != nullptr
         && (_wcsicmp(name->letters, L"MoviePlay") == 0 || _wcsicmp(name->letters, L"CharaSelect") == 0);
@@ -297,8 +347,9 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
     return TRUE;
 }
 
-// Keeps the window size for the camera, and presses Enter through the logos at start-up: the game
-// skips each one on a key press. Down and up go on separate passes so the game sees the key held.
+// Keeps the window size for the camera, and presses Enter through the logos and the title screen at
+// start-up: the game skips each one on a key press. Down and up go on separate passes so the game
+// sees the key held.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
     UINT scan = MapVirtualKeyA(VK_RETURN, MAPVK_VK_TO_VSC);
@@ -329,14 +380,20 @@ static DWORD WINAPI WatchWindow(LPVOID)
             g_windowHeight = client.bottom;
         }
 
-        if (g_skipIntro && !g_introOver && window != nullptr)
+        // Gives up on the title screen after 15 seconds in case it ignores the presses.
+        ULONGLONG titleShownAt = g_titleShownAt;
+        bool onTitle = titleShownAt != 0 && !g_titleOver && GetTickCount64() - titleShownAt < 15000;
+        bool pressing = g_skipIntro && (!g_introOver || onTitle);
+
+        // A last key up after pressing stops, so Enter is never left held.
+        if (window != nullptr && (pressing || presses % 2 == 1))
         {
             if (presses % 2 == 0) PostMessageA(window, WM_KEYDOWN, VK_RETURN, 1 | (scan << 16));
             else PostMessageA(window, WM_KEYUP, VK_RETURN, 0xC0000001 | (scan << 16));
             presses++;
         }
 
-        Sleep(g_introOver ? 250 : 100);
+        Sleep(pressing ? 100 : 250);
     }
 }
 
@@ -366,6 +423,7 @@ static void InstallGameHooks()
     if (!hooked) return;
 
     ReadUiAspect();
+    if (!StartsAsExpected(ResolutionChange) || !Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange)) Log("Borderless: game code not as expected, left alone");
     if (!StartsAsExpected(MenuAnchors) || !Hook(MenuAnchors, &MenuAnchorsHook, &g_menuAnchors)) Log("Menu width: game code not as expected, left alone");
 
     CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
