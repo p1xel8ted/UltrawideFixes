@@ -1,148 +1,19 @@
-﻿namespace AnodeHeart;
+using Object = UnityEngine.Object;
 
-[Harmony]
+namespace AnodeHeart;
+
+[HarmonyPatch]
 public static class Patches
 {
-    private static CameraController CameraControllerInstance => SceneSingleton<CameraController>.m_Instance;
- 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(TitleController), nameof(TitleController.Start))]
-    public static void TitleController_Start(ref TitleController __instance)
-    {
-        var discord = __instance.transform.parent.Find("Discord");
-        var faq = __instance.transform.parent.Find("GameFAQ");
+    private const int CreditsButton = 3;
+    private const int SteamPageButton = 4;
 
-        if (discord)
-        {
-            discord.gameObject.SetActive(false);
-        }
-        if (faq)
-        {
-            faq.gameObject.SetActive(false);
-        }
-        __instance.Buttons[3].gameObject.SetActive(false);
-        __instance.Buttons[4].gameObject.SetActive(false);
-    }
-    
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
-    public static void CanvasScaler_OnEnable(ref CanvasScaler __instance)
-    {
-        __instance.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-        
-        var questBg = __instance.transform.Find("Below Overlay/Quests");
-        if (questBg)
-        {
-            questBg.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-            
-            var rect = questBg.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(Plugin.MainWidth, Plugin.MainHeight);
-        }
-    }
+    private static readonly Dictionary<ViewField, float> GameViewFieldZoom = new();
+    private static float _gameCameraSize;
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(RecorderHUD), nameof(RecorderHUD.load))]
-    [HarmonyPatch(typeof(RecorderHUD), nameof(RecorderHUD.loadEntry))]
-    [HarmonyPatch(typeof(RecorderHUD), nameof(RecorderHUD.NextEntry))]
-    [HarmonyPatch(typeof(RecorderHUD), nameof(RecorderHUD.loadPage))]
-    [HarmonyPatch(typeof(RecorderHUD), nameof(RecorderHUD.PreviousEntry))]
-    public static void RecorderHUD_Load(RecorderHUD __instance)
-    {
-        __instance.ArrowLeft.transform.localPosition = __instance.ArrowLeft.transform.localPosition with {x = -110};
-        __instance.ArrowRight.transform.localPosition = __instance.ArrowRight.transform.localPosition with {x = 110};
-        __instance.Contents.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-        __instance.Contents.transform.position = __instance.Contents.transform.position with {x = 7f};
-    }
+    #region Resolution list
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(DialogueController), nameof(DialogueController.Start))]
-    [HarmonyPatch(typeof(DialogueController), nameof(DialogueController.StartDialogue))]
-    public static void DialogueController_StartDialogue(DialogueController __instance)
-    {
-        __instance.transform.parent.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-        __instance.transform.parent.gameObject.TryAddComponent<DialogueMover>();
-    }
-    
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(LevelUpScreen), nameof(LevelUpScreen.Load))]
-    public static void LevelUpScreen_Load(LevelUpScreen __instance)
-    {
-        var rect = __instance.transform.GetComponent<RectTransform>();
-        rect.sizeDelta = new Vector2(Plugin.MainWidth, Plugin.MainHeight);
-        __instance.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-    }
-
-    
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(GadgetsHUD), nameof(GadgetsHUD.Load))]
-    public static void GadgetsHUD_Load(GadgetsHUD __instance)
-    {
-        __instance.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(PartySelectorHUD), nameof(PartySelectorHUD.Load))]
-    public static void QuestList_Load(PartySelectorHUD __instance)
-    {
-        var rect = __instance.TamaSelectMenu.GetComponent<RectTransform>();
-        rect.sizeDelta = new Vector2(Plugin.MainWidth, Plugin.MainHeight);
-        __instance.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(TamaSelectorHUD), nameof(TamaSelectorHUD.Load))]
-    public static void TamaSelectorHUD_Load(TamaSelectorHUD __instance)
-    {
-        __instance.transform.localScale = new Vector3(Plugin.PositiveScaleFactor, 1, 1);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(ConfirmationBox), nameof(ConfirmationBox.Load), typeof(ConfirmationBox), typeof(string), typeof(OnSelect), typeof(Transform))]
-    [HarmonyPatch(typeof(ConfirmationBox), nameof(ConfirmationBox.Load), typeof(string), typeof(OnSelect))]
-    public static void ConfirmationBox_Load(ConfirmationBox __instance, string title)
-    {
-        if (__instance.transform.GetFullPath().Contains("Inventory(Clone)"))
-        {
-            if (title.StartsWith("Sort"))
-            {
-                __instance.transform.localScale = new Vector3(Plugin.PositiveScaleFactor, 1, 1);
-            }
-
-            if (title.StartsWith("Discard"))
-            {
-                var rect = __instance.GetComponent<RectTransform>();
-                rect.sizeDelta = new Vector2(Plugin.MainWidth, Plugin.MainHeight);
-            }
-        }
-    }
-
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(InventoryHUD), nameof(InventoryHUD.Load), typeof(Action<ItemType>), typeof(IsItemInteractable))]
-    [HarmonyPatch(typeof(InventoryHUD), nameof(InventoryHUD.Load), typeof(ItemMenuResult))]
-    [HarmonyPatch(typeof(InventoryHUD), nameof(InventoryHUD.Load), typeof(IsItemInteractable), typeof(bool), typeof(Monster))]
-    [HarmonyPatch(typeof(InventoryHUD), nameof(InventoryHUD.LoadInBattle))]
-    public static void InventoryHUD_LoadData(ref InventoryHUD __instance)
-    {
-        __instance.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, 1f, 1);
-        //make 25% smaller scale from existing
-        var x = __instance.transform.localScale.x - __instance.transform.localScale.x * 0.25f;
-        var y = __instance.transform.localScale.y - __instance.transform.localScale.y * 0.25f;
-        __instance.transform.localScale = new Vector3(x, y, 1);
-
-
-        __instance.ItemSlotsContainer.transform.localScale = new Vector3(Plugin.PositiveScaleFactor, 1, 1);
-        __instance.XButton.transform.localScale = new Vector3(Plugin.PositiveScaleFactor, 1, 1);
-        __instance.DescriptionText.transform.localScale = new Vector3(Plugin.PositiveScaleFactor, 1, 1);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(OptionsController), nameof(OptionsController.Load))]
-    public static void OptionsController_Load(OptionsController __instance)
-    {
-        __instance.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-    }
-    
+    // The game only lists 16:9 sizes.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(OptionResolution), nameof(OptionResolution.isResolutionSupported))]
     public static void OptionResolution_isResolutionSupported(ref bool __result)
@@ -150,72 +21,235 @@ public static class Patches
         __result = true;
     }
 
+    // Windows may not report the monitor's own size, so it goes on the end of the list unless it is already there.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(MainMenuHUD), nameof(MainMenuHUD.show))]
-    public static void MainMenuHUD_show(MainMenuHUD __instance)
+    [HarmonyPatch(typeof(OptionResolution), nameof(OptionResolution.load))]
+    public static void OptionResolution_load(OptionResolution __instance)
     {
-        __instance.Group.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-        var gradient = __instance.transform.Find("Hub/Gradient");
-        gradient.localScale = gradient.localScale with {y = Plugin.PositiveScaleFactor};
+        var monitor = new Vector2Int(Plugin.MonitorWidth, Plugin.MonitorHeight);
+        if (__instance.resolutions.Contains(monitor)) return;
+
+        __instance.resolutions = __instance.resolutions.Append(monitor).ToArray();
+        __instance.options = __instance.resolutions.Select(r => $"{r.x}x{r.y}").ToArray();
+        Plugin.Log.LogInfo($"Added {monitor.x}x{monitor.y} to the game's resolution list.");
+    }
+
+    #endregion
+
+    #region Full screen and first launch
+
+    // Full screen is always borderless.
+    [HarmonyTranspiler]
+    [HarmonyPatch(typeof(OptionFullscreen), nameof(OptionFullscreen.selectOption))]
+    public static IEnumerable<CodeInstruction> OptionFullscreen_selectOption(IEnumerable<CodeInstruction> instructions)
+    {
+        var setter = AccessTools.PropertySetter(typeof(Screen), nameof(Screen.fullScreen));
+        var replacement = AccessTools.Method(typeof(Patches), nameof(SetFullScreen));
+        return instructions.MethodReplacer(setter, replacement);
+    }
+
+    [HarmonyTranspiler]
+    [HarmonyPatch(typeof(Settings), nameof(Settings.Apply))]
+    [HarmonyPatch(typeof(OptionResolution), nameof(OptionResolution.selectOption))]
+    public static IEnumerable<CodeInstruction> SetResolution_Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var original = AccessTools.Method(typeof(Screen), nameof(Screen.SetResolution), [typeof(int), typeof(int), typeof(bool)]);
+        var replacement = AccessTools.Method(typeof(Patches), nameof(SetResolution));
+        return instructions.MethodReplacer(original, replacement);
+    }
+
+    public static void SetFullScreen(bool fullScreen)
+    {
+        Screen.fullScreenMode = fullScreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
+    }
+
+    public static void SetResolution(int width, int height, bool fullScreen)
+    {
+        Screen.SetResolution(width, height, fullScreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
+    }
+
+    // The first time the game starts with the fix, it switches to the monitor's size, full screen, and saves that.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(Settings), nameof(Settings.Apply))]
+    public static void Settings_Apply(Settings __instance)
+    {
+        if (Plugin.MonitorResolutionSet.Value || __instance.data == null) return;
+
+        __instance.data.ResolutionWidth = Plugin.MonitorWidth;
+        __instance.data.ResolutionHeight = Plugin.MonitorHeight;
+        __instance.data.Fullscreen = true;
+        if (!__instance.Save()) return;
+
+        Plugin.MonitorResolutionSet.Value = true;
+        Plugin.Log.LogInfo($"First launch: resolution set to {Plugin.MonitorWidth}x{Plugin.MonitorHeight}, full screen.");
+    }
+
+    #endregion
+
+    #region Frame rate
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(TitleController), nameof(TitleController.Start))]
+    [HarmonyPatch(typeof(ActiveSystems), nameof(ActiveSystems.Start))]
+    public static void SetsFrameRate_Postfix()
+    {
+        Plugin.ApplyFrameRate();
+    }
+
+    #endregion
+
+    #region Smooth movement
+
+    // The game only draws the player between physics steps. Everyone else (townspeople, monsters, minigame boats,
+    // ships and shots) moves on the 50 steps a second and judders at higher frame rates. Raising the physics rate
+    // instead would weaken the forces the minigames push with every frame and slow them down.
+    internal static void SmoothScene(Scene scene, LoadSceneMode mode)
+    {
+        var count = Resources.FindObjectsOfTypeAll<Rigidbody2D>().Where(b => b.gameObject.scene == scene).Count(Smooth);
+        Plugin.Log.LogInfo($"Smooth movement on for {count} moving objects in {scene.name}.");
     }
 
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(SaveGameScreen), nameof(SaveGameScreen.LoadData))]
-    [HarmonyPatch(typeof(SaveGameScreen), nameof(SaveGameScreen.Load))]
-    public static void SaveGameScreen_Load(SaveGameScreen __instance)
+    [HarmonyPatch(typeof(Object), nameof(Object.Instantiate), typeof(Object), typeof(Vector3), typeof(Quaternion))]
+    [HarmonyPatch(typeof(Object), nameof(Object.Instantiate), typeof(Object), typeof(Transform), typeof(bool))]
+    [HarmonyPatch(typeof(Object), nameof(Object.Instantiate), typeof(Object), typeof(Vector3), typeof(Quaternion), typeof(Transform))]
+    public static void Object_Instantiate(Object __result)
     {
-        __instance.transform.localScale = new Vector3(Plugin.NegativeScaleFactor, Plugin.NegativeScaleFactor, 1);
-        var rect = __instance.GetComponent<RectTransform>();
-        rect.sizeDelta = new Vector2(Plugin.MainWidth, Plugin.MainHeight);
+        var go = __result switch
+        {
+            GameObject g => g,
+            Component c => c.gameObject,
+            _ => null
+        };
+        if (!go) return;
+
+        foreach (var body in go.GetComponentsInChildren<Rigidbody2D>(true))
+        {
+            Smooth(body);
+        }
     }
 
-
-    /// <summary>
-    /// Adjusts the given rectangle to fit a new aspect ratio while maintaining the center and the original height.
-    /// </summary>
-    /// <param name="originalRect">The original Rect object.</param>
-    /// <param name="targetAspectRatio">The desired aspect ratio (width to height).</param>
-    /// <returns>A new Rect object with the adjusted width to match the target aspect ratio.</returns>
-    private static Rect AdjustToAspectRatio(Rect originalRect, float targetAspectRatio)
+    // Grid enemies, the ghost and space enemies are placed directly each frame or teleported; smoothing would fight that.
+    private static bool Smooth(Rigidbody2D body)
     {
-        // Calculate the new width based on the target aspect ratio and the height of the original rectangle
-        var newWidth = originalRect.height * targetAspectRatio;
+        if (body.bodyType == RigidbodyType2D.Static || body.interpolation != RigidbodyInterpolation2D.None) return false;
+        if (body.GetComponent<GridCharacterController>() || body.GetComponent<GhostMonster>() || body.GetComponent<SpaceEnemy>()) return false;
 
-        // Calculate the difference in width to adjust the x position to keep the rectangle centered
-        var widthDifference = newWidth - originalRect.width;
-
-        // Return a new rect with adjusted x position and width
-        return new Rect(originalRect.x - widthDifference / 2, originalRect.y, newWidth, originalRect.height);
+        body.interpolation = RigidbodyInterpolation2D.Interpolate;
+        return true;
     }
 
+    #endregion
 
+    #region Intro and title screen
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(LogoController), nameof(LogoController.Start))]
+    public static bool LogoController_Start()
+    {
+        if (!Plugin.SkipIntro.Value) return true;
+
+        SceneManager.LoadScene("Title");
+        return false;
+    }
+
+    // Hides the Discord and FAQ links and the Credits and Steam Page buttons.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(TitleController), nameof(TitleController.Start))]
+    public static void TitleController_Start(TitleController __instance)
+    {
+        foreach (var link in new[] { "Discord", "GameFAQ" })
+        {
+            var found = __instance.transform.parent.Find(link);
+            if (found)
+            {
+                found.gameObject.SetActive(false);
+            }
+        }
+
+        __instance.Buttons[CreditsButton].gameObject.SetActive(false);
+        __instance.Buttons[SteamPageButton].gameObject.SetActive(false);
+    }
+
+    // Up and down skip over the hidden buttons.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(TitleController), nameof(TitleController.move))]
+    public static void TitleController_move(TitleController __instance, ref int dx)
+    {
+        var target = __instance.selectedTitleButton + dx;
+        while (target >= 0 && target < __instance.Buttons.Length && !__instance.Buttons[target].gameObject.activeSelf)
+        {
+            target += Math.Sign(dx);
+        }
+
+        dx = target - __instance.selectedTitleButton;
+    }
+
+    #endregion
+
+    #region Camera
+
+    // Rooms narrower than the screen pin the camera to their left edge. Widening them keeps it centred.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CameraController), nameof(CameraController.getBounds))]
-    public static void CameraController_getBounds(ref CameraController __instance, ref Vector2 pos, ref Rect __result)
+    public static void CameraController_getBounds(CameraController __instance, ref Rect __result)
     {
-        __result = AdjustToAspectRatio(__result, Plugin.MainAspect);
-    }
+        if (!__instance.cam) return;
 
+        var viewWidth = __instance.cam.orthographicSize * __instance.cam.aspect * 2f;
+        if (__result.width >= viewWidth) return;
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(Camera), nameof(Camera.orthographicSize), MethodType.Getter)]
-    public static void Camera_orthographicSize(ref Camera __instance, ref float __result)
-    {
-        if (!CameraControllerInstance) return;
-        __result = CameraControllerInstance.targetOrthographicSize;
+        __result = new Rect(__result.center.x - viewWidth / 2f, __result.y, viewWidth, __result.height);
     }
 
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(CameraController), nameof(CameraController.NormalOrthographicSize), MethodType.Getter)]
-    public static void CameraController_NormalOrthographicSize(ref CameraController __instance, ref float __result)
+    [HarmonyPatch(typeof(CameraController), nameof(CameraController.Start))]
+    public static void CameraController_Start(CameraController __instance)
     {
-        __result *= Plugin.ConfigZoom.Value;
+        _gameCameraSize = __instance.NormalOrthographicSize;
+        ScaleCamera(__instance, Plugin.Zoom.Value);
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CameraController), nameof(CameraController.targetOrthographicSize), MethodType.Getter)]
-    public static void CameraController_targetOrthographicSize(ref CameraController __instance, ref float __result)
+    // Zoom set by the game when walking into some areas.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(CameraController), nameof(CameraController.SetZoom))]
+    public static void CameraController_SetZoom(ref float zoom)
     {
-        __result *= Plugin.ConfigZoom.Value;
+        zoom *= Plugin.Zoom.Value;
     }
+
+    // Areas that zoom the camera as you get close to something.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(ViewField), nameof(ViewField.Start))]
+    public static void ViewField_Start(ViewField __instance)
+    {
+        GameViewFieldZoom[__instance] = __instance.Zoom;
+        __instance.Zoom *= Plugin.Zoom.Value;
+    }
+
+    internal static void ApplyZoom()
+    {
+        var camera = SceneSingleton<CameraController>.m_Instance;
+        if (camera && camera.NormalOrthographicSize > 0f)
+        {
+            ScaleCamera(camera, _gameCameraSize * Plugin.Zoom.Value / camera.NormalOrthographicSize);
+        }
+
+        foreach (var field in GameViewFieldZoom.Keys.Where(f => f).ToList())
+        {
+            field.Zoom = GameViewFieldZoom[field] * Plugin.Zoom.Value;
+        }
+    }
+
+    private static void ScaleCamera(CameraController camera, float factor)
+    {
+        camera.NormalOrthographicSize *= factor;
+        camera.targetOrthographicSize *= factor;
+        if (camera.cam)
+        {
+            camera.cam.orthographicSize *= factor;
+        }
+    }
+
+    #endregion
 }
