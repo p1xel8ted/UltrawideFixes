@@ -135,7 +135,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 </details>
 </details>
 <div id="C"/>
-<details><summary>C (5)</summary>
+<details><summary>C (6)</summary>
 
 ## [Cat Quest](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CatQuest1)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/CatQuest1/total?label=downloads&style=for-the-badge)
@@ -156,6 +156,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/ConvergenceLoL/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/a4c1f586-55db-401c-a4f8-5fc5a8c24e8b) ![main_game_span](https://github.com/user-attachments/assets/35ee0fd1-ed47-4025-af0f-90158facd99f)
+
+## [Core Keeper](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CoreKeeper)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/CoreKeeper/total?label=downloads&style=for-the-badge)
 
 ## [Crow Country](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CrowCountry)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/CrowCountry/total?label=downloads&style=for-the-badge)
