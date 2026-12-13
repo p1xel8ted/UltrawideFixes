@@ -1,181 +1,108 @@
-﻿namespace LittleGoodyTwoShoes;
+using System.Globalization;
+using UnityEngine.Rendering;
 
-[BepInPlugin(Const.PluginGuid, Const.PluginName, Const.PluginVersion)]
-public class Plugin : BaseUnityPlugin
+namespace LittleGoodyTwoShoes;
+
+[BepInPlugin(Guid, "Little Goody Two Shoes Ultra-Wide", Version)]
+public sealed class Plugin : BaseUnityPlugin
 {
-    internal static ManualLogSource Log { get; set; }
-    
-    private static float BaseAspect => 16f / 9f;
-    internal static int SixteenNineWidth => MainHeight * 16 / 9;
-    private static float CurrentAspect => MainWidth / (float) MainHeight;
-    internal static float PositiveScaleFactor => CurrentAspect / BaseAspect;
-    internal static float NegativeScaleFactor => 1f / PositiveScaleFactor;
-    internal static LightingLoader LightingLoaderInstance { get; set; }
-    internal static ConfigEntry<float> CameraZoomConfigValue { get; private set; }
-    internal static ConfigEntry<bool> CameraZoomConfig { get; private set; }
-    private static ConfigEntry<float> PostProcessingStrength { get; set; }
-    internal static ConfigEntry<bool> DialogueFrameConfig { get; private set; }
-    private static ConfigEntry<bool> PauseFrameConfig { get; set; }
-    internal static ConfigEntry<bool> TitleMenuVoiceOver { get; private set; }
-    internal static ConfigEntry<bool> AutoAdvanceConfig { get; private set; }
-    internal static ConfigEntry<bool> GoStraightToTitleMenu { get; private set; }
-    
-    private static ConfigEntry<bool> RunInBackground { get; set; }
-    private static ConfigEntry<bool> MuteInBackground { get; set; }
-    
-    internal static int MainWidth => Display.displays[DisplayToUse.Value].systemWidth;
-    internal static int MainHeight => Display.displays[DisplayToUse.Value].systemHeight;
-    internal static int MaxRefresh => Screen.resolutions.Max(a => a.refreshRate);
-    private static ConfigEntry<int> DisplayToUse { get; set; }
-    private static GameObject PauseFrame { get; set; }
-    private static GameObject DialogueFrame { get; set; }
-    // private static List<CanvasScaler> Scalers { get; set; } = [];
-    internal static ProCamera2D ProCamera2DInstance { get; set; }
+    private const string Guid = "p1xel8ted.littlegoodytwoshoes.ultrawide";
+    private const string Version = "0.1.3";
+    internal const float Native = 16f / 9f;
+    internal static int Width => Display.main.systemWidth;
+    internal static int Height => Display.main.systemHeight;
+    internal static ManualLogSource Log;
+    internal static ConfigEntry<string> UiAspect;
+    internal static ConfigEntry<bool> SkipIntro, StraightToMenu, TitleVoice, ZoomEnabled, PauseFrame, DialogueFrame, ToolButtons, ResolutionSet;
+    internal static ConfigEntry<float> Zoom, Intensity;
+    internal static ConfigEntry<int> ExtraRate;
+
+    internal static float Aspect(string label)
+    {
+        if (label == "Auto") return float.MaxValue;
+        var parts = label.Split(':');
+        return float.Parse(parts[0], CultureInfo.InvariantCulture) / float.Parse(parts[1], CultureInfo.InvariantCulture);
+    }
 
     private void Awake()
     {
         Log = Logger;
-        
-        // Category: Display Settings
-        DisplayToUse = Config.Bind("01. Display Settings", "Display To Use", 0, new ConfigDescription("The display to use for the game. 0 is generally the main.", new AcceptableValueList<int>(Display.displays.Select((_, i) => i).ToArray()),new ConfigurationManagerAttributes {Order = 21}));
-        DisplayToUse.SettingChanged += (_, _) => ChangeResolution();
-        
-        // Category: Camera Settings
-        CameraZoomConfig = Config.Bind("02. Camera Settings", "Enable Camera Zoom", true,
-            new ConfigDescription("Enables or disables the camera zoom feature.",
-                null, new ConfigurationManagerAttributes {Order = 20}));
-        CameraZoomConfigValue = Config.Bind("02. Camera Settings", "Camera Zoom Level", 1f,
-            new ConfigDescription("Adjusts the zoom level of the camera. Range: -5 to 5.",
-                new AcceptableValueRange<float>(-5f, 5f), new ConfigurationManagerAttributes {Order = 19}));
-        CameraZoomConfigValue.SettingChanged += (_, _) =>
+        string[] ratios = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
+        var available = new[] { "Auto" }.Concat(ratios.Where(r => Aspect(r) <= Width / (float)Height + 0.001f)).ToArray();
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription(
+            "Auto spreads the HUD and dialogue across the screen. Choose a narrower width to bring them closer together.",
+            new AcceptableValueList<string>(available)));
+        UiAspect.SettingChanged += (_, _) => Layout.Refresh();
+
+        SkipIntro = Option("02. General", "Skip Intro", true, "Skip the logos, flashing lights warning and opening movie. First-time setup still appears.", 3);
+        StraightToMenu = Option("02. General", "Go Straight To Menu", false, "Skip the title animation and button prompt as well.", 2);
+        TitleVoice = Option("02. General", "Title Menu Voiceover", false, "Play the voice that reads out the game's title.", 1);
+        ZoomEnabled = Option("03. Camera", "Enable Camera Zoom", true, "Apply the zoom level to the gameplay camera.", 3);
+        Zoom = Config.Bind("03. Camera", "Camera Zoom Level", 1f, new ConfigDescription(
+            "Below 1 zooms in. Above 1 shows more of the scene and may reveal the edges of the map.",
+            new AcceptableValueRange<float>(0.25f, 5f), new ConfigurationManagerAttributes { Order = 2, ShowRangeAsPercent = false }));
+        Intensity = Config.Bind("03. Camera", "Post-Processing Intensity", 1f, new ConfigDescription(
+            "Reduce the strength of the scene's colour and lighting effects.", new AcceptableValueRange<float>(0, 1),
+            new ConfigurationManagerAttributes { Order = 1 }));
+        Intensity.SettingChanged += (_, _) => Patches.ApplyIntensity();
+
+        PauseFrame = Option("04. Interface", "Pause Menu Frame", true, "Show the decorative border around the pause menu.", 3);
+        DialogueFrame = Option("04. Interface", "Dialogue Window Frame", true, "Show the decorative border during conversations.", 2);
+        ToolButtons = Option("04. Interface", "Dialogue Tool Buttons", false, "Show the auto-play and skip buttons beside the dialogue box when a conversation starts. The gear button opens them either way.", 1);
+        PauseFrame.SettingChanged += (_, _) => Layout.Refresh();
+        DialogueFrame.SettingChanged += (_, _) => Patches.RefreshDialogue();
+        ToolButtons.SettingChanged += (_, _) => Patches.ShowToolButtons();
+
+        var hidden = new ConfigurationManagerAttributes { Browsable = false };
+        ResolutionSet = Config.Bind("99. Internal", "Monitor Resolution Set", false, new ConfigDescription("Set after the first display setup.", null, hidden));
+        ExtraRate = Config.Bind("99. Internal", "Extra Frame Rate", 0, new ConfigDescription("Stores frame limits outside the original list.", null, hidden));
+
+        Harmony.CreateAndPatchAll(typeof(Plugin).Assembly, Guid);
+        SceneManager.sceneLoaded += Patches.SmoothScene;
+        SceneManager.sceneLoaded += Layout.Loaded;
+        Canvas.preWillRenderCanvases += Layout.CheckSize;
+        RenderPipelineManager.beginCameraRendering += Patches.BeginCamera;
+        RenderPipelineManager.endCameraRendering += Patches.EndCamera;
+        if (SkipIntro.Value)
         {
-            if (!CameraZoomConfig.Value) return;
-            if (Camera.main != null)
-            {
-                Camera.main.orthographicSize = 5f; // Trigger event
-            }
-        };
-        PostProcessingStrength = Config.Bind("02. Camera Settings", "Post-Processing Intensity", 1f,
-            new ConfigDescription("Controls the intensity of post-processing effects. 0% (off) to 100% (full strength).",
-                new AcceptableValueRange<float>(0f, 1f), new ConfigurationManagerAttributes {Order = 18}));
-        PostProcessingStrength.SettingChanged += (_, _) => UpdateLightingWeight();
-
-        // Category: UI Customization
-        PauseFrameConfig = Config.Bind("03. UI Customization", "Pause Menu Frame", true,
-            new ConfigDescription("Enables or disables the decorative frame in the pause menu.",
-                null, new ConfigurationManagerAttributes {Order = 19}));
-        PauseFrameConfig.SettingChanged += (_, _) => UpdatePauseFrame();
-        DialogueFrameConfig = Config.Bind("03. UI Customization", "Dialogue Window Frame", true,
-            new ConfigDescription("Enables or disables the decorative frame in dialogue windows.",
-                null, new ConfigurationManagerAttributes {Order = 18}));
-        DialogueFrameConfig.SettingChanged += (_, _) => UpdateDialogueFrame();
-
-        // Category: Gameplay Settings
-        AutoAdvanceConfig = Config.Bind("04. Gameplay Settings", "Auto-Advance Dialogue", true,
-            new ConfigDescription("Automatically advances dialogue in new conversations.",
-                null, new ConfigurationManagerAttributes {Order = 20}));
-
-        // Category: Startup Settings
-        GoStraightToTitleMenu = Config.Bind("05. Startup Settings", "Go Straight To Menu", false,
-            new ConfigDescription("Skips the intro anime and goes straight to the title menu on startup.",
-                null, new ConfigurationManagerAttributes {Order = 20}));
-        TitleMenuVoiceOver = Config.Bind("05. Startup Settings", "Title Menu Voiceover", false,
-            new ConfigDescription("Enables or disables the voiceover on the title menu.",
-                null, new ConfigurationManagerAttributes {Order = 19}));
-
-        RunInBackground = Config.Bind("06. Misc", "Run In Background", true, new ConfigDescription("Allows the game to run even when not in focus.", null, new ConfigurationManagerAttributes {Order = 18}));
-        RunInBackground.SettingChanged += (_, _) =>
-        {
-            Application.runInBackground = RunInBackground.Value;
-        };
-
-        MuteInBackground = Config.Bind("06. Misc", "Mute In Background", false, new ConfigDescription("Mutes the game's audio when it is not in focus.", null, new ConfigurationManagerAttributes {Order = 17}));
-        
-        Application.focusChanged += _ =>
-        {
-            if (MuteInBackground.Value)
-            {
-                AudioListener.pause = !Application.isFocused;
-            }
-            else
-            {
-                AudioListener.pause = false; 
-            }
-        };
-
-        Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), Const.PluginGuid);
-        SceneManager.sceneLoaded += OnSceneLoaded;
-        Logger.LogInfo($"Plugin {Const.PluginName} is loaded!");
+            System.Threading.Tasks.Task.Run(StopLogos);
+        }
+        Log.LogInfo($"Little Goody Two Shoes {Version} loaded. Monitor {Width}x{Height}, UI choices {string.Join(", ", available)}.");
     }
 
+    private volatile bool started;
 
-    private static void ChangeResolution()
+    private void Start()
     {
-        Display.displays[DisplayToUse.Value].Activate();
-        Screen.SetResolution(MainWidth, MainHeight, FullScreenMode.FullScreenWindow, MaxRefresh);
-        Time.fixedDeltaTime = 1f / MaxRefresh;
-        Application.targetFrameRate = MaxRefresh;
+        started = true;
     }
-    
 
-    internal static void UpdateDialogueFrame()
+    // Unity starts the logo sequence after Awake and runs no frames until it finishes.
+    private void StopLogos()
     {
-        DialogueFrame = GameObject.Find(Const.DialogueWindowFramePath);
-        if (DialogueFrame != null)
+        try
         {
-            DialogueFrame.SetActive(DialogueFrameConfig.Value);
+            for (var attempt = 0; !started && attempt < 1500; attempt++)
+            {
+                SplashScreen.Stop(SplashScreen.StopBehavior.StopImmediate);
+                System.Threading.Thread.Sleep(10);
+            }
+        }
+        catch (Exception error)
+        {
+            Log.LogWarning($"Could not skip the studio logos: {error.Message}");
         }
     }
 
-    internal static void UpdatePauseFrame()
+    private ConfigEntry<bool> Option(string section, string name, bool value, string description, int order)
     {
-        PauseFrame = GameObject.Find(Const.PauseMenuFramePath);
-        if (PauseFrame != null)
-        {
-            PauseFrame.SetActive(PauseFrameConfig.Value);
-        }
+        return Config.Bind(section, name, value, new ConfigDescription(description, null, new ConfigurationManagerAttributes { Order = order }));
     }
+}
 
-
-    private static void OnSceneLoaded(Scene arg0, LoadSceneMode arg1)
-    {
-        ChangeResolution();
-        
-        // Scalers = Resources.FindObjectsOfTypeAll<CanvasScaler>().ToList();
-        // Scalers.RemoveAll(a => a.name.Equals(Const.ToastManager));
-        // Scalers.RemoveAll(a => a.name.Equals(Const.TutorialCanvas));
-        // Scalers.RemoveAll(a => a.gameObject.GetGameObjectPath().Contains(Const.TitleUI));
-        // UpdateScalers();
-        UpdatePauseFrame();
-        UpdateDialogueFrame();
-       // UpdateVideoPlayers();
-    }
-
-
-    // private static void UpdateVideoPlayers()
-    // {
-    //     var videoPlayers = Resources.FindObjectsOfTypeAll<VideoPlayer>();
-    //     foreach (var videoPlayer in videoPlayers)
-    //     {
-    //         videoPlayer.aspectRatio = VideoAspectRatio.FitVertically;
-    //     }
-    // }
-
-    public static void UpdateLightingWeight()
-    {
-        if (LightingLoaderInstance != null)
-        {
-            LightingLoaderInstance._currentVolume.weight = PostProcessingStrength.Value;
-        }
-    }
-
-    private void OnDestroy()
-    {
-       Log.LogError($"Plugin {Const.PluginName} is unloading!");
-    }
-    
-    private void OnDisable()
-    {
-        Log.LogError($"Plugin {Const.PluginName} is disabling!");
-    }
+internal sealed class ConfigurationManagerAttributes
+{
+    public int? Order;
+    public bool? ShowRangeAsPercent;
+    public bool? Browsable;
 }

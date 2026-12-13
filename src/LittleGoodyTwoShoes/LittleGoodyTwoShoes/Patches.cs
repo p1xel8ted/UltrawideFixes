@@ -1,249 +1,223 @@
-﻿namespace LittleGoodyTwoShoes;
+using System.Reflection.Emit;
+using Com.LuisPedroFonseca.ProCamera2D;
+using FMODUnity;
+using LGTS.Characters.Core;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
 
-[Harmony]
-public static class Patches
+namespace LittleGoodyTwoShoes;
+
+[HarmonyPatch]
+internal static class Patches
 {
+    private static Volume volume;
+    private static float originalWeight;
+    private static Camera zoomCamera;
+    private static float originalSize;
+    private static DialogueWindow dialogue;
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(LightingLoader), nameof(LightingLoader.Load))]
-    [HarmonyPatch(typeof(LightingLoader), nameof(LightingLoader.LoadDefaultLighting))]
-    [HarmonyPatch(typeof(LightingLoader), nameof(LightingLoader.LoadDefaultWeather))]
-    [HarmonyPatch(typeof(LightingLoader), nameof(LightingLoader.LoadDefaultWind))]
-    [HarmonyPatch(typeof(LightingLoader), nameof(LightingLoader.LoadDefaultPostProcessing))]
-    public static void LightingLoader_Load(ref LightingLoader __instance)
+    // Both branches set up input and the first launch also asks for a control layout and voice language.
+    [HarmonyTranspiler, HarmonyPatch(typeof(SceneMaster), nameof(SceneMaster.StartSceneMaster))]
+    private static IEnumerable<CodeInstruction> ShortenWarning(IEnumerable<CodeInstruction> instructions)
     {
-        Plugin.LightingLoaderInstance = __instance;
-        Plugin.UpdateLightingWeight();
-        Plugin.UpdatePauseFrame();
-        Plugin.UpdateDialogueFrame();
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
-    public static void CanvasScaler_OnEnable(ref CanvasScaler __instance)
-    {
-        Utils.UpdateScaler(__instance);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(GraphicsConfigMenu), nameof(GraphicsConfigMenu.Start))]
-    [HarmonyPatch(typeof(GraphicsConfigMenu), nameof(GraphicsConfigMenu.Refresh))]
-    private static void GraphicsConfigMenu_Start(ref GraphicsConfigMenu __instance)
-    {
-        //forces the fullscreen window and locks the options
-        __instance.windowed.currentIndex = 1;
-        __instance.windowed.LockOptions(1);
-        __instance.windowed.left.interactable = false;
-        __instance.windowed.right.interactable = false;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(VideoPlayer), nameof(VideoPlayer.Play))]
-    private static void VideoPlayer_Play(VideoPlayer __instance)
-    {
-        //forces the video to fit vertically
-        __instance.aspectRatio = VideoAspectRatio.FitVertically;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(GraphicsConfigMenu), nameof(GraphicsConfigMenu.OnScreenModeChange))]
-    private static void GraphicsConfigMenu_OnScreenModeChange(ref int index)
-    {
-        //forces the fullscreen window
-        index = 1;
-    }
-
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(DialogueWindow), nameof(DialogueWindow.StartConversation))]
-    private static void DialogueWindow_Show(ref DialogueWindow __instance, ref bool frameless)
-    {
-        //forces the dialogue window to be frameless based on config and enables auto advance
-        if (Plugin.AutoAdvanceConfig.Value)
+        foreach (var code in instructions)
         {
-            __instance.controller.auto = false;
-            __instance.ToggleAuto();
-        }
-        __instance.settingsPanel.SetActive(false);
-        frameless = !Plugin.DialogueFrameConfig.Value;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(Parallax), nameof(Parallax.Start))]
-    private static void Parallax_Start(Parallax __instance)
-    {
-        var name = __instance.name;
-        var path = __instance.gameObject.GetGameObjectPath();
-        if (name.Equals(Const.BG) && path.Contains(Const.TitleUI))
-        {
-            var transform = __instance.transform;
-            transform.localScale = transform.localScale with {x = Plugin.PositiveScaleFactor + 0.200f, y = Plugin.PositiveScaleFactor + 0.200f};
-            __instance.enabled = false;
-
-            var bg1 = __instance.transform.Find(Const.Bg1);
-            PerformPositiveXYScale(bg1);
-
-            var bg2 = __instance.transform.Find(Const.Bg2);
-            PerformPositiveXYScale(bg2);
+            if (code.opcode == OpCodes.Ldc_R4 && (float)code.operand == 6.5f)
+            {
+                yield return CodeInstruction.Call(() => WarningTime()).MoveLabelsFrom(code);
+                continue;
+            }
+            yield return code;
         }
     }
 
-    private static void PerformPositiveXYScale(Transform tf)
+    private static float WarningTime() => Plugin.SkipIntro.Value ? 0f : 6.5f;
+
+    [HarmonyPostfix, HarmonyPatch(typeof(SceneMaster), nameof(SceneMaster.StartSceneMaster))]
+    private static void HideWarning(SceneMaster __instance)
     {
-        tf.localScale = tf.localScale with {x = Plugin.PositiveScaleFactor, y = Plugin.PositiveScaleFactor};
-    }
-
-    private static void PerformPositiveXScale(Transform tf)
-    {
-        tf.localScale = tf.localScale with {x = Plugin.PositiveScaleFactor};
-    }
-
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(QuestGoalUpdate), nameof(QuestGoalUpdate.Start))]
-    private static void QuestGoalUpdate_Start(QuestGoalUpdate __instance)
-    {
-        var transform = __instance.transform;
-
-        var position = transform.position;
-
-        position = position with {x = position.x * Plugin.PositiveScaleFactor};
-
-        transform.position = position;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(AllIn1Shader), nameof(AllIn1Shader.OnEnable))]
-    private static void AllIn1Shader_OnEnable(AllIn1Shader __instance)
-    {
-        if (__instance.name.Equals(Const.Fader))
+        if (Plugin.SkipIntro.Value && __instance.photosensitiveWarning)
         {
-            PerformPositiveXScale(__instance.transform);
+            __instance.photosensitiveWarning.SetActive(false);
         }
     }
 
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(GameObject), nameof(GameObject.SetActive))]
-    private static void GameObject_SetActive(GameObject __instance, ref bool value)
+    // Keep the scene subscriptions and cleanup in GoToOpeningVideo. New Game also uses VideoScene.
+    [HarmonyTranspiler, HarmonyPatch(typeof(SceneMaster), nameof(SceneMaster.GoToOpeningVideo))]
+    private static IEnumerable<CodeInstruction> OpeningScene(IEnumerable<CodeInstruction> instructions)
     {
-        //disable the splash screen and photo sensitive warning
-        if (__instance.name.Equals(Const.SplashCanvas) || __instance.name.Equals(Const.PhotoSensitiveWarning))
+        foreach (var code in instructions)
         {
-            value = false;
+            if (code.LoadsConstant((int)SceneEnum.VideoScene))
+            {
+                yield return CodeInstruction.Call(() => FirstScene()).MoveLabelsFrom(code);
+                continue;
+            }
+            yield return code;
         }
     }
 
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(LgtsUtils), nameof(LgtsUtils.SetTimeout))]
-    private static void LgtsUtils_SetTimeout(ref float timeout, ref Action action)
+    private static SceneEnum FirstScene() => Plugin.SkipIntro.Value || Plugin.StraightToMenu.Value ? SceneEnum.TitleScreen : SceneEnum.VideoScene;
+
+    [HarmonyPostfix, HarmonyPatch(typeof(TitleScreenManager), nameof(TitleScreenManager.Start))]
+    private static void SkipAnimation(TitleScreenManager __instance)
     {
-        //skip the delay between showing the splash screen and the photo sensitive warning and playing the video
-        if (Mathf.Approximately(6.5f, timeout))
-        {
-            timeout = 0;
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(SettingsManager), nameof(SettingsManager.FilterResolutions))]
-    public static void SettingsManager_FilterResolutions(ref SettingsManager __instance)
-    {
-        //makes sure the custom resolution is the only one available
-        __instance._resolutions.Clear();
-        var res = new Resolution
-        {
-            height = Plugin.MainHeight,
-            width = Plugin.MainWidth,
-            refreshRate = Plugin.MaxRefresh
-        };
-        __instance._resolutions.Add(res);
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(SettingsManager), nameof(SettingsManager.SetResolution))]
-    public static void SettingsManager_SetResolution(ref int index)
-    {
-        //forces the custom resolution
-        index = 0;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(SettingsManager), nameof(SettingsManager.SetScreenMode))]
-    public static void SettingsManager_SetScreenMode(ref int index)
-    {
-        //fullscreen window to preserve aspect ratio
-        index = 1;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(StartingPosition), nameof(StartingPosition.VerifyAndApplyPosition))]
-    public static void StartingPosition_VerifyAndApplyPosition()
-    {
-        if (!Plugin.CameraZoomConfig.Value) return;
-        if (Camera.main == null) return;
-        //figure is irrelevant, just needs to be a number as it gets patched in the setter
-        Camera.main.orthographicSize = 5f;
-    }
-
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(ProCamera2D), nameof(ProCamera2D.Start))]
-    [HarmonyPatch(typeof(ProCamera2D), nameof(ProCamera2D.Awake))]
-    [HarmonyPatch(typeof(ProCamera2D), nameof(ProCamera2D.SetScreenSize))]
-    public static void ProCamera2D_Start(ref ProCamera2D __instance)
-    {
-        Plugin.ProCamera2DInstance = __instance;
-    }
-
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Camera), nameof(Camera.orthographicSize), MethodType.Setter)]
-    private static void Camera_OrthographicSize_Setter(ref float value)
-    {
-        if (!Plugin.CameraZoomConfig.Value) return;
-        //adjusts the orthographic size of the camera
-        value = Utils.GetBaseOrthographicSize(Plugin.ProCamera2DInstance) * Plugin.CameraZoomConfigValue.Value;
-        if (value <= 2f)
-        {
-            value = 2f;
-        }
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(RuntimeManager), nameof(RuntimeManager.PlayOneShot), typeof(string), typeof(Vector3))]
-    private static bool RuntimeManager_PlayOneShot(string path)
-    {
-        //stops the title menu voice over from playing
-        if (Plugin.TitleMenuVoiceOver.Value) return true;
-        return !path.Contains(Const.GameTitleVo);
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(TitleScreenManager), nameof(TitleScreenManager.Start))]
-    public static void TitleScreenManager_Start(ref TitleScreenManager __instance)
-    {
-        var sceneBg = GameObject.Find("Scene/Background/Background");
-        sceneBg.transform.position = sceneBg.transform.position with {x = -Plugin.PositiveScaleFactor};
-        sceneBg.transform.localScale = sceneBg.transform.localScale with {x = Plugin.PositiveScaleFactor};
-        
-        var creditsButton = GameObject.Find(Const.CreditsButtonPath);
-        creditsButton.SetActive(false);
-
-        //skip the animation video/intro and the press any key screen
-
-        if (!Plugin.GoStraightToTitleMenu.Value) return;
-
-
-        var flash = GameObject.Find(Const.IntroAnimationFlashTitlePath);
-        if (flash != null)
+        if (!Plugin.StraightToMenu.Value) return;
+        var flash = GameObject.Find("IntroAnimation ---------------------/flash title");
+        if (flash)
         {
             flash.SetActive(false);
-            Object.Destroy(flash);
         }
-        
-        __instance.PlayTitleMusic();
+        if (!__instance.musicInstance.isValid())
+        {
+            __instance.PlayTitleMusic();
+        }
+        // ShowLogo yields the controller normally installed by the press-any-key animation.
         __instance.OnAfterShowAnyKeyPressed();
         __instance.ShowLogo();
-      
+        Plugin.Log.LogInfo("Skipped the title animation and button prompt.");
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(RuntimeManager), nameof(RuntimeManager.PlayOneShot), typeof(string), typeof(Vector3))]
+    private static bool PlayVoice(string path)
+    {
+        return Plugin.TitleVoice.Value || !path.StartsWith("event:/Sfx/UI/GameTitleVO_", StringComparison.Ordinal);
+    }
+
+    [HarmonyPostfix, HarmonyPatch(typeof(LightingLoader), nameof(LightingLoader.Load))]
+    private static void LightingLoaded(LightingLoader __instance)
+    {
+        volume = __instance._currentVolume;
+        if (!volume) return;
+        originalWeight = volume.weight;
+        ApplyIntensity();
+    }
+
+    internal static void ApplyIntensity()
+    {
+        if (volume)
+        {
+            volume.weight = originalWeight * Plugin.Intensity.Value;
+        }
+    }
+
+    [HarmonyPostfix, HarmonyPatch(typeof(DialogueWindow), nameof(DialogueWindow.StartConversation))]
+    private static void ConversationStarted(DialogueWindow __instance)
+    {
+        dialogue = __instance;
+        RefreshDialogue();
+        if (!Plugin.ToolButtons.Value)
+        {
+            dialogue.settingsPanel.SetActive(false);
+        }
+    }
+
+    internal static void ShowToolButtons()
+    {
+        if (dialogue && dialogue.settingsPanel)
+        {
+            dialogue.settingsPanel.SetActive(Plugin.ToolButtons.Value);
+        }
+    }
+
+    internal static void RefreshDialogue()
+    {
+        if (dialogue && dialogue.GO_Frame)
+        {
+            dialogue.GO_Frame.SetActive(!dialogue._frameless && Plugin.DialogueFrame.Value);
+        }
+    }
+
+    // Rooms smaller than the view make the camera zoom in. Check that against the original view width
+    // so the wider screen shows more scenery instead of zooming.
+    [HarmonyTranspiler, HarmonyPatch(typeof(ProCamera2DNumericBoundaries), nameof(ProCamera2DNumericBoundaries.OverrideSize))]
+    private static IEnumerable<CodeInstruction> KeepHeight(IEnumerable<CodeInstruction> instructions)
+    {
+        var getter = AccessTools.PropertyGetter(typeof(Camera), nameof(Camera.aspect));
+        foreach (var code in instructions)
+        {
+            yield return code;
+            if (code.Calls(getter))
+            {
+                yield return CodeInstruction.Call((float aspect) => LimitAspect(aspect));
+            }
+        }
+    }
+
+    private static float LimitAspect(float aspect) => Mathf.Min(aspect, Plugin.Native);
+
+    // The camera stops at the room edges as it does at 16:9. A room narrower than the screen is centred,
+    // so what lies past it is split evenly instead of all on one side.
+    [HarmonyPostfix, HarmonyPatch(typeof(ProCamera2DNumericBoundaries), nameof(ProCamera2DNumericBoundaries.AdjustDelta))]
+    private static void CentreNarrowRoom(ProCamera2DNumericBoundaries __instance, ref Vector3 __result)
+    {
+        if (!__instance.enabled || !__instance.UseNumericBoundaries || !__instance.UseLeftBoundary || !__instance.UseRightBoundary) return;
+        var rig = __instance.ProCamera2D;
+        if (__instance.RightBoundary - __instance.LeftBoundary >= rig.ScreenSizeInWorldCoordinates.x) return;
+        var centre = (__instance.LeftBoundary + __instance.RightBoundary) / 2;
+        __result = __instance.VectorHV(centre - __instance.Vector3H(rig.LocalPosition), __instance.Vector3V(__result));
+    }
+
+    // Restore the camera before the next simulation step so scripted zooms never compound.
+    internal static void BeginCamera(ScriptableRenderContext context, Camera camera)
+    {
+        if (!Plugin.ZoomEnabled.Value || Plugin.Zoom.Value == 1f || !camera.orthographic || !camera.TryGetComponent<ProCamera2D>(out _)) return;
+        zoomCamera = camera;
+        originalSize = camera.orthographicSize;
+        camera.orthographicSize = Mathf.Max(2f, originalSize * Plugin.Zoom.Value);
+    }
+
+    internal static void EndCamera(ScriptableRenderContext context, Camera camera)
+    {
+        if (camera != zoomCamera) return;
+        camera.orthographicSize = originalSize;
+        zoomCamera = null;
+    }
+
+    // The camera follows on the 50 physics steps a second and characters are only drawn at those steps,
+    // so at higher frame rates the whole screen judders. Moving the camera every frame needs the
+    // characters drawn between steps as well, or they judder against the scenery instead.
+    // The game moves the camera every frame during cutscenes and puts it back on physics steps after each one.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(ProCamera2D), nameof(ProCamera2D.FixedUpdate))]
+    public static void ProCamera2D_FixedUpdate(ProCamera2D __instance)
+    {
+        if (__instance.UpdateType == UpdateType.FixedUpdate)
+        {
+            __instance.UpdateType = UpdateType.LateUpdate;
+        }
+    }
+
+    internal static void SmoothScene(Scene scene, LoadSceneMode mode)
+    {
+        var count = Resources.FindObjectsOfTypeAll<LGTS_CharacterController>().Where(c => c.gameObject.scene == scene).Count(Smooth);
+        Plugin.Log.LogInfo($"Smooth movement on for {count} characters in {scene.name}.");
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(Object), nameof(Object.Instantiate), typeof(Object), typeof(Vector3), typeof(Quaternion))]
+    [HarmonyPatch(typeof(Object), nameof(Object.Instantiate), typeof(Object), typeof(Transform), typeof(bool))]
+    [HarmonyPatch(typeof(Object), nameof(Object.Instantiate), typeof(Object), typeof(Vector3), typeof(Quaternion), typeof(Transform))]
+    public static void Object_Instantiate(Object __result)
+    {
+        var root = __result switch
+        {
+            GameObject go => go,
+            Component component => component.gameObject,
+            _ => null
+        };
+        if (!root) return;
+        foreach (var character in root.GetComponentsInChildren<LGTS_CharacterController>(true))
+        {
+            Smooth(character);
+        }
+    }
+
+    private static bool Smooth(LGTS_CharacterController character)
+    {
+        var body = character.GetComponent<Rigidbody2D>();
+        if (!body || body.interpolation != RigidbodyInterpolation2D.None) return false;
+        body.interpolation = RigidbodyInterpolation2D.Interpolate;
+        return true;
     }
 }
