@@ -210,7 +210,10 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="F"/>
-<details><summary>F (2)</summary>
+<details><summary>F (3)</summary>
+
+## [FANTASIAN Neo Dimension](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FANTASIANNeoDimension)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/FANTASIANNeoDimension/total?label=downloads&style=for-the-badge)
 
 ## [Farlands](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Farlands)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Farlands/total?label=downloads&style=for-the-badge)
@@ -224,7 +227,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="G"/>
-<details><summary>G (4)</summary>
+<details><summary>G (5)</summary>
 
 ## [G.I. Joe: Wrath of Cobra](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GIJoeWoC)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/GIJoeWoC/total?label=downloads&style=for-the-badge)
@@ -245,6 +248,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/GraveyardKeeper/total?label=downloads&style=for-the-badge)
 
 <img width="645" height="270" alt="main_menu" src="https://github.com/user-attachments/assets/550fa045-8fdf-4dbc-8ba2-3f04fcf20a52" /> <img width="645" height="270" alt="main_game" src="https://github.com/user-attachments/assets/ce1d3030-7ed5-49c5-8902-0f8ef136bbac" />
+
+## [GUILTY GEAR -STRIVE-](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GuiltyGearStrive)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/GuiltyGearStrive/total?label=downloads&style=for-the-badge)
 
 </details>
 <div id="H"/>
@@ -379,12 +385,15 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="M"/>
-<details><summary>M (8)</summary>
+<details><summary>M (9)</summary>
 
 ## [Magenta Horizon](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MagentaHorizon)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MagentaHorizon/total?label=downloads&style=for-the-badge)
 
 ![1](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/326b7228-ed36-463c-a432-c4d6f68b8394) ![2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/e33ad818-fd43-4ba0-b7ec-48d57b6723e9)
+
+## [MARVEL Cosmic Invasion](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MarvelCosmicInvasion)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MarvelCosmicInvasion/total?label=downloads&style=for-the-badge)
 
 ## [Marvel vs. Capcom: Infinite](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MVCI)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/MVCI/total?label=downloads&style=for-the-badge)
@@ -567,7 +576,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="T"/>
-<details><summary>T (16)</summary>
+<details><summary>T (17)</summary>
   
 ## [Tails of Iron](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TailsOfIron) 
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TailsOfIron/total?label=downloads&style=for-the-badge)
@@ -595,6 +604,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 ![main_menu](https://github.com/user-attachments/assets/cdc23061-11b4-439a-a332-619bb129f1ae)
 ![main_game_spanned](https://github.com/user-attachments/assets/1676efa5-df9b-40f8-926e-1124b43753a8)
+
+## [The Mummy Demastered](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TheMummyDemastered)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TheMummyDemastered/total?label=downloads&style=for-the-badge)
 
 ## [The Ninja Saviors: Return of the Warriors](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/TheNinjaSaviors)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/TheNinjaSaviors/total?label=downloads&style=for-the-badge)
