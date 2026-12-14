@@ -138,6 +138,14 @@ internal static class Patches
         return data;
     }
 
+    // The game moves the player only at its 50 physics steps a second; smoothing fills in the frames between.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.Awake))]
+    private static void PlayerController_Awake(PlayerController __instance)
+    {
+        __instance.m_rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+    }
+
     // Scales the speed the game has just set, so its own slowdowns still apply.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.MoveUpdate))]

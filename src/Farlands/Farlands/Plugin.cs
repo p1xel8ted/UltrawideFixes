@@ -8,9 +8,6 @@ public class Plugin : BaseUnityPlugin
     private const string PluginVersion = "0.1.2";
 
     private const string Unlimited = "Unlimited";
-    private const string PhysicsGameDefault = "Game Default";
-    private const string PhysicsRefreshRate = "Refresh Rate";
-    private const string PhysicsLowestSmooth = "Lowest Smooth Rate";
     private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
 
     internal static ManualLogSource Log { get; private set; }
@@ -26,13 +23,11 @@ public class Plugin : BaseUnityPlugin
     internal static ConfigEntry<int> PickupSpeed { get; private set; }
     internal static ConfigEntry<int> MoveSpeed { get; private set; }
     internal static ConfigEntry<int> EnergyReduction { get; private set; }
-    private static ConfigEntry<string> PhysicsRate { get; set; }
     private static ConfigEntry<bool> MonitorResolutionSet { get; set; }
 
     internal static int MonitorWidth { get; private set; }
     internal static int MonitorHeight { get; private set; }
 
-    private static float _gameFixedDeltaTime;
     private int _screenWidth;
     private int _screenHeight;
 
@@ -44,8 +39,6 @@ public class Plugin : BaseUnityPlugin
 #if DEBUG
         ReadTestMonitor();
 #endif
-        _gameFixedDeltaTime = Time.fixedDeltaTime;
-
         UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the HUD is. Auto spreads it to the edges of the screen. Pick 16:9 to keep it in the middle like the original game.", new AcceptableValueList<string>(AvailableUiAspects()), new ConfigurationManagerAttributes { Order = 100 }));
         UiAspect.SettingChanged += (_, _) => Layout.Refresh();
 
@@ -74,13 +67,9 @@ public class Plugin : BaseUnityPlugin
         MoveSpeed = Config.Bind("05. Gameplay", "Move Speed", 25, new ConfigDescription("How much faster you walk, in percent. The game's own slowdowns still apply on top.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes { Order = 90 }));
         EnergyReduction = Config.Bind("05. Gameplay", "Energy Saving", 25, new ConfigDescription("How much less energy you lose, from tools and from being hit, in percent.", new AcceptableValueRange<int>(0, 75), new ConfigurationManagerAttributes { Order = 89 }));
 
-        PhysicsRate = Config.Bind("06. Performance", "Physics Rate", PhysicsRefreshRate, new ConfigDescription("How often the game moves things each second. Refresh Rate matches your monitor for the smoothest camera. Lowest Smooth Rate uses the smallest even share of your refresh rate above 50, which is lighter on the CPU.", new AcceptableValueList<string>(PhysicsGameDefault, PhysicsRefreshRate, PhysicsLowestSmooth), new ConfigurationManagerAttributes { Order = 88 }));
-        PhysicsRate.SettingChanged += (_, _) => ApplyPhysicsRate();
-
         MonitorResolutionSet = Config.Bind("99. Internal", "Monitor Resolution Set", false, new ConfigDescription("Set once the game has been switched to your monitor's resolution and saved it.", null, new ConfigurationManagerAttributes { Browsable = false }));
 
         ApplyFrameRate();
-        ApplyPhysicsRate();
         SceneManager.sceneLoaded += OnSceneLoaded;
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
         StartCoroutine(SetMonitorResolutionOnce());
@@ -140,6 +129,10 @@ public class Plugin : BaseUnityPlugin
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         Layout.Refresh();
+        if (scene.name == "MainMenu")
+        {
+            MenuStars.Add(scene);
+        }
     }
 
     // The game opens at the desktop size until its own resolution option is used. On first launch the
@@ -175,33 +168,5 @@ public class Plugin : BaseUnityPlugin
         QualitySettings.vSyncCount = VSync.Value ? 1 : 0;
         Application.targetFrameRate = int.TryParse(FrameRateLimit.Value, out var limit) ? limit : -1;
         Log.LogInfo($"VSync {(VSync.Value ? "on" : "off")}, frame rate limit {Application.targetFrameRate}.");
-    }
-
-    private static void ApplyPhysicsRate()
-    {
-        var refresh = (int)Math.Round(Screen.currentResolution.refreshRateRatio.value);
-        var rate = PhysicsRate.Value switch
-        {
-            PhysicsRefreshRate => refresh,
-            PhysicsLowestSmooth => LowestShareAbove50(refresh),
-            _ => 0
-        };
-
-        // Never slower than the game's own rate.
-        Time.fixedDeltaTime = rate > 0 ? Mathf.Min(_gameFixedDeltaTime, 1f / rate) : _gameFixedDeltaTime;
-        Log.LogInfo($"Physics rate {1f / Time.fixedDeltaTime:F0} per second.");
-    }
-
-    // The smallest rate above 50 that divides the refresh rate evenly, so each frame gets the same number of physics steps.
-    private static int LowestShareAbove50(int refresh)
-    {
-        for (var divisor = refresh / 50; divisor > 1; divisor--)
-        {
-            if (refresh % divisor == 0 && refresh / divisor > 50)
-            {
-                return refresh / divisor;
-            }
-        }
-        return refresh;
     }
 }
