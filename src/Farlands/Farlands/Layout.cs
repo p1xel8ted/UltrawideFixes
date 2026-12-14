@@ -50,7 +50,8 @@ internal static class Layout
     }
 
     // The pixel-perfect camera draws a 854x480 picture and stretches it to fit, leaving bars at the sides of
-    // a wider screen. Its picture is made as wide as the screen at the same height, and both are grown for zoom.
+    // a wider screen and at the top and bottom of a narrower one. Its picture is made the screen's shape, keeping
+    // the game's height on wider screens and its width on narrower ones, and both are grown for zoom.
     internal static void FitCamera(PixelPerfectCamera camera)
     {
         if (!GameReferences.TryGetValue(camera, out var game))
@@ -66,8 +67,17 @@ internal static class Layout
 
         var size = camera.cameraRTSize;
         var zoom = 1f + Plugin.CameraZoom.Value / 100f;
+        var width = Mathf.RoundToInt(game.x * zoom);
         var height = Mathf.RoundToInt(game.y * zoom);
-        var width = Mathf.Max(Mathf.RoundToInt(game.x * zoom), Mathf.RoundToInt(height * size.x / (float)size.y));
+        var aspect = size.x / (float)size.y;
+        if (aspect > width / (float)height)
+        {
+            width = Mathf.RoundToInt(height * aspect);
+        }
+        else
+        {
+            height = Mathf.RoundToInt(width / aspect);
+        }
         if (camera.refResolutionX == width && camera.refResolutionY == height) return;
 
         camera.refResolutionX = width;

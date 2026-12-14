@@ -19,11 +19,12 @@ internal class MenuStars : MonoBehaviour
             return;
         }
 
-        // The 16:9 area cuts off anything outside it; let it show the copies at the sides, still clipping top and bottom.
+        // The 16:9 area cuts off anything outside it. Opened up so the copies show at the sides of wider
+        // screens, and the tall star layers fill the top and bottom of narrower ones.
         var mask = safeArea.GetComponent<RectMask2D>();
         if (mask)
         {
-            mask.padding = new Vector4(-10000f, mask.padding.y, -10000f, mask.padding.w);
+            mask.padding = new Vector4(-10000f, -10000f, -10000f, -10000f);
         }
 
         // The menu panels slide in from outside the 16:9 area; keep them cut off at its edges as before.
@@ -43,6 +44,12 @@ internal class MenuStars : MonoBehaviour
             if (layer.name != "Back Color" && !layer.name.StartsWith("Stars Back")) continue;
             var graphic = layer.GetComponent<Graphic>();
             if (!graphic) continue;
+            // The flat colour behind the stars only covers the 16:9 area; stretch it past the top and bottom too.
+            if (layer.name == "Back Color" && layer is RectTransform backColor)
+            {
+                backColor.offsetMin = new Vector2(backColor.offsetMin.x, -2000f);
+                backColor.offsetMax = new Vector2(backColor.offsetMax.x, 2000f);
+            }
             for (var i = 1; i <= CopiesEachSide; i++)
             {
                 Copy(graphic, i);
