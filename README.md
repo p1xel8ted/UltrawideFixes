@@ -135,12 +135,15 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 </details>
 </details>
 <div id="C"/>
-<details><summary>C (6)</summary>
+<details><summary>C (7)</summary>
 
 ## [Cat Quest](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CatQuest1)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/CatQuest1/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/a1d0200a-55a7-4120-b88e-9d639046c453) ![main_game](https://github.com/user-attachments/assets/76f6a3d0-a7ac-4433-8cbd-63bf4d3e2379)
+
+## [Cinderia](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Cinderia)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Cinderia/total?label=downloads&style=for-the-badge)
 
 ## [CloverPit](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CloverPit)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/CloverPit/total?label=downloads&style=for-the-badge)
