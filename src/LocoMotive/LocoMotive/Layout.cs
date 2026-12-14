@@ -15,7 +15,14 @@ internal static class Layout
     private static readonly List<GuiComponent> Guis = [];
     private static readonly Dictionary<RectTransform, (float min, float max)> GameOffsets = [];
 
+    private static readonly Dictionary<RenderTexture, (int width, int height, float size, float quadHeight)> GamePictures = [];
+    private static float _gameGuiSize;
+    private static float _gameGuiMatch = -1f;
+
     private static float ScreenAspect => Screen.width / (float)Screen.height;
+
+    // On screens narrower than 16:9 the view keeps the game's width and grows taller by this much; 1 otherwise.
+    internal static float NarrowScale => Mathf.Max(1f, GameAspect / ScreenAspect);
 
     private static float UiAspect => Plugin.UiAspect.Value == "Auto" ? ScreenAspect : Plugin.AspectOf(Plugin.UiAspect.Value);
 
@@ -27,6 +34,7 @@ internal static class Layout
         {
             FitPixelCamera(camera);
         }
+        FitGuiCamera();
 
         Guis.RemoveAll(g => !g);
         foreach (var gui in Guis)
@@ -35,15 +43,16 @@ internal static class Layout
         }
     }
 
-    // The game boxes its room and menu cameras to 16:9. That box now fills the window; narrower boxes,
-    // like the 4:3 one the opening scene grows out of, are left alone.
+    // The game boxes its room and menu cameras to 16:9, with bars on wider and narrower screens. That box now
+    // fills the window; narrower boxes, like the 4:3 one the opening scene grows out of, are left alone.
     internal static float BoxAspect(float designed)
     {
-        return designed >= GameAspect - 0.01f ? Mathf.Max(designed, ScreenAspect) : designed;
+        if (designed < GameAspect - 0.01f) return designed;
+        return designed > GameAspect + 0.01f ? Mathf.Max(designed, ScreenAspect) : ScreenAspect;
     }
 
-    // The world is drawn into a 16:9 picture that is then shown on screen. It is made as wide as the screen,
-    // at the same height, so zoomed-out scenes don't run out of picture at the sides.
+    // The world is drawn into a 16:9 picture that is then shown on screen. It is made the screen's shape:
+    // as wide as the screen at the game's height, or on narrower screens as tall as it at the game's width.
     internal static void FitPixelCamera(QuestCameraComponent questCamera)
     {
         if (!questCamera.m_pixelCam) return;
@@ -52,18 +61,58 @@ internal static class Layout
         var texture = camera ? camera.targetTexture : null;
         if (!texture) return;
 
-        var width = Mathf.CeilToInt(texture.height * Mathf.Max(GameAspect, ScreenAspect));
-        if (texture.width != width)
+        var quad = questCamera.m_pixelCam.transform.GetChild(0);
+        if (!GamePictures.TryGetValue(texture, out var game))
+        {
+            game = (texture.width, texture.height, camera.orthographicSize, quad.localScale.y);
+            GamePictures[texture] = game;
+        }
+
+        var height = Mathf.CeilToInt(game.height * NarrowScale);
+        var width = Mathf.Max(game.width, Mathf.CeilToInt(height * ScreenAspect));
+        if (texture.width != width || texture.height != height)
         {
             texture.Release();
             texture.width = width;
+            texture.height = height;
             texture.Create();
             camera.ResetAspect();
             Plugin.Log.LogInfo($"World picture is now {texture.width}x{texture.height}.");
         }
 
-        var quad = questCamera.m_pixelCam.transform.GetChild(0);
-        quad.localScale = new Vector3(width, quad.localScale.y, quad.localScale.z);
+        camera.orthographicSize = game.size * height / game.height;
+        quad.localScale = new Vector3(width, game.quadHeight * height / game.height, quad.localScale.z);
+    }
+
+    // The interface camera and canvas grow taller in the same way on narrower screens, so nothing built for
+    // the game's width is cut off at the sides.
+    internal static void FitGuiCamera()
+    {
+        if (!PowerTools.Singleton<PowerQuest>.GetValid()) return;
+        var pq = PowerTools.Singleton<PowerQuest>.Get;
+        if (!pq.m_cameraGui) return;
+
+        if (_gameGuiSize <= 0f)
+        {
+            _gameGuiSize = pq.m_cameraGui.orthographicSize;
+        }
+        var size = _gameGuiSize * NarrowScale;
+        if (pq.m_cameraGui.orthographicSize != size)
+        {
+            pq.m_cameraGui.orthographicSize = size;
+        }
+
+        var scaler = pq.m_canvas ? pq.m_canvas.GetComponent<CanvasScaler>() : null;
+        if (!scaler) return;
+        if (_gameGuiMatch < 0f)
+        {
+            _gameGuiMatch = scaler.matchWidthOrHeight;
+        }
+        var match = NarrowScale > 1f ? 0f : _gameGuiMatch;
+        if (scaler.matchWidthOrHeight != match)
+        {
+            scaler.matchWidthOrHeight = match;
+        }
     }
 
     internal static void AddGui(GuiComponent gui)

@@ -45,6 +45,15 @@ internal static class Patches
     private static void QuestCameraComponent_Start(QuestCameraComponent __instance)
     {
         Layout.FitPixelCamera(__instance);
+        Layout.FitGuiCamera();
+    }
+
+    // The room camera's height comes from this; on narrower screens it grows so the room keeps its width.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(PowerQuest), nameof(PowerQuest.VerticalResolution), MethodType.Getter)]
+    private static void PowerQuest_VerticalResolution(ref float __result)
+    {
+        __result *= Layout.NarrowScale;
     }
 
     [HarmonyPostfix]

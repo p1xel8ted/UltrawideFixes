@@ -102,6 +102,8 @@ public class Plugin : BaseUnityPlugin
     // this plugin included, and the resolution is changed from the settings screen while paused.
     private static void CheckScreenSize()
     {
+        // Loading a room puts the interface camera back to its own size.
+        Layout.FitGuiCamera();
         if (Screen.width == _screenWidth && Screen.height == _screenHeight) return;
 
         _screenWidth = Screen.width;
