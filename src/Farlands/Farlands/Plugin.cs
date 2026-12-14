@@ -15,7 +15,6 @@ public class Plugin : BaseUnityPlugin
     private static ConfigEntry<bool> VSync { get; set; }
     private static ConfigEntry<string> FrameRateLimit { get; set; }
     internal static ConfigEntry<bool> SkipIntroLogo { get; private set; }
-    internal static ConfigEntry<bool> HideAdBanner { get; private set; }
     internal static ConfigEntry<int> CameraZoom { get; private set; }
     internal static ConfigEntry<int> HudScale { get; private set; }
     internal static ConfigEntry<int> DialogueScale { get; private set; }
@@ -50,7 +49,6 @@ public class Plugin : BaseUnityPlugin
         FrameRateLimit.SettingChanged += (_, _) => ApplyFrameRate();
 
         SkipIntroLogo = Config.Bind("02. General", "Skip Intro Logo", true, new ConfigDescription("Skips the Jandusoft logo when the game starts.", null, new ConfigurationManagerAttributes { Order = 97 }));
-        HideAdBanner = Config.Bind("02. General", "Hide Ad Banner", true, new ConfigDescription("Stops the main menu's banner that advertises the studio's other games.", null, new ConfigurationManagerAttributes { Order = 96 }));
 
         CameraZoom = Config.Bind("03. Camera", "Camera Zoom Out", 0, new ConfigDescription("How much more of the world the camera shows, in percent. 0 is the game's own view and keeps the pixels sharpest. Above 0 the camera can show past the edge of the map.", new AcceptableValueRange<int>(0, 100), new ConfigurationManagerAttributes { Order = 95 }));
         CameraZoom.SettingChanged += (_, _) => Layout.RefreshCameras();

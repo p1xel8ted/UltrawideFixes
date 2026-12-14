@@ -104,40 +104,6 @@ internal static class Patches
         }
     }
 
-    // The banner is switched off in the ad settings the game downloads, before it acts on them.
-    [HarmonyTranspiler]
-    [HarmonyPatch(typeof(LoadGameAds), nameof(LoadGameAds.ProcessData))]
-    private static IEnumerable<CodeInstruction> LoadGameAds_ProcessData_Transpiler(IEnumerable<CodeInstruction> instructions)
-    {
-        var read = AccessTools.Method(typeof(JsonUtility), nameof(JsonUtility.FromJson), [typeof(string)]).MakeGenericMethod(typeof(LoadGameAds.GameAdsData));
-        var readWithoutBanner = AccessTools.Method(typeof(Patches), nameof(ReadAdsWithoutBanner));
-        var found = false;
-        foreach (var instruction in instructions)
-        {
-            if (instruction.Calls(read))
-            {
-                instruction.operand = readWithoutBanner;
-                found = true;
-            }
-            yield return instruction;
-        }
-        if (!found)
-        {
-            Plugin.Log.LogWarning("Could not find where the game reads its ad settings; the banner is left alone.");
-        }
-    }
-
-    private static LoadGameAds.GameAdsData ReadAdsWithoutBanner(string json)
-    {
-        var data = JsonUtility.FromJson<LoadGameAds.GameAdsData>(json);
-        if (data != null && Plugin.HideAdBanner.Value && data.show_banner)
-        {
-            data.show_banner = false;
-            Plugin.Log.LogInfo("Hid the ad banner.");
-        }
-        return data;
-    }
-
     // The game moves the player only at its 50 physics steps a second; smoothing fills in the frames between.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.Awake))]
