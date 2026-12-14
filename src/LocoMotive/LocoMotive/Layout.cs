@@ -10,7 +10,7 @@ internal static class Layout
     private static readonly string[] Menus = ["GuiMainMenu", "GuiSettings", "GuiNavigation", "GuiSave", "GuiTitle", "GuiMedicalRecords", "GuiPause", "GuiChapterSelect", "GuiCredits", "GuiAutosaveDisclaimer", "GuiDisclaimer"];
 
     // Pictures that cover a whole menu or overlay and should reach the screen edges.
-    private static readonly string[] Backdrops = ["Background", "ImgVignette", "ImgMask", "ImgFade", "ImgOutro", "ImgIntro", "ImgFog"];
+    private static readonly string[] Backdrops = ["Background", "ImgOverlay", "ImgVignette", "ImgMask", "ImgFade", "ImgOutro", "ImgIntro", "ImgFog"];
 
     private static readonly List<GuiComponent> Guis = [];
     private static readonly Dictionary<RectTransform, (float min, float max)> GameOffsets = [];
@@ -77,6 +77,15 @@ internal static class Layout
             texture.height = height;
             texture.Create();
             camera.ResetAspect();
+            // The shader that shows the picture keeps the size it was given. Without handing it the
+            // picture again it keeps the old width and draws each art pixel too wide.
+            if (quad.TryGetComponent<Renderer>(out var renderer))
+            {
+                var material = renderer.sharedMaterial;
+                material.mainTexture = null;
+                material.mainTexture = texture;
+                material.SetVector("_MainTex_TexelSize", new Vector4(1f / width, 1f / height, width, height));
+            }
             Plugin.Log.LogInfo($"World picture is now {texture.width}x{texture.height}.");
         }
 
@@ -144,6 +153,11 @@ internal static class Layout
         rect.offsetMin = new Vector2(0f, rect.offsetMin.y);
         rect.offsetMax = new Vector2(0f, rect.offsetMax.y);
 
+        if (rect.Find("KeyArt") is RectTransform keyArt)
+        {
+            FitPaintingFill(keyArt);
+        }
+
         var side = Mathf.Max(0f, canvasSize.x - canvasSize.y * aspect) / 2f;
         foreach (Transform child in rect)
         {
@@ -163,6 +177,15 @@ internal static class Layout
         }
     }
 
+    // The main menu painting is 16:9. Behind it, the rest of the screen shows a soft, darkened copy of it.
+    private static void FitPaintingFill(RectTransform keyArt)
+    {
+        if (keyArt.Find("Painting fill")) return;
+        var fill = new GameObject("Painting fill", typeof(RectTransform));
+        fill.transform.SetParent(keyArt, false);
+        fill.AddComponent<PaintingFill>();
+    }
+
     private static void Widen(RectTransform rect, float side)
     {
         if (rect.anchorMin.x != 0f || rect.anchorMax.x != 1f) return;
@@ -180,5 +203,115 @@ internal static class Layout
     internal static float ThumbnailAspect(Camera camera)
     {
         return Mathf.Min(camera.aspect, GameAspect);
+    }
+}
+
+// Keeps a small, soft copy of the middle 16:9 of the screen while the main menu is open, and shows it on a
+// canvas of its own just behind the interface. Inside the menu, the painting's mask would cut it off.
+internal class PaintingFill : MonoBehaviour
+{
+    private RenderTexture _blurred;
+    private Canvas _canvas;
+    private RawImage _image;
+
+    private void Awake()
+    {
+        _blurred = new RenderTexture(400, 225, 0) { filterMode = FilterMode.Bilinear };
+        var root = GetComponentInParent<Canvas>().rootCanvas;
+        _canvas = new GameObject("Painting fill canvas", typeof(Canvas)).GetComponent<Canvas>();
+        SceneManager.MoveGameObjectToScene(_canvas.gameObject, gameObject.scene);
+        _canvas.renderMode = RenderMode.ScreenSpaceCamera;
+        _canvas.worldCamera = root.worldCamera;
+        _canvas.planeDistance = root.planeDistance;
+        _canvas.sortingLayerID = root.sortingLayerID;
+        _canvas.sortingOrder = root.sortingOrder - 1;
+
+        _image = new GameObject("Painting", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+        _image.transform.SetParent(_canvas.transform, false);
+        _image.rectTransform.anchorMin = Vector2.zero;
+        _image.rectTransform.anchorMax = Vector2.one;
+        _image.rectTransform.offsetMin = _image.rectTransform.offsetMax = Vector2.zero;
+        _image.texture = _blurred;
+        _image.color = new Color(0.45f, 0.45f, 0.45f);
+        _image.raycastTarget = false;
+        // The interface camera only draws the interface's layer.
+        _canvas.gameObject.layer = _image.gameObject.layer = root.gameObject.layer;
+        _canvas.gameObject.SetActive(false);
+    }
+
+    private void OnEnable()
+    {
+        if (_canvas) _canvas.gameObject.SetActive(true);
+        StartCoroutine(Capture());
+    }
+
+    private void OnDisable()
+    {
+        if (_canvas) _canvas.gameObject.SetActive(false);
+    }
+
+    private void LateUpdate()
+    {
+        // The copy is zoomed until it covers the screen, keeping its shape.
+        var aspect = Screen.width / (float)Screen.height;
+        _image.uvRect = aspect > Layout.GameAspect
+            ? new Rect(0f, (1f - Layout.GameAspect / aspect) / 2f, 1f, Layout.GameAspect / aspect)
+            : new Rect((1f - aspect / Layout.GameAspect) / 2f, 0f, aspect / Layout.GameAspect, 1f);
+
+        // Fades with the menu.
+        var alpha = GetComponentsInParent<CanvasGroup>().Aggregate(1f, (a, group) => a * group.alpha);
+        _image.color = new Color(0.45f, 0.45f, 0.45f, alpha);
+    }
+
+    private IEnumerator Capture()
+    {
+        var end = new WaitForEndOfFrame();
+        while (true)
+        {
+            yield return end;
+            var full = RenderTexture.GetTemporary(Screen.width, Screen.height, 0);
+            ScreenCapture.CaptureScreenshotIntoRenderTexture(full);
+            var boxWidth = Mathf.Min(1f, Layout.GameAspect * Screen.height / Screen.width);
+            var boxHeight = Mathf.Min(1f, Screen.width / (Layout.GameAspect * Screen.height));
+            var flip = SystemInfo.graphicsUVStartsAtTop;
+
+            // Halving one step at a time averages every pixel, so the result stays steady while the picture moves.
+            var w = Mathf.RoundToInt(Screen.width * boxWidth / 2);
+            var h = Mathf.RoundToInt(Screen.height * boxHeight / 2);
+            var step = RenderTexture.GetTemporary(w, h, 0);
+            var bottom = (1f - boxHeight) / 2f;
+            Graphics.Blit(full, step, new Vector2(boxWidth, flip ? -boxHeight : boxHeight), new Vector2((1f - boxWidth) / 2f, flip ? 1f - bottom : bottom));
+            RenderTexture.ReleaseTemporary(full);
+            while (w > 50)
+            {
+                w /= 2;
+                h /= 2;
+                Resize(ref step, w, h);
+            }
+
+            // Doubling back up in steps softens the blocks a single big stretch would show.
+            while (w * 2 < _blurred.width)
+            {
+                w *= 2;
+                h *= 2;
+                Resize(ref step, w, h);
+            }
+            Graphics.Blit(step, _blurred);
+            RenderTexture.ReleaseTemporary(step);
+        }
+    }
+
+    private static void Resize(ref RenderTexture texture, int w, int h)
+    {
+        var resized = RenderTexture.GetTemporary(Mathf.Max(1, w), Mathf.Max(1, h), 0);
+        Graphics.Blit(texture, resized);
+        RenderTexture.ReleaseTemporary(texture);
+        texture = resized;
+    }
+
+    private void OnDestroy()
+    {
+        if (_canvas) Destroy(_canvas.gameObject);
+        _blurred.Release();
     }
 }
