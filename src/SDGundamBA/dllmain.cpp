@@ -10,21 +10,22 @@
 static Target ViewPoint = { "camera view", "4C 8B DC 53 55 56 57 48 81 EC 88 06 00 00" };
 // Where that view keeps its angle, the switch that holds it to 16:9 with bars at the sides, and
 // whether it has perspective.
-static const DWORD ViewAngle = 0x18;
-static const DWORD ViewHeldToShape = 0x30;
-static const DWORD ViewIsFlat = 0x34;
+static Target CameraFields = { "view copy", "8B 48 ? 89 4F ? 8B 40 ? 89 47 ? 8B 43 ? 89 47 ? 8B 43 ? 89 47 ? 8B 43 ? 89 47 ? 8B 43 ? 89 47 ? 8B 47 ? 33 43 ? 83 E0 01 31 47 ? 8B 4F ? 33 4B ? 83 E1 02 31 4F ? 48 8D 4F ? 0F B6 43 ? 88 47 ?" };
+static DWORD ViewAngle, ViewHeldToShape, ViewIsFlat;
 
 // Works out where on the window the picture goes. Everything drawn over it (HUD, menus, fades) is
 // placed in its second rectangle each frame by the layout code below, which also keeps how much
 // the engine shrinks or grows those for the window's size.
 static Target Projection = { "picture area", "40 55 56 41 54 41 56 41 57 48 8D AC 24 ? ? ? ? 48 81 EC A0 08 00 00" };
 static Target MenuLayout = { "menu layout", "48 8B C4 4C 89 48 ? 48 89 50 ? 55 56 41 54" };
-static const DWORD MenuRect = 0xA0;
-static const DWORD LayoutScale = 1196;
+static Target RectFields = { "layout rectangle", "89 96 ? ? ? ? 89 86 ? ? ? ? 44 89 8E ? ? ? ? 44 89 86 ? ? ? ? E8 ? ? ? ? 49 8B 06" };
+static Target ScaleField = { "layout scale", "44 0F 2E 96 ? ? ? ? 74 ? 48 8B CE E8 ? ? ? ? B2 01 48 8B CE E8 ? ? ? ? F3 44 0F 11 96 ? ? ? ?" };
+static DWORD MenuRect, LayoutScale;
 
 // Each HUD, menu or fade on screen is asked here every frame how far in from the edges it sits.
 static Target WidgetEdges = { "widget edges", "48 89 74 24 ? 57 48 83 EC 50 0F 29 74 24 ? 0F 57 C0" };
-static const DWORD WidgetAnchors = 528;
+static Target AnchorsField = { "widget anchors", "F3 0F 10 81 ? ? ? ? 0F 2E 81 ? ? ? ? 75 ? 48 8D 54 24 ? 48 89 5C 24 ?" };
+static DWORD WidgetAnchors;
 // What kind of thing an object is, and the name of that kind.
 static const DWORD ObjectClass = 0x10;
 static const DWORD ObjectName = 0x18;
@@ -35,10 +36,10 @@ static Target NameToText = { "name to text", "48 89 5C 24 ? 48 89 74 24 ? 57 48 
 // The title screen reads the confirm button here every frame.
 static Target TitleInput = { "title screen buttons", "48 89 5C 24 ? 57 48 83 EC 30 48 8B 01 48 8B F9 0F 29 74 24" };
 // What the title screen is showing: 2 the logos, 6 the autosave notice, 10 the opening movie.
-static const DWORD TitleStep = 560;
-static const DWORD TitleConfirm = 568;
-static const DWORD NoticeStep = 1616;
-static const DWORD NoticeDone = 1617;
+static Target TitleField = { "title state", "C6 83 ? ? ? ? 06 EB ? 48 8B CB E8 ? ? ? ? 84 C0 EB ? 48 8D 54 24 ?" };
+static Target ConfirmField = { "confirm button", "88 87 ? ? ? ? 48 8B CB 44 8D 42 04 E8 ? ? ? ? 80 BF ? ? ? ? 00 88 87 ? ? ? ?" };
+static Target NoticeFields = { "autosave state", "C6 83 ? ? ? ? 03 E9 ? ? ? ? 80 BB ? ? ? ? 00 0F 84 ? ? ? ? F3 0F 10 0D ? ? ? ? 48 8B CB" };
+static DWORD TitleStep, TitleConfirm, NoticeStep, NoticeDone;
 
 // The game types "t.MaxFPS 60" into the engine's console at start-up and whenever the graphics
 // options are applied. All three places use this one piece of text.
@@ -49,13 +50,16 @@ static Target StartUp = { "start-up options", "40 55 48 83 EC 40 48 89 5C 24 ? 4
 static Target SetVSync = { "VSync option", "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC 40 48 8B F9 0F B6 F2" };
 static Target ApplyGraphics = { "graphics options", "48 89 5C 24 ? 48 89 74 24 ? 48 89 7C 24 ? 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 40 48 8B 41" };
 // Runs a console command for the player, and the engine's "free this memory" for its answer.
-static const DWORD PlayerController = 0x30;
-static const DWORD RunCommand = 3144;
+static Target ControllerField = { "local controller", "48 83 79 ? 00 0F 84 ? ? ? ? 48 8B 02 49 8B CF 48 8D 55 ?" };
+static DWORD PlayerController;
+static Target CommandField = { "VSync console call", "49 8B 06 4C 8D 44 24 ? 45 33 C9 48 8D 54 24 ? 49 8B CE FF 90 ? ? ? ? 48 8B 4C 24 ? 48 85 C9 74 ? E8 ? ? ? ? 48 8B 4C 24 ? 48 85 C9 74 ? E8 ? ? ? ? 4C 8B 74 24 ? 48 85 ED 74 ?" };
+static DWORD RunCommand;
 static Target FreeMemory = { "free memory", "48 85 C9 74 ? 53 48 83 EC 20 48 8B D9 48 8B 0D" };
 
 // Works out where on screen a place in the world is, for the markers the HUD draws over play.
 static Target MarkerPlace = { "marker position", "48 8B C4 55 56 41 54 41 57 48 8D 68 ? 48 81 EC 88 00 00 00" };
-static const DWORD MarkerScale = 68;
+static Target MarkerFields = { "marker scale and lens link", "F3 0F 11 56 ? 48 8D 4E ? E8 ? ? ? ? 48 8B F8 48 85 C0 0F 85 ? ? ? ?" };
+static DWORD MarkerScale;
 
 // The marker code keeps a link to the level's lens distortion effect, and which entry in the
 // level's effect list it is. Each entry starts with how strongly it is applied.
@@ -63,9 +67,9 @@ static Target LinkedObject = { "linked object", "44 8B 41 ? 45 85 C0 74 ? 8B 01 
     "C1 F9 10 48 98 48 63 C9 48 8D 14 40 48 8B 05 ? ? ? ? 48 8B 0C C8 48 8D 04 D1 48 85 C0 74 ? 44 39 40 ? 75 ? F7 40 ? ? ? ? ? 75 ? 48 8B 00" };
 static Target MarkerOwner = { "marker owner", "48 83 EC 28 E8 ? ? ? ? 48 85 C0 74 ? 48 8B C8 48 83 C4 28 E9 ? ? ? ? 48 83 C4 28 C3 CC 48 89 5C 24 ? 57 "
     "48 83 EC 20 C6 02 00" };
-static const DWORD LensEffects = 40;
-static const DWORD LensEntry = 48;
-static const DWORD EffectList = 1968;
+static Target EffectFields = { "lens index and blendable array", "48 63 46 ? 4C 8B AC 24 ? ? ? ? 85 C0 0F 88 ? ? ? ? 48 8B C8 0F 29 74 24 ? 48 8B 87 ? ? ? ? 48 03 C9 0F 57 C0 F3 0F 10 34 C8" };
+static Target CameraManagerField = { "marker camera manager", "49 8B 8C 24 ? ? ? ? 44 0F 29 44 24 ? 48 8B 01 FF 90 ? ? ? ? 0F 2E 46 ? 74 ?" };
+static DWORD LensEffects, LensEntry, EffectList, CameraManager;
 static const DWORD EffectEntrySize = 16;
 static Target WidgetPlace = { "widget position", "48 89 5C 24 ? 57 48 83 EC 40 49 8B F8 48 8B D9 48 85 C9" };
 
@@ -74,10 +78,25 @@ static Target ApplyWindow = { "screen mode option", "40 55 53 57 41 54 41 55 41 
 static Target SetResolution = { "resolution", "39 91 ? ? ? ? 75 ? 48 8B C2" };
 static const unsigned int Windowed = 2;
 
-static Target* const Targets[] = { &ViewPoint, &Projection, &MenuLayout, &TitleInput, &FrameCapText, &StartUp, &SetVSync,
+// UUserWidget::GetRootWidget, UPanelWidget::GetChildAt and UWidget::SetRenderScale.
+static Target RootWidget = { "widget root", "48 8B 81 ? ? ? ? 48 85 C0 74 05 48 8B 40 ? C3 C3 CC CC CC CC CC CC CC CC CC CC CC CC CC CC 48 89 5C 24 ? 55 56 57" };
+static Target ChildWidget = { "panel child", "85 D2 78 20 3B 91 ? ? ? ? 7D 18 48 8B 81 ? ? ? ? 48 63 D2 48 8B 04 D0 48 85 C0 74 05 48 8B 40 ? C3 33 C0 C3" };
+static Target RenderScale = { "widget scale", "48 89 91 ? ? ? ? E9 ? ? ? ? CC CC CC CC 48 89 91 ? ? ? ? E9 ? ? ? ? CC CC CC CC 48 83 EC 48 F3 0F 10 42 08 F3 0F 10 2A" };
+static DWORD ScaleOffset;
+
+// UJumpAction counts down a rise timer. The controller's GetPawn accessor
+// identifies which action belongs to the local player.
+static Target JumpTick = { "jump update", "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC 70 0F 29 74 24 ? 48 8B F2 44 0F 29 44 24 ? 0F 28 F2 48 8B D9 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 48 8B 7B ? 48 85 FF" };
+static Target JumpClock = { "jump countdown", "F3 0F 10 83 ? ? ? ? 45 0F 57 C0 F3 0F 5C C6 41 0F 2F C0 F3 0F 11 83 ? ? ? ? 73 ? 80 7B ? 00" };
+static Target PawnField = { "controlled pawn", "48 8B 81 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8B 81 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8B 81 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8B 89 ? ? ? ? 48 8B 01 48 FF A0 ? ? ? ?" };
+static DWORD JumpOwner, JumpRemaining, ControllerPawn;
+
+static Target* const Targets[] = { &RootWidget, &ChildWidget, &RenderScale, &ViewPoint, &Projection, &MenuLayout, &TitleInput, &FrameCapText, &StartUp, &SetVSync,
     &ApplyGraphics, &FreeMemory, &ApplyWindow, &SetResolution, &WidgetEdges, &NameToText,
     &MarkerPlace, &WidgetPlace, &LinkedObject,
-    &MarkerOwner };
+    &MarkerOwner, &CameraFields, &RectFields, &ScaleField, &AnchorsField, &ControllerField, &CommandField,
+    &TitleField, &ConfirmField, &NoticeFields, &MarkerFields, &EffectFields, &CameraManagerField,
+    &JumpTick, &JumpClock, &PawnField };
 
 struct GameText
 {
@@ -112,15 +131,12 @@ static volatile bool g_skipIntro;
 static volatile LONG g_frameLimit;
 static volatile LONG g_windowSize;
 static bool g_frameLimitWorks;
-static bool g_installed;
+static bool g_lensReady;
+static bool g_markersReady;
 static char g_iniPath[MAX_PATH];
 
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
-
-#ifdef TEST_BUILD
-#include "testing.inl"
-#endif
 
 // How many times wider than 16:9 the window is.
 static float Wider()
@@ -182,7 +198,7 @@ static void ApplyFrameLimit(BYTE* player)
     wchar_t text[32];
     swprintf_s(text, L"t.MaxFPS %ld", limit);
     RunConsoleCommand(controller, text);
-    Log("Frame rate limit: %ld", limit);
+    Log("Applied t.MaxFPS %ld after a limit change or graphics reset. Zero removes the cap.", limit);
 }
 
 static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
@@ -210,9 +226,9 @@ static LONG g_windowSizeApplied;
 
 static char ApplyWindowHook(void* options, unsigned int mode, char size)
 {
-#ifdef TEST_BUILD
-    mode = TestWindowMode(mode, size);
-#endif
+    unsigned int requested = mode;
+    if (mode == 0) mode = 1;
+    Log("Screen mode %u was requested. Using %u (1 borderless, 2 windowed), list entry %d.", requested, mode, size);
     g_windowOptions = options;
     g_windowMode = mode;
     g_windowSizeApplied = g_windowSize;
@@ -243,7 +259,12 @@ static char ApplyWindowHook(void* options, unsigned int mode, char size)
 // In windowed mode the Window Size setting replaces the size picked from the game's list.
 static void SetResolutionHook(BYTE* settings, unsigned long long size)
 {
-    if (g_inGameApply) g_windowListPick = size;
+    if (g_inGameApply)
+    {
+        g_windowListPick = size;
+        Log("The game selected %lux%lu. Window Size override is %s.", (DWORD)size, (DWORD)(size >> 32),
+            g_inApplyWindow ? "active" : "inactive");
+    }
     if (g_inApplyWindow)
     {
         size = ((unsigned long long)HIWORD(g_windowSizeApplied) << 32) | LOWORD(g_windowSizeApplied);
@@ -254,15 +275,50 @@ static void SetResolutionHook(BYTE* settings, unsigned long long size)
 
 static BYTE* g_lastPlayer;
 static DWORD g_gameThread;
+static BYTE* g_localPawn;
+using JumpTickFn = char (*)(BYTE*, void*, float);
+static JumpTickFn g_jumpTick;
+
+// The game leaves the jump when its timer becomes negative. At 60 Hz a
+// 119.643 ms timer therefore gives eight frames of rise. Aim for the nearest
+// frame to that duration at higher rates, without changing speed or gravity.
+static float JumpDuration(float seconds, float delta)
+{
+    if (!(seconds > 0 && seconds < 10 && delta > 0 && delta < 1.0f / 60)) return seconds;
+    float end = (floorf(seconds * 60) + 1) / 60;
+    return max(seconds, end - delta * 0.5f);
+}
+
+static char JumpTickHook(BYTE* action, void* context, float delta)
+{
+    if (GetCurrentThreadId() != g_gameThread || !g_localPawn || *(BYTE**)(action + JumpOwner) != g_localPawn)
+        return g_jumpTick(action, context, delta);
+
+    // A suit can reuse its action. A fresh timer distinguishes the next jump
+    // even if the previous one was interrupted before it finished.
+    static BYTE* lastAction;
+    static float lastRemaining;
+    float& remaining = *(float*)(action + JumpRemaining);
+    if (action != lastAction || remaining != lastRemaining)
+    {
+        float adjusted = JumpDuration(remaining, delta);
+        Log("Player jump timer %.6f to %.6f seconds at a %.6f second step.", remaining, adjusted, delta);
+        remaining = adjusted;
+    }
+    char active = g_jumpTick(action, context, delta);
+    lastAction = active ? action : nullptr;
+    if (active) lastRemaining = remaining;
+    return active;
+}
 
 // A change to Window Size while the game is running. Turning it off goes back to the size the
 // game last picked from its own list.
 static void ApplyWindowSize(BYTE* player)
 {
     LONG size = g_windowSize;
+    if (!RunCommand || !g_applyWindow || !g_windowOptions || g_windowMode != Windowed || size == g_windowSizeApplied) return;
     BYTE* controller = *(BYTE**)(player + PlayerController);
-    if (g_applyWindow == nullptr || g_windowOptions == nullptr || g_windowMode != Windowed
-        || size == g_windowSizeApplied || controller == nullptr) return;
+    if (!controller) return;
 
     int width = size != 0 ? LOWORD(size) : (int)(g_windowListPick & 0xFFFFFFFF);
     int height = size != 0 ? HIWORD(size) : (int)(g_windowListPick >> 32);
@@ -277,6 +333,33 @@ static void ApplyWindowSize(BYTE* player)
 
 static void CheckLensDistortion(BYTE* player);
 
+// Ctrl+U cycles only HUD widths that fit inside the current game window.
+static void CycleHudAspect(float screen)
+{
+    const float current = g_hudAspect;
+    const char* next = "Auto";
+    float shape = 0;
+    for (int width : { 16, 21, 32 })
+    {
+        float candidate = width / 9.0f;
+        if (candidate > current + 0.01f && candidate < screen - 0.01f)
+        {
+            next = width == 16 ? "16:9" : width == 21 ? "21:9" : "32:9";
+            shape = candidate;
+            break;
+        }
+    }
+
+    if (current == shape) return;
+    if (!WritePrivateProfileStringA("Display", "HUDAspect", next, g_iniPath))
+    {
+        Log("Ctrl+U could not save HUD Aspect (Windows error %lu).", GetLastError());
+        return;
+    }
+    g_hudAspect = shape;
+    Log("Ctrl+U set HUD Aspect to %s.", next);
+}
+
 // The game reads its Windows messages once a frame before anything is drawn. The window can only
 // be resized safely then: doing it while a frame is being drawn stops the game.
 typedef BOOL (WINAPI *PeekMessageFn)(MSG* message, HWND window, UINT first, UINT last, UINT remove);
@@ -285,10 +368,20 @@ static PeekMessageFn g_peekMessage;
 static BOOL WINAPI PeekMessageHook(MSG* message, HWND window, UINT first, UINT last, UINT remove)
 {
     BOOL result = g_peekMessage(message, window, first, last, remove);
+    // Ignore key repeats and messages peeked without removing them from the queue.
+    if (result && (remove & PM_REMOVE) && message->message == WM_KEYDOWN && message->wParam == 'U'
+        && !(message->lParam & (1L << 30)) && g_markersReady && GetCurrentThreadId() == g_gameThread
+        && message->hwnd && message->hwnd == GetForegroundWindow() && (GetKeyState(VK_CONTROL) & 0x8000))
+    {
+        RECT client = {};
+        if (GetClientRect(message->hwnd, &client) && client.right > 0 && client.bottom > 0)
+            CycleHudAspect((float)client.right / client.bottom);
+    }
     if (g_lastPlayer != nullptr && GetCurrentThreadId() == g_gameThread)
     {
-        ApplyWindowSize(g_lastPlayer);
-        CheckLensDistortion(g_lastPlayer);
+        BYTE* player = g_lastPlayer;
+        g_lastPlayer = nullptr;
+        ApplyWindowSize(player);
     }
 
     return result;
@@ -302,11 +395,15 @@ static void ViewPointHook(BYTE* player, BYTE* view, int stereo)
     ApplyFrameLimit(player);
     g_lastPlayer = player;
     g_gameThread = GetCurrentThreadId();
-#ifdef TEST_BUILD
-    TestEachView(player, view);
-    if (g_testLeaveCamera) return;
-#endif
+    if (ControllerPawn)
+    {
+        BYTE* controller = *(BYTE**)(player + PlayerController);
+        g_localPawn = controller ? *(BYTE**)(controller + ControllerPawn) : nullptr;
+    }
+    CheckLensDistortion(player);
+    bool held = (view[ViewHeldToShape] & 1) != 0;
     view[ViewHeldToShape] &= ~1;
+    const float original = *(float*)(view + ViewAngle);
 
     float wider = Wider();
     if (wider > 1.005f && view[ViewIsFlat] == 0)
@@ -315,9 +412,17 @@ static void ViewPointHook(BYTE* player, BYTE* view, int stereo)
         float angle = *(float*)(view + ViewAngle);
         *(float*)(view + ViewAngle) = 2.0f * atanf(tanf(angle * radians / 2.0f) * wider) / radians;
     }
-#ifdef TEST_BUILD
-    g_testLastAngle = *(float*)(view + ViewAngle);
-#endif
+    static int previousAngle = -1;
+    static float previousWidth;
+    static bool previousHeld;
+    if (previousAngle != (int)original || previousWidth != wider || held != previousHeld)
+    {
+        Log("Camera %.2f to %.2f degrees at %ldx%ld. The aspect lock was %s.", original,
+            *(float*)(view + ViewAngle), g_windowWidth, g_windowHeight, held ? "removed" : "already off");
+        previousAngle = (int)original;
+        previousWidth = wider;
+        previousHeld = held;
+    }
 }
 
 // The area the HUD and menus are laid out in, in pixels, and how many of the engine's layout
@@ -337,20 +442,6 @@ static void MenuLayoutHook(BYTE* layers, float* size, void* viewport, void* play
 static char ProjectionHook(BYTE* player, void* viewport, int stereo, BYTE* out)
 {
     char result = g_projection(player, viewport, stereo, out);
-#ifdef TEST_BUILD
-    static ULONGLONG lastSaid;
-    static float lastAcross;
-    float across = *(float*)(out + 0x50);
-    float down = *(float*)(out + 0x64);
-    if (result && fabsf(across - lastAcross) > 0.01f && GetTickCount64() - lastSaid >= 1000)
-    {
-        lastSaid = GetTickCount64();
-        lastAcross = across;
-        int* area = (int*)(out + 0x90);
-        Log("test: picture across %.4f down %.4f, drawn in %d,%d to %d,%d, last angle given %.2f", across, down, area[0], area[1],
-            area[2], area[3], g_testLastAngle);
-    }
-#endif
     if (result && g_layoutThread == GetCurrentThreadId())
     {
         int* rect = (int*)(out + MenuRect);
@@ -361,11 +452,14 @@ static char ProjectionHook(BYTE* player, void* viewport, int stereo, BYTE* out)
     return result;
 }
 
-enum WidgetKind { Menu, Hud, FullWidth };
+enum WidgetKind { Menu, Hud, FullWidth, Conversation, Options, Dialog };
 
 // Sorts what the game puts on screen by the name of its kind.
 static WidgetKind KindOf(const wchar_t* name)
 {
+    if (!wcscmp(name, L"WB_Adventure_Main_C")) return Conversation;
+    if (!wcscmp(name, L"WB_Option_Main_C")) return Options;
+    if (!wcscmp(name, L"WB_Common_Dialog_C")) return Dialog;
     if (wcsncmp(name, L"WB_FadeWidget", 13) == 0) return FullWidth;
     // The movie player has HUD in its name but shows 16:9 video.
     if (wcsncmp(name, L"WB_HUD_Movie", 12) == 0) return Menu;
@@ -373,6 +467,45 @@ static WidgetKind KindOf(const wchar_t* name)
     if (wcsncmp(name, L"WB_HUD_", 7) == 0 || wcsncmp(name, L"WB_Telop_", 9) == 0) return Hud;
 
     return Menu;
+}
+
+static bool Named(BYTE* object, const wchar_t* expected)
+{
+    if (!object) return false;
+    GameText name = {};
+    ((NameToTextFn)NameToText.at)(object + ObjectName, &name);
+    if (!name.letters) return false;
+    bool same = wcscmp(name.letters, expected) == 0;
+    ((FreeMemoryFn)FreeMemory.at)(name.letters);
+    return same;
+}
+
+// These panels use a centred pivot and a separate first child behind the
+// controls. Check the actual child before resizing it, even on a known screen.
+static void FitBackdrop(BYTE* widget, WidgetKind kind, float ratio)
+{
+    if (!ScaleOffset || (kind != Conversation && kind != Options && kind != Dialog)) return;
+    using RootFn = BYTE* (*)(BYTE*);
+    using ChildFn = BYTE* (*)(BYTE*, int);
+    using ScaleFn = void (*)(BYTE*, unsigned long long);
+    BYTE* root = ((RootFn)RootWidget.at)(widget);
+    if (!root || !Named(*(BYTE**)(root + ObjectClass), L"CanvasPanel")) return;
+    BYTE* layer = ((ChildFn)ChildWidget.at)(root, 0);
+    if (kind == Conversation)
+    {
+        if (!layer || !Named(*(BYTE**)(layer + ObjectClass), L"CanvasPanel")) return;
+        layer = ((ChildFn)ChildWidget.at)(layer, 0);
+    }
+    const wchar_t* expected = kind == Options ? L"WB_Option_BG" : kind == Dialog ? L"Black" : L"BG";
+    if (!Named(layer, expected) || !Named(*(BYTE**)(layer + ObjectClass),
+        kind == Options ? L"WB_Option_BG_C" : L"Image")) return;
+    float* current = (float*)(layer + ScaleOffset);
+    if (fabsf(current[0] - ratio) < 0.001f || ratio < 1 || !std::isfinite(ratio)) return;
+    float scale[2] = { ratio, current[1] };
+    unsigned long long packed;
+    memcpy(&packed, scale, sizeof(scale));
+    Log("The %ls backdrop changes horizontal scale from %.3f to %.3f.", expected, current[0], ratio);
+    ((ScaleFn)RenderScale.at)(layer, packed);
 }
 
 static WidgetKind KindOfWidget(BYTE* widget)
@@ -389,9 +522,8 @@ static WidgetKind KindOfWidget(BYTE* widget)
     GameText name = {};
     ((NameToTextFn)NameToText.at)((BYTE*)kind + ObjectName, &name);
     WidgetKind result = name.letters != nullptr ? KindOf(name.letters) : Menu;
-#ifdef TEST_BUILD
-    Log("test: on screen: %ls (kind %d)", name.letters != nullptr ? name.letters : L"?", result);
-#endif
+    Log("The game displayed %ls. Using %s.", name.letters ? name.letters : L"?",
+        result == FullWidth ? "the full window" : result == Hud ? "HUD Aspect" : "UI Aspect");
     if (name.letters != nullptr)
     {
         ((FreeMemoryFn)FreeMemory.at)(name.letters);
@@ -412,10 +544,12 @@ static float* WidgetEdgesHook(BYTE* widget, float* edges)
 {
     g_widgetEdges(widget, edges);
     WidgetKind kind = KindOfWidget(widget);
-    float shape = kind == Hud ? g_hudAspect : g_uiAspect;
+    float shape = kind == Hud ? (g_markersReady ? g_hudAspect : 0) : g_uiAspect;
     float* anchors = (float*)(widget + WidgetAnchors);
     float spare = (g_layoutWidth - g_layoutHeight * shape) / 2 * g_unitsPerPixel;
-    if (kind != FullWidth && shape > 0 && spare > 0 && anchors[0] == 0 && anchors[2] == 1)
+    bool narrowed = kind != FullWidth && shape > 0 && spare > 0 && anchors[0] == 0 && anchors[2] == 1;
+    FitBackdrop(widget, kind, narrowed && g_layoutHeight > 0 ? g_layoutWidth / (g_layoutHeight * shape) : 1);
+    if (narrowed)
     {
         edges[0] += spare;
         edges[2] += spare;
@@ -433,26 +567,34 @@ static MarkerPlaceFn g_markerPlace;
 // view is: 4% at 16:9 but more than double at 48:9. On a wider window it is switched off.
 typedef BYTE* (*LinkedObjectFn)(BYTE* link);
 static BYTE* g_lensLevel;
+static int g_lensEntry;
 static float g_lensStrength;
 
 static void SetLensDistortion(BYTE* self)
 {
-    if (!Found(LinkedObject)) return;
+    if (!g_lensReady || !self) return;
 
     BYTE* level = ((LinkedObjectFn)LinkedObject.at)(self + LensEffects);
     int entry = *(int*)(self + LensEntry);
     if (level == nullptr || entry < 0) return;
 
-    float* strength = (float*)(*(BYTE**)(level + EffectList) + EffectEntrySize * entry);
+    // FWeightedBlendables stores a TArray of weight/object pairs.
+    BYTE* array = level + EffectList;
+    BYTE* items = *(BYTE**)array;
+    int count = *(int*)(array + sizeof(void*));
+    int capacity = *(int*)(array + sizeof(void*) + sizeof(int));
+    if (!items || entry >= count || count > capacity || capacity > 65536) return;
+    float* strength = (float*)(items + EffectEntrySize * entry);
     bool wide = Wider() > 1.005f;
     if (wide && *strength != 0)
     {
         g_lensLevel = level;
+        g_lensEntry = entry;
         g_lensStrength = *strength;
         *strength = 0;
         Log("Lens distortion off for this level (it was %.2f)", g_lensStrength);
     }
-    else if (!wide && *strength == 0 && g_lensLevel == level)
+    else if (!wide && *strength == 0 && g_lensLevel == level && entry == g_lensEntry)
     {
         *strength = g_lensStrength;
         g_lensLevel = nullptr;
@@ -469,7 +611,9 @@ static void CheckLensDistortion(BYTE* player)
     static ULONGLONG lastCheck;
     ULONGLONG now = GetTickCount64();
     BYTE* controller = *(BYTE**)(player + PlayerController);
-    if (g_markerPlace == nullptr || !Found(MarkerOwner) || !Found(LinkedObject) || controller == nullptr || now - lastCheck < 500) return;
+    // The controller outlives its camera manager during shutdown. The game
+    // dereferences the manager without a null check when projecting a marker.
+    if (!g_lensReady || !controller || now - lastCheck < 500 || !*(BYTE**)(controller + CameraManager)) return;
 
     lastCheck = now;
     BYTE* owner = ((MarkerOwnerFn)MarkerOwner.at)();
@@ -484,10 +628,8 @@ static void CheckLensDistortion(BYTE* player)
 static char MarkerPlaceHook(BYTE* self, void* player, void* place, float* spot, char inMenuUnits)
 {
     char result = g_markerPlace(self, player, place, spot, inMenuUnits);
+    if (!g_markersReady || !self || !spot) return result;
     SetLensDistortion(self);
-#ifdef TEST_BUILD
-    InterlockedIncrement(&g_testMarkerCalls[inMenuUnits != 0 ? 1 : 0]);
-#endif
     float shape = g_hudAspect;
     float spare = (g_layoutWidth - g_layoutHeight * shape) / 2;
     if (shape > 0 && spare > 0)
@@ -505,12 +647,9 @@ static WidgetPlaceFn g_widgetPlace;
 static char WidgetPlaceHook(void* player, void* place, float* spot)
 {
     char result = g_widgetPlace(player, place, spot);
-#ifdef TEST_BUILD
-    InterlockedIncrement(&g_testMarkerCalls[2]);
-#endif
     float shape = g_hudAspect;
     float spare = (g_layoutWidth - g_layoutHeight * shape) / 2 * g_unitsPerPixel;
-    if (result != 0 && shape > 0 && spare > 0)
+    if (g_markersReady && result != 0 && spot && shape > 0 && spare > 0)
     {
         spot[0] -= spare;
     }
@@ -523,9 +662,12 @@ static char WidgetPlaceHook(void* player, void* place, float* spot)
 static char TitleInputHook(BYTE* title, float delta)
 {
     char result = g_titleInput(title, delta);
-#ifdef TEST_BUILD
-    TestEachTitleFrame(title);
-#endif
+    static int lastStep = -1;
+    if (lastStep != title[TitleStep])
+    {
+        lastStep = title[TitleStep];
+        Log("Title step %d started. Skip Intro is %s.", lastStep, g_skipIntro ? "enabled" : "disabled");
+    }
     if (!g_skipIntro) return result;
 
     BYTE step = title[TitleStep];
@@ -641,35 +783,126 @@ static bool AllFound(const char* part, std::initializer_list<const Target*> need
     return all;
 }
 
+// Read only displacements from instructions matched exactly once. Repeated
+// operands must describe the same field before any hook can use them.
+static DWORD Field(const Target& target, int offset, DWORD low, DWORD high, bool byteOperand = false)
+{
+    if (!Found(target)) return 0;
+    DWORD value = 0;
+    memcpy(&value, target.at + offset, byteOperand ? 1 : sizeof(value));
+    bool valid = value >= low && value <= high;
+    Log("%s at instruction block +0x%llX, operand %d gives field 0x%lX (%s).", target.name,
+        (unsigned long long)(target.at - g_base), offset, value, valid ? "in range" : "rejected");
+    return valid ? value : 0;
+}
+
+static bool ReadCameraFields()
+{
+    ViewAngle = Field(CameraFields, 5, 0x18, 0x28, true);
+    ViewHeldToShape = Field(CameraFields, 38, 0x28, 0x48, true);
+    ViewIsFlat = Field(CameraFields, 70, 0x30, 0x50, true);
+    PlayerController = Field(ControllerField, 3, 0x20, 0x78, true);
+    return ViewAngle && ViewHeldToShape && ViewIsFlat && PlayerController && !(PlayerController % 8)
+        && ViewHeldToShape == ViewAngle + 24 && ViewIsFlat == ViewHeldToShape + 4
+        && CameraFields.at[47] == ViewHeldToShape;
+}
+
+static bool ReadLayoutFields()
+{
+    MenuRect = Field(RectFields, 2, 0x80, 0x180);
+    LayoutScale = Field(ScaleField, 4, 0x100, 0x1000);
+    WidgetAnchors = Field(AnchorsField, 11, 0x100, 0x500);
+    return MenuRect && LayoutScale && WidgetAnchors && !((MenuRect | LayoutScale | WidgetAnchors) % 4)
+        && Field(RectFields, 8, 0x80, 0x190) == MenuRect + 4
+        && Field(RectFields, 15, 0x80, 0x190) == MenuRect + 8
+        && Field(RectFields, 22, 0x80, 0x190) == MenuRect + 12
+        && Field(ScaleField, 33, 0x100, 0x1000) == LayoutScale
+        && Field(AnchorsField, 4, 0x100, 0x510) == WidgetAnchors + 8;
+}
+
+static bool ReadTitleFields()
+{
+    TitleStep = Field(TitleField, 2, 0x100, 0x500);
+    TitleConfirm = Field(ConfirmField, 2, 0x100, 0x500);
+    NoticeStep = Field(NoticeFields, 2, 0x400, 0x900);
+    NoticeDone = Field(NoticeFields, 14, 0x400, 0x900);
+    return TitleStep && TitleConfirm == TitleStep + 8 && NoticeStep && NoticeDone == NoticeStep + 1
+        && Field(ConfirmField, 20, 0x100, 0x500) == TitleConfirm;
+}
+
+static bool ReadLensFields()
+{
+    LensEffects = Field(MarkerFields, 8, 0x20, 0x70, true);
+    LensEntry = Field(EffectFields, 3, 0x28, 0x78, true);
+    EffectList = Field(EffectFields, 31, 0x400, 0x1000);
+    CameraManager = Field(CameraManagerField, 4, 0x180, 0x500);
+    return LensEffects && LensEntry == LensEffects + 8 && EffectList && !(EffectList % 8)
+        && CameraManager && !(CameraManager % sizeof(void*));
+}
+
+static bool ReadJumpFields()
+{
+    if (!AllFound("Player jump timing", { &JumpTick, &JumpClock, &PawnField })) return false;
+    if (JumpClock.at < JumpTick.at || JumpClock.at - JumpTick.at > 512) return false;
+    JumpOwner = Field(JumpTick, 51, 0x28, 0x78, true);
+    JumpRemaining = Field(JumpClock, 4, 0x100, 0x400);
+    DWORD pawn = Field(PawnField, 35, 0x100, 0x500);
+    if (!JumpOwner || JumpOwner % 8 || !JumpRemaining || JumpRemaining % 4 || !pawn || pawn % 8
+        || Field(JumpClock, 24, 0x100, 0x400) != JumpRemaining) return false;
+    ControllerPawn = pawn;
+    return true;
+}
+
 static void InstallGameHooks()
 {
-    g_installed = true;
     LogTargets(Targets, _countof(Targets));
 
     // Everything else is driven from the camera, so without it there is no fix.
-    if (!Hook(ViewPoint, &ViewPointHook, &g_viewPoint))
+    if (!ReadCameraFields() || !Hook(ViewPoint, &ViewPointHook, &g_viewPoint))
     {
         Log("The fix is off: the camera could not be changed");
         return;
     }
 
     Log("Black bars removed, wider picture: on");
-    bool on = AllFound("UI Aspect and HUD Aspect", { &Projection, &MenuLayout, &WidgetEdges, &NameToText, &FreeMemory })
+    if (AllFound("Full-width backgrounds", { &RootWidget, &ChildWidget, &RenderScale }))
+    {
+        DWORD scale = Field(RenderScale, 3, 0x40, 0x180);
+        if (scale && !(scale % 4) && Field(RenderScale, 19, 0x40, 0x190) == scale + 8)
+        {
+            ScaleOffset = scale;
+        }
+    }
+    bool on = ReadLayoutFields() && AllFound("UI Aspect and HUD Aspect", { &Projection, &MenuLayout, &WidgetEdges, &NameToText, &FreeMemory })
         && Hook(Projection, &ProjectionHook, &g_projection) && Hook(MenuLayout, &MenuLayoutHook, &g_menuLayout)
         && Hook(WidgetEdges, &WidgetEdgesHook, &g_widgetEdges);
     Log("UI Aspect and HUD Aspect: %s", on ? "on" : "off");
     if (on)
     {
-        bool markers = AllFound("HUD markers", { &MarkerPlace, &WidgetPlace }) && Hook(MarkerPlace, &MarkerPlaceHook, &g_markerPlace)
+        MarkerScale = Field(MarkerFields, 4, 0x20, 0x78, true);
+        g_markersReady = MarkerScale && !(MarkerScale % 4) && AllFound("HUD markers", { &MarkerPlace, &WidgetPlace }) && Hook(MarkerPlace, &MarkerPlaceHook, &g_markerPlace)
             && Hook(WidgetPlace, &WidgetPlaceHook, &g_widgetPlace);
-        Log("HUD markers follow HUD Aspect: %s", markers ? "on" : "off");
-        Log("Lens distortion off on wide screens: %s", markers && Found(LinkedObject) && Found(MarkerOwner) ? "on" : "off");
+        g_lensReady = g_markersReady && Found(LinkedObject) && Found(MarkerOwner) && ReadLensFields();
+        Log("HUD markers follow HUD Aspect: %s", g_markersReady ? "on" : "off");
+        Log("Lens distortion off on wide screens: %s", g_lensReady ? "on" : "off");
     }
 
-    on = AllFound("Skip Intro", { &TitleInput }) && Hook(TitleInput, &TitleInputHook, &g_titleInput);
+    if (!ReadJumpFields() || !Hook(JumpTick, &JumpTickHook, &g_jumpTick))
+    {
+        ControllerPawn = 0;
+        Log("Player jump timing is unchanged because the jump hook or its fields could not be verified.");
+    }
+
+    on = ReadTitleFields() && AllFound("Skip Intro", { &TitleInput }) && Hook(TitleInput, &TitleInputHook, &g_titleInput);
     Log("Skip Intro: %s", on ? "on" : "off");
 
-    g_frameLimitWorks = AllFound("Frame Rate Limit", { &FrameCapText, &StartUp, &SetVSync, &ApplyGraphics, &FreeMemory })
+    RunCommand = Field(CommandField, 21, 0x600, 0x1800);
+    if (!RunCommand || RunCommand % sizeof(void*) != 0)
+    {
+        RunCommand = 0;
+        Log("Frame limit and live window changes are off because the console call could not be verified.");
+    }
+    g_frameLimitWorks = RunCommand && AllFound("Frame Rate Limit", { &FrameCapText, &StartUp, &SetVSync, &ApplyGraphics, &FreeMemory })
         && Hook(StartUp, &StartUpHook, &g_startUp) && Hook(SetVSync, &SetVSyncHook, &g_setVSync)
         && Hook(ApplyGraphics, &ApplyGraphicsHook, &g_applyGraphics) && RemoveFrameCap();
     Log("Frame Rate Limit: %s", g_frameLimitWorks ? "on" : "off");
@@ -680,11 +913,8 @@ static void InstallGameHooks()
     void* peekMessage = (void*)GetProcAddress(GetModuleHandleA("user32.dll"), "PeekMessageW");
     if (MH_CreateHook(peekMessage, (void*)&PeekMessageHook, (void**)&g_peekMessage) != MH_OK || MH_EnableHook(peekMessage) != MH_OK)
     {
-        Log("Live Window Size changes and the lens distortion check are off: the message hook failed");
+        Log("Live Window Size changes and Ctrl+U are off because the message hook failed.");
     }
-#ifdef TEST_BUILD
-    InstallTestHooks();
-#endif
 }
 
 static bool FindGameCode()
@@ -704,11 +934,7 @@ static void Install(HMODULE self)
     sprintf_s(g_iniPath, "%s\\SDGundamBA.Ultrawide.ini", folder);
     sprintf_s(g_logPath, "%s\\SDGundamBA.Ultrawide.log", folder);
     DeleteFileA(g_logPath);
-#ifdef TEST_BUILD
-    Log("SD Gundam Battle Alliance ultrawide fix " FIX_VERSION ", test build of " __DATE__);
-#else
     Log("SD Gundam Battle Alliance ultrawide fix " FIX_VERSION ", release build of " __DATE__);
-#endif
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     ReadSettings();
@@ -720,9 +946,6 @@ static void Install(HMODULE self)
         return;
     }
 
-#ifdef TEST_BUILD
-    InstallEarlyTestHooks();
-#endif
     WaitForGameCode(&FindGameCode, Targets, _countof(Targets));
 }
 
