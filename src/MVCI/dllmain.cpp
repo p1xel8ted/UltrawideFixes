@@ -50,9 +50,7 @@ static ResolutionChangeFn g_resolutionChange;
 static ViewPointFn g_viewPoint;
 static LoadMapFn g_loadMap;
 static MenuAnchorsFn g_menuAnchors;
-static volatile float g_uiAspect;
 static volatile bool g_hooked;
-static char g_iniPath[MAX_PATH];
 
 static bool g_monitorResolution;
 static bool g_skipIntro;
@@ -214,7 +212,7 @@ static void ClassName(BYTE* object, char* name, size_t room)
 enum class MenuFit
 {
     Training,
-    UiAspect,
+    Centred,
     FullWidth,
     Hidden,
     ButtonHints,
@@ -271,7 +269,7 @@ static MenuFit FitOf(BYTE* widget, const float* anchors)
 
     char name[128];
     ClassName(widget, name, sizeof(name));
-    MenuFit fit = MenuFit::UiAspect;
+    MenuFit fit = MenuFit::Centred;
     if (NameIn(name, FullWidthMenus, _countof(FullWidthMenus))) fit = MenuFit::FullWidth;
     if (g_skipIntro && NameIn(name, IntroMenus, _countof(IntroMenus))) fit = MenuFit::Hidden;
     if (strncmp(name, "WD_BtnNavi", 10) == 0) fit = MenuFit::ButtonHints;
@@ -288,36 +286,21 @@ static MenuFit FitOf(BYTE* widget, const float* anchors)
     return fit;
 }
 
-// Use the same 16:9 layout for every menu from 32:9 up, even with UIAspect=Auto.
-// Keep the configured shape so it applies again when the window gets narrower.
-static float MenuAspect(LONG width, LONG height)
+// MVCI already fits its artwork on narrower screens. On wide screens the controls
+// and button hints share the same inset, even after the window changes size.
+static float MenuInset(LONG width, LONG height)
 {
-    return width * 9LL >= height * 32LL ? 16.0f / 9.0f : g_uiAspect;
+    if (height <= 0 || width * 9LL <= height * 16LL) return 0;
+    return (1.0f - (16.0f * height) / (9.0f * width)) * 0.5f;
 }
 
-// Says where full-screen menus end up for the current window and UI aspect.
 static void LogMenuArea()
 {
     LONG width = g_windowWidth;
     LONG height = g_windowHeight;
-    if (height <= 0) return;
-    float shape = MenuAspect(width, height);
-
-    float screen = (float)width / (float)height;
-    if (shape <= 0)
-    {
-        Log("Menus: UI aspect Auto, full-screen menus keep the whole %ldx%ld window", width, height);
-    }
-    else if (screen <= shape + 0.01f)
-    {
-        Log("Menus: the %ldx%ld window (%.3f) is not wider than the UI aspect (%.3f), menus left alone", width, height, screen, shape);
-    }
-    else
-    {
-        float side = (1 - shape / screen) / 2;
-        Log("Menus: UI aspect %.3f on a %ldx%ld window (%.3f), full-screen menus kept between %.0f and %.0f pixels across", shape, width, height,
-            screen, side * width, (1 - side) * width);
-    }
+    float side = MenuInset(width, height);
+    Log("Menus: centred 16:9 layout on %ldx%ld, horizontal bounds %.0f to %.0f pixels", width, height,
+        side * width, (1 - side) * width);
 }
 
 static bool HasClass(BYTE* object, const char* expected)
@@ -379,9 +362,7 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
         // The button hints are laid out in a 16:9 box pinned to the top left of the screen. Moving
         // its corner to the left edge of the 16:9 middle puts them back under the menu.
         if (height <= 0 || FitOf(widget, anchors) != MenuFit::ButtonHints) return anchors;
-        float screen = (float)width / (float)height;
-        if (screen <= 16.0f / 9.0f + 0.01f) return anchors;
-        anchors[0] = anchors[2] = (1 - (16.0f / 9.0f) / screen) / 2;
+        anchors[0] = anchors[2] = MenuInset(width, height);
         return anchors;
     }
 
@@ -397,9 +378,7 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
 
     if (fit == MenuFit::FullWidth || fit == MenuFit::ButtonHints || height <= 0) return anchors;
 
-    float shape = MenuAspect(width, height);
-    float screen = (float)width / (float)height;
-    float side = shape > 0 && screen > shape + 0.01f ? (1 - shape / screen) / 2 : 0;
+    float side = MenuInset(width, height);
     if (fit == MenuFit::Training)
     {
         bool placed = PlaceTrainingControls(widget, side);
@@ -416,17 +395,6 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
     anchors[0] = side;
     anchors[2] = 1 - side;
     return anchors;
-}
-
-static void ReadUiAspect()
-{
-    char text[32] = {};
-    float width = 0;
-    float height = 0;
-    GetPrivateProfileStringA("Display", "UIAspect", "16:9", text, sizeof(text), g_iniPath);
-    g_uiAspect = sscanf_s(text, "%f:%f", &width, &height) == 2 && width > 0 && height > 0 ? width / height : 0;
-    Log("Setting UIAspect=%s (%s below 32:9). At 32:9 or wider, menus use 16:9", text, g_uiAspect > 0 ? "custom width" : "Auto");
-    LogMenuArea();
 }
 
 static bool LoadMapHook(void* flow, FString* name, bool fullPath)
@@ -477,22 +445,8 @@ static DWORD WINAPI WatchWindow(LPVOID)
     int presses = 0;
     bool wasPressing = false;
     bool gaveUp = false;
-    FILETIME saved = {};
     for (;;)
     {
-        // UI Aspect applies as soon as the ini is saved.
-        WIN32_FILE_ATTRIBUTE_DATA info;
-        if (GetFileAttributesExA(g_iniPath, GetFileExInfoStandard, &info) && CompareFileTime(&info.ftLastWriteTime, &saved) != 0)
-        {
-            if (saved.dwLowDateTime != 0 || saved.dwHighDateTime != 0)
-            {
-                Log("The ini was saved, reading UIAspect again (the other settings apply at the next start)");
-                ReadUiAspect();
-            }
-
-            saved = info.ftLastWriteTime;
-        }
-
         HWND window = g_window;
         if (window == nullptr || !IsWindow(window))
         {
@@ -605,17 +559,17 @@ static void Install(HMODULE self)
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
-    sprintf_s(g_iniPath, "%s\\MVCI.Ultrawide.ini", folder);
+    char iniPath[MAX_PATH];
+    sprintf_s(iniPath, "%s\\MVCI.Ultrawide.ini", folder);
     sprintf_s(g_logPath, "%s\\MVCI.Ultrawide.log", folder);
     DeleteFileA(g_logPath);
     Log("Marvel vs. Capcom: Infinite ultrawide fix " FIX_VERSION ", release build of " __DATE__);
 
-    bool iniThere = GetFileAttributesA(g_iniPath) != INVALID_FILE_ATTRIBUTES;
-    g_monitorResolution = GetPrivateProfileIntA("Display", "MonitorResolution", 1, g_iniPath) != 0;
-    g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
+    bool iniThere = GetFileAttributesA(iniPath) != INVALID_FILE_ATTRIBUTES;
+    g_monitorResolution = GetPrivateProfileIntA("Display", "MonitorResolution", 1, iniPath) != 0;
+    g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, iniPath) != 0;
     Log("Settings from MVCI.Ultrawide.ini (%s): MonitorResolution=%d, SkipIntro=%d", iniThere ? "found" : "missing, using defaults",
         g_monitorResolution, g_skipIntro);
-    ReadUiAspect();
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
