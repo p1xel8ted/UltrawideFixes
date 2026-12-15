@@ -8,17 +8,8 @@ public static class Patches
 {
     private const float NativeAspect = 16f / 9f;
 
-#if DEBUG
-    // Test runs can pretend the monitor is another size.
-    internal static int TestWidth;
-    internal static int TestHeight;
-
-    private static int MonitorWidth => TestWidth > 0 ? TestWidth : Display.main.systemWidth;
-    private static int MonitorHeight => TestHeight > 0 ? TestHeight : Display.main.systemHeight;
-#else
     private static int MonitorWidth => Display.main.systemWidth;
     private static int MonitorHeight => Display.main.systemHeight;
-#endif
 
     private static float ScreenAspect => (float)Screen.width / Screen.height;
 
@@ -29,6 +20,24 @@ public static class Patches
     }
 
     // ---- Resolution list ----
+
+    // Resolution changes use the selected mode directly, while mode changes look it up in a table.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(VideoSettings), nameof(VideoSettings.OnFullscreenChanged))]
+    public static void VideoSettings_OnFullscreenChanged(VideoSettings __instance) => UseBorderless(__instance);
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(VideoSettings), nameof(VideoSettings.OnResolutionChanged))]
+    public static void VideoSettings_OnResolutionChanged(VideoSettings __instance) => UseBorderless(__instance);
+
+    private static void UseBorderless(VideoSettings __instance)
+    {
+        var mode = __instance._fullscreen;
+        if (mode == null || mode.value != (int)FullScreenMode.ExclusiveFullScreen) return;
+
+        mode.value = (int)FullScreenMode.FullScreenWindow;
+        Plugin.Info($"Replaced exclusive fullscreen with borderless. The game now reports mode {mode.value}.");
+    }
 
     private static int MonitorIndex(VideoSettings settings)
     {
@@ -50,7 +59,16 @@ public static class Patches
     public static void VideoSettings_InitSupportedResolutions(VideoSettings __instance)
     {
         var list = __instance._resolutions;
-        if (list == null || MonitorIndex(__instance) >= 0) return;
+        if (list == null)
+        {
+            Plugin.Warn("The game supplied no resolution list.");
+            return;
+        }
+        if (MonitorIndex(__instance) >= 0)
+        {
+            Plugin.Info($"The game already lists {MonitorWidth}x{MonitorHeight} among {list.Length} resolutions.");
+            return;
+        }
 
         var longer = new Il2CppStructArray<Resolution>(list.Length + 1);
         for (var i = 0; i < list.Length; i++)
@@ -60,7 +78,7 @@ public static class Patches
 
         longer[list.Length] = new Resolution { width = MonitorWidth, height = MonitorHeight, refreshRateRatio = Screen.currentResolution.refreshRateRatio };
         __instance._resolutions = longer;
-        Plugin.Logger.LogInfo($"Added {MonitorWidth}x{MonitorHeight} to the game's resolution list.");
+        Plugin.Info($"Added {MonitorWidth}x{MonitorHeight} to the game's resolution list.");
     }
 
     // The game's default is the biggest size in the list, which can be larger than the monitor.
@@ -71,7 +89,8 @@ public static class Patches
         var index = MonitorIndex(__instance);
         if (index < 0 || __instance.resolutionSetting == null) return;
 
-        __instance.resolutionSetting._defaultValue = index;
+        __instance.resolutionSetting.SetDefaultValue(index);
+        Plugin.Info($"Set the game's default resolution to index {index} ({MonitorWidth}x{MonitorHeight}).");
     }
 
     // On the fix's first run, switch to the monitor's size once the game has loaded its settings, and save it.
@@ -79,26 +98,39 @@ public static class Patches
     [HarmonyPatch(typeof(VideoSettings), nameof(VideoSettings.Load))]
     public static void VideoSettings_Load(VideoSettings __instance)
     {
-        if (Plugin.MonitorResolutionSet.Value) return;
+        if (Plugin.MonitorResolutionSet.Value)
+        {
+            Plugin.Info($"First-run setup is complete. Keeping the saved resolution '{PlayerPrefs.GetString("video/resolution", "unset")}'.");
+            return;
+        }
 
         var setting = __instance.resolutionSetting;
         var index = MonitorIndex(__instance);
         if (setting == null || index < 0)
         {
-            Plugin.Logger.LogWarning("First run: the monitor's size was not found in the game's settings, resolution left alone.");
+            Plugin.Warn("First run: the monitor's size was not found in the game's settings, resolution left alone.");
             return;
         }
 
+        Plugin.Info($"The game loaded resolution index {setting.value}. The monitor is index {index}.");
         setting.value = index;
         setting.Save();
         PlayerPrefs.Save();
+        var expected = $"{MonitorWidth}x{MonitorHeight}";
+        var saved = PlayerPrefs.GetString(setting.id, "");
+        if (setting.value != index || saved != expected)
+        {
+            Plugin.Warn($"First run expected {expected} at index {index}, got '{saved}' at {setting.value}. Will retry on the next load.");
+            return;
+        }
+
         Plugin.MonitorResolutionSet.Value = true;
-        Plugin.Logger.LogInfo($"First run: resolution set to {MonitorWidth}x{MonitorHeight}.");
+        Plugin.Info($"First run: resolution set to {MonitorWidth}x{MonitorHeight}.");
     }
 
     // ---- Canvas scaling ----
 
-    private static readonly Dictionary<int, (CanvasScaler scaler, float match)> Scalers = new();
+    private static readonly Dictionary<int, (CanvasScaler scaler, float match, Vector2 reference)> Scalers = new();
 
     // A few canvases scale by width (or half and half), so on a wide screen they draw too big.
     // On a screen wider than 16:9 they scale by height instead, like the rest of the game's UI.
@@ -106,18 +138,21 @@ public static class Patches
     [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
     public static void CanvasScaler_OnEnable(CanvasScaler __instance)
     {
+        if (__instance.name.Contains("sinai", StringComparison.OrdinalIgnoreCase) ||
+            __instance.transform.root.name.StartsWith("UniverseLib", StringComparison.OrdinalIgnoreCase)) return;
+
         // Each button hint bar has its own canvas, so this is also where they are picked up.
         AddHintBar(__instance.transform);
 
-        if (__instance.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize || __instance.screenMatchMode != CanvasScaler.ScreenMatchMode.MatchWidthOrHeight) return;
+        if (__instance.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize) return;
 
         var canvas = __instance.GetComponent<Canvas>();
-        if (!canvas || !canvas.isRootCanvas) return;
+        if (!canvas || !canvas.isRootCanvas || canvas.renderMode == RenderMode.WorldSpace) return;
 
         var id = __instance.GetInstanceID();
         if (!Scalers.ContainsKey(id))
         {
-            Scalers[id] = (__instance, __instance.matchWidthOrHeight);
+            Scalers[id] = (__instance, __instance.matchWidthOrHeight, __instance.referenceResolution);
         }
 
         ApplyScaler(id);
@@ -125,17 +160,28 @@ public static class Patches
 
     private static void ApplyScaler(int id)
     {
-        var (scaler, match) = Scalers[id];
+        var (scaler, match, reference) = Scalers[id];
         if (!scaler) return;
 
+        var scene = scaler.gameObject.scene.name;
+        var scalable = HudScenes.Contains(scene.ToLowerInvariant()) || scene.Contains("Menu", StringComparison.OrdinalIgnoreCase) || scene == "DialogueHUD";
+        var target = scalable ? reference * (100f / Plugin.UiScale.Value) : reference;
+        if (scaler.referenceResolution != target)
+        {
+            Plugin.Info($"Scaling {scene}/{scaler.name} from {scaler.referenceResolution} to {target} reference pixels.");
+            scaler.referenceResolution = target;
+        }
+
+        if (scaler.screenMatchMode != CanvasScaler.ScreenMatchMode.MatchWidthOrHeight) return;
         var wanted = ScreenAspect > NativeAspect ? 1f : match;
         if (!Mathf.Approximately(scaler.matchWidthOrHeight, wanted))
         {
+            Plugin.Info($"{scene}/{scaler.name} canvas match changed from {scaler.matchWidthOrHeight} to {wanted}.");
             scaler.matchWidthOrHeight = wanted;
         }
     }
 
-    // ---- UI Aspect ----
+    // ---- HUD Aspect ----
 
     // Scenes holding the in-game HUD: health and weapons, currency, run timer, notifications, objectives, boss bar.
     private static readonly string[] HudScenes = ["playerhud", "currencyviewer", "runtimerhud", "notificationhud", "objectivenarrahud", "bosshud"];
@@ -166,10 +212,10 @@ public static class Patches
 
             if (corners < 2)
             {
-                Plugin.Logger.LogWarning("The hub's currency or level gauge was not found, UI Aspect will not move it.");
+                Plugin.Warn("The hub's currency or level gauge was not found, HUD Aspect will not move it.");
             }
 
-            ApplyUiAspect();
+            ApplyHudAspect();
             return;
         }
 
@@ -192,18 +238,19 @@ public static class Patches
 
         if (found == 0)
         {
-            Plugin.Logger.LogWarning($"No HUD found in scene '{scene.name}', UI Aspect will not move it.");
+            Plugin.Warn($"No HUD found in scene '{scene.name}', HUD Aspect will not move it.");
         }
 
-        ApplyUiAspect();
+        ApplyHudAspect();
     }
 
     // The HUD sits at the screen edges. Its anchors are pulled in to the edges of the chosen shape.
-    internal static void ApplyUiAspect()
+    private static void ApplyHudAspect()
     {
-        var aspect = Plugin.UiAspect.Value == "Auto" ? ScreenAspect : Mathf.Min(ScreenAspect, AspectOf(Plugin.UiAspect.Value));
+        var aspect = Plugin.HudAspect.Value == "Auto" ? ScreenAspect : Mathf.Min(ScreenAspect, AspectOf(Plugin.HudAspect.Value));
         var inset = Mathf.Max(0f, (1f - aspect / ScreenAspect) / 2f);
         var span = 1f - 2f * inset;
+        Plugin.Info($"HUD Aspect {Plugin.HudAspect.Value} puts {HudPieces.Count} HUD anchors {inset:P1} from each edge.");
 
         foreach (var (piece, min, max) in HudPieces.Values)
         {
@@ -236,7 +283,7 @@ public static class Patches
         if (!row || LoadingRows.ContainsKey(row.GetInstanceID())) return;
 
         LoadingRows[row.GetInstanceID()] = (row, row.anchorMin, row.anchorMax);
-        Plugin.Logger.LogInfo($"Loading indicator '{row.parent?.name}/{row.name}' kept to 16:9.");
+        Plugin.Info($"Loading indicator '{row.parent?.name}/{row.name}' kept to 16:9.");
         FitLoadingRows();
     }
 
@@ -255,11 +302,11 @@ public static class Patches
 
     private static readonly Dictionary<int, (RectTransform band, Vector2 min, Vector2 max)> BannerBands = new();
 
-    // The band behind the zone name banner ("THE OASIS") stays across the whole screen when UI Aspect pulls the HUD in.
+    // The band behind the zone name banner ("THE OASIS") stays across the whole screen when HUD Aspect pulls the HUD in.
     // The banners are made while playing, so they are looked for each frame while the notification area is up.
     private static void StretchBannerBands()
     {
-        var narrowed = Plugin.UiAspect.Value != "Auto" && ScreenAspect > AspectOf(Plugin.UiAspect.Value) + 0.01f;
+        var narrowed = Plugin.HudAspect.Value != "Auto" && ScreenAspect > AspectOf(Plugin.HudAspect.Value) + 0.01f;
         foreach (var (piece, _, _) in HudPieces.Values)
         {
             if (!piece || piece.name != "NotificationView" || !piece.gameObject.activeInHierarchy) continue;
@@ -319,12 +366,15 @@ public static class Patches
     [HarmonyPatch(typeof(TimelineEvents), nameof(TimelineEvents.Awake))]
     public static void TimelineEvents_Awake(TimelineEvents __instance)
     {
-        if (!Plugin.SkipIntro.Value) return;
-
         var director = __instance.GetComponent<PlayableDirector>();
         var name = director && director.playableAsset ? director.playableAsset.name : "";
         if (name.StartsWith("SplashScreen") || name.StartsWith("SponsorsTraveling"))
         {
+            if (!Plugin.SkipIntro.Value)
+            {
+                Plugin.Info($"Playing {name} because Skip Intro is off.");
+                return;
+            }
             Intros.Add(director);
         }
     }
@@ -347,7 +397,7 @@ public static class Patches
             if (director.time < end)
             {
                 director.time = end;
-                Plugin.Logger.LogInfo($"Skipped '{director.playableAsset.name}' to {end:F1}s.");
+                Plugin.Info($"Skipped '{director.playableAsset.name}' to {end:F1}s.");
             }
 
             Intros.RemoveAt(i);
@@ -377,7 +427,7 @@ public static class Patches
 
     // ---- Post-processing ----
 
-    // The game's own on/off state of each effect, so turning a toggle back on restores it.
+    // Save menu visibility before Clean Menu hides a button.
     private static readonly Dictionary<int, bool> GameStates = new();
 
     private static bool GameState(int id, bool current)
@@ -390,67 +440,130 @@ public static class Patches
         return state;
     }
 
-    private static void SetEffect(VolumeComponent effect, bool on)
+    private static readonly Dictionary<int, (Behaviour controller, bool enabled)> Controllers = new();
+    private static readonly Dictionary<int, (VolumeComponent component, ConfigEntry<string> choice)> Choices = new();
+    private static readonly HashSet<string> Reported = new();
+    private static bool _overrideVolume;
+
+    private static ConfigEntry<string> ChoiceFor(VolumeComponent component)
     {
-        effect.active = on && GameState(effect.GetInstanceID(), effect.active);
+        var id = component.GetInstanceID();
+        if (Choices.TryGetValue(id, out var known) && known.component) return known.choice;
+
+        ConfigEntry<string> choice = component.GetIl2CppType().Name switch
+        {
+            "Bloom" => Plugin.Bloom,
+            "ChromaticAberration" => Plugin.ChromaticAberration,
+            "ColorAdjustments" => Plugin.ColorAdjustments,
+            "DepthOfField" => Plugin.DepthOfField,
+            "FilmGrain" => Plugin.FilmGrain,
+            "Vignette" => Plugin.Vignette,
+            "LiftGammaGain" => Plugin.LiftGammaGain,
+            "ColorCurves" => Plugin.ColorCurves,
+            "ChannelMixer" => Plugin.ChannelMixer,
+            "ShadowsMidtonesHighlights" => Plugin.ShadowsMidtonesHighlights,
+            _ => null
+        };
+        Choices[id] = (component, choice);
+        return choice;
     }
 
-    private static void SetEffect<T>(VolumeProfile profile, bool on) where T : VolumeComponent
+    private sealed class Overrides
     {
-        if (profile.TryGet<T>(out var effect))
+        public readonly List<(VolumeComponent effect, bool active)> States = new();
+        public DepthOfField Depth;
+        public float Aperture;
+        public float Distance;
+        public bool Quality;
+    }
+
+    // Only change the inputs while URP blends this volume. The next camera sees the game's own values.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(VolumeManager), nameof(VolumeManager.OverrideData))]
+    private static void BeforeBlend(Il2CppSystem.Collections.Generic.List<VolumeComponent> __1, out Overrides __state)
+    {
+        __state = null;
+        if (!_overrideVolume || __1 == null) return;
+
+        for (var i = 0; i < __1.Count; i++)
         {
-            SetEffect(effect, on);
+            var effect = __1[i];
+            if (!effect) continue;
+
+            var choice = ChoiceFor(effect);
+            if (choice == null || choice.Value == "Game Default") continue;
+
+            __state ??= new Overrides();
+            var original = effect.active;
+            __state.States.Add((effect, original));
+            effect.active = choice.Value == "On";
+            if (effect.active && choice == Plugin.DepthOfField)
+            {
+                var depth = effect.Cast<DepthOfField>();
+                __state.Depth = depth;
+                __state.Aperture = depth.aperture.value;
+                __state.Distance = depth.focusDistance.value;
+                __state.Quality = depth.highQualitySampling.value;
+                depth.aperture.value = Plugin.DepthOfFieldAperture.Value;
+                depth.focusDistance.value = Plugin.DepthOfFieldFocusDistance.Value;
+                depth.highQualitySampling.value = true;
+            }
+            if (Reported.Add(choice.Definition.Key))
+            {
+                Plugin.Info($"Blending {choice.Definition.Key} with active changed from {original} to {effect.active}.");
+            }
         }
     }
 
-    // The game ships these switched off in every area, so on means switch them on.
-    private static void ForceEffect<T>(VolumeProfile profile, bool on) where T : VolumeComponent
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(VolumeManager), nameof(VolumeManager.OverrideData))]
+    private static void AfterBlend(Overrides __state)
     {
-        if (profile.TryGet<T>(out var effect))
+        if (__state == null) return;
+        foreach (var (effect, active) in __state.States)
         {
-            effect.active = on;
+            effect.active = active;
         }
+        var depth = __state.Depth;
+        if (!depth) return;
+        depth.aperture.value = __state.Aperture;
+        depth.focusDistance.value = __state.Distance;
+        depth.highQualitySampling.value = __state.Quality;
     }
 
-    private static void SetController<T>(bool on) where T : Behaviour
+    private static void SetController<T>(string mode) where T : Behaviour
     {
         foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppType.Of<T>()))
         {
             var controller = o.TryCast<T>();
-            if (!controller) continue;
+            if (!controller || !controller.gameObject.scene.IsValid()) continue;
 
-            controller.enabled = on && GameState(controller.GetInstanceID(), controller.enabled);
+            var id = controller.GetInstanceID();
+            var previous = controller.enabled;
+            if (mode == "Game Default")
+            {
+                if (!Controllers.Remove(id, out var saved) || !saved.controller) continue;
+                controller.enabled = saved.enabled;
+            }
+            else
+            {
+                if (!Controllers.TryGetValue(id, out var saved) || !saved.controller)
+                {
+                    Controllers[id] = (controller, previous);
+                }
+                controller.enabled = mode == "On";
+            }
+
+            Plugin.Info($"{typeof(T).Name} in {controller.gameObject.scene.name} was {previous}, now {controller.enabled} ({mode}).");
         }
     }
 
     internal static void ApplyPostProcessing()
     {
-        foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppType.Of<Volume>()))
-        {
-            var volume = o.TryCast<Volume>();
-            if (!volume) continue;
-
-            var profile = volume.HasInstantiatedProfile() ? volume.profile : volume.sharedProfile;
-            if (!profile) continue;
-
-            SetEffect<Bloom>(profile, Plugin.Bloom.Value);
-            ForceEffect<ChromaticAberration>(profile, Plugin.ChromaticAberration.Value);
-            SetEffect<ColorAdjustments>(profile, Plugin.ColorAdjustments.Value);
-            ForceEffect<FilmGrain>(profile, Plugin.FilmGrain.Value);
-            SetEffect<Vignette>(profile, Plugin.Vignette.Value);
-
-            if (profile.TryGet<DepthOfField>(out var depth))
-            {
-                depth.active = Plugin.DepthOfField.Value;
-                if (Plugin.DepthOfField.Value)
-                {
-                    depth.aperture.value = Plugin.DepthOfFieldAperture.Value;
-                    depth.focusDistance.value = Plugin.DepthOfFieldFocusDistance.Value;
-                    depth.highQualitySampling.value = true;
-                }
-            }
-        }
-
+        Reported.Clear();
+        _overrideVolume = new[] { Plugin.Bloom, Plugin.ChromaticAberration, Plugin.ColorAdjustments, Plugin.DepthOfField, Plugin.FilmGrain, Plugin.Vignette, Plugin.LiftGammaGain, Plugin.ColorCurves, Plugin.ChannelMixer, Plugin.ShadowsMidtonesHighlights }
+            .Any(entry => entry.Value != "Game Default");
+        Plugin.Info(_overrideVolume ? "Applying effect overrides when URP blends each volume." : "All volume effects follow the game.");
         SetController<FogController>(Plugin.Fog.Value);
         SetController<NogaiFogController>(Plugin.Fog.Value);
         SetController<LightShaftController>(Plugin.LightShafts.Value);
@@ -468,7 +581,54 @@ public static class Patches
     public static void MainMenuUIView_OnMainMenuEnter(MainMenuUIView __instance)
     {
         _mainMenu = __instance;
+        FitMainMenu();
         ApplyCleanMenu();
+    }
+
+    private static float MenuAspect => Plugin.UiAspect.Value == "Auto" ? ScreenAspect : Mathf.Min(ScreenAspect, AspectOf(Plugin.UiAspect.Value));
+
+    internal static void RefreshLayout()
+    {
+        foreach (var id in Scalers.Keys.ToArray())
+        {
+            ApplyScaler(id);
+        }
+        ApplyHudAspect();
+        FitMainMenu();
+        FitHintBars();
+        // CanvasScaler updates its rect on the next frame after a live scale change.
+        _menuLayoutFrame = Time.frameCount + 1;
+    }
+
+    // The menu anchors all three groups at the centre of a 1920-wide design.
+    private static readonly Dictionary<int, (RectTransform group, float x)> MenuGroups = new();
+
+    private static void FitMainMenu()
+    {
+        if (!_mainMenu) return;
+
+        var panel = _mainMenu.transform.root.Find("View_MainMenu/Container/Container");
+        if (!panel) return;
+
+        var screen = TopCanvas(panel);
+        if (!screen || screen.rect.width <= 0) return;
+        var spread = Mathf.Max(0, screen.rect.width * MenuAspect / ScreenAspect * 0.5f - 960f);
+        foreach (var name in new[] { "NewsPanel", "Socials", "Menu_Right" })
+        {
+            var group = panel.Find(name)?.GetComponent<RectTransform>();
+            if (!group) continue;
+
+            var id = group.GetInstanceID();
+            if (!MenuGroups.TryGetValue(id, out var saved) || !saved.group)
+            {
+                saved = (group, group.anchoredPosition.x);
+                MenuGroups[id] = saved;
+            }
+            var position = group.anchoredPosition;
+            position.x = saved.x + (name == "Menu_Right" ? spread : -spread);
+            group.anchoredPosition = position;
+            Plugin.Info($"UI Aspect {Plugin.UiAspect.Value} placed {name} at {group.anchoredPosition.x:F0} from centre, originally {saved.x:F0}.");
+        }
     }
 
     private class HintBar
@@ -508,7 +668,7 @@ public static class Patches
             BackgroundMin = background ? background.offsetMin : Vector2.zero,
             BackgroundMax = background ? background.offsetMax : Vector2.zero
         };
-        Plugin.Logger.LogInfo($"Found button hints '{bar.parent?.name}/{bar.name}' in '{bar.gameObject.scene.name}'.");
+        Plugin.Info($"Found button hints '{bar.parent?.name}/{bar.name}' in '{bar.gameObject.scene.name}'.");
     }
 
     // The outermost canvas above this object, which covers the whole screen.
@@ -526,11 +686,11 @@ public static class Patches
         return top;
     }
 
-    // Rows as wide as the screen have their buttons moved in to the middle 16:9. Rows on a 16:9 panel
+    // Full-width rows follow UI Aspect. Rows on a 16:9 panel
     // (the map, the workshop) keep their buttons, and the bar behind them is stretched out to the screen edges.
-    internal static void FitHintBars()
+    private static void FitHintBars()
     {
-        var inset = Mathf.Max(0f, (1f - NativeAspect / ScreenAspect) / 2f);
+        var inset = Mathf.Max(0f, (1f - MenuAspect / ScreenAspect) / 2f);
         foreach (var hint in HintBars.Values)
         {
             var row = hint.Row;
@@ -541,6 +701,7 @@ public static class Patches
             var margin = fullWidth ? Mathf.RoundToInt(rowBox.rect.width * inset) : 0;
             if (row.padding.left != hint.Left + margin || row.padding.right != hint.Right + margin)
             {
+                Plugin.Info($"Button hints in {row.gameObject.scene.name} changed from {row.padding.left}/{row.padding.right} to {hint.Left + margin}/{hint.Right + margin}.");
                 row.padding.left = hint.Left + margin;
                 row.padding.right = hint.Right + margin;
                 LayoutRebuilder.MarkLayoutForRebuild(rowBox);
@@ -579,6 +740,7 @@ public static class Patches
         if (!_mainMenu) return;
 
         var hide = Plugin.CleanMenu.Value;
+        Plugin.Info($"Clean Menu will {(hide ? "hide" : "restore")} the main menu extras.");
         if (_mainMenu.socialsGameObject)
         {
             _mainMenu.socialsGameObject.SetActive(!hide);
@@ -597,12 +759,13 @@ public static class Patches
 
             found = true;
             var go = item.gameObject;
-            go.SetActive(!hide && GameState(go.GetInstanceID(), go.activeSelf));
+            var original = GameState(go.GetInstanceID(), go.activeSelf);
+            go.SetActive(!hide && original);
         }
 
         if (!found)
         {
-            Plugin.Logger.LogWarning("Clean Menu: the news panel and credits button were not found.");
+            Plugin.Warn("Clean Menu: the news panel and credits button were not found.");
         }
     }
 
@@ -648,12 +811,12 @@ public static class Patches
             var button = item.GetComponent<Doozy.Runtime.UIManager.Components.UIButton>();
             if (!button || !button.isActiveAndEnabled) continue;
 
-            Plugin.Logger.LogInfo("Pressing Play on the main menu.");
+            Plugin.Info("Pressing Play on the main menu.");
             button.OnSubmit(new UnityEngine.EventSystems.BaseEventData(UnityEngine.EventSystems.EventSystem.current));
             return;
         }
 
-        Plugin.Logger.LogWarning("Auto Start Game: the Play button was not found on the main menu.");
+        Plugin.Warn("Auto Start Game: the Play button was not found on the main menu.");
     }
 
     // Each step runs once per launch, the first time its screen comes up, the way the player's own press would.
@@ -665,7 +828,7 @@ public static class Patches
             if (UpFor(ref _titleSince, prompt && prompt.activeInHierarchy && !_title.didPressAnyButton))
             {
                 _titlePassed = true;
-                Plugin.Logger.LogInfo("Skipping \"Press any key\".");
+                Plugin.Info("Skipping \"Press any key\".");
                 _title.OnButtonPressed(null);
             }
         }
@@ -684,6 +847,7 @@ public static class Patches
 
     internal static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        Plugin.Info($"Loaded {scene.name} ({mode}) at {Screen.width}x{Screen.height} {Screen.fullScreenMode}.");
         FindHud(scene);
         FindLoadingRows(scene);
         ApplyPostProcessing();
@@ -691,6 +855,8 @@ public static class Patches
 
     private static int _lastWidth;
     private static int _lastHeight;
+    private static FullScreenMode _lastMode;
+    private static int _menuLayoutFrame = -1;
 
     internal static void LateUpdate()
     {
@@ -701,16 +867,26 @@ public static class Patches
         FitHintBars();
         StretchBannerBands();
 
-        if (Screen.width == _lastWidth && Screen.height == _lastHeight) return;
+        if (_menuLayoutFrame >= 0 && Time.frameCount >= _menuLayoutFrame)
+        {
+            _menuLayoutFrame = -1;
+            FitMainMenu();
+        }
+
+        if (Screen.width == _lastWidth && Screen.height == _lastHeight && Screen.fullScreenMode == _lastMode) return;
+
+        _lastMode = Screen.fullScreenMode;
 
         _lastWidth = Screen.width;
         _lastHeight = Screen.height;
+        Plugin.Info($"Game client is {_lastWidth}x{_lastHeight} {Screen.fullScreenMode}.");
+        _menuLayoutFrame = Time.frameCount + 1;
         foreach (var id in Scalers.Keys.ToArray())
         {
             ApplyScaler(id);
         }
 
-        ApplyUiAspect();
+        ApplyHudAspect();
         FitLoadingRows();
     }
 }
