@@ -35,7 +35,9 @@ Rename-Item -LiteralPath (Join-Path $project '__Name__.csproj') -NewName "$Name.
 
 foreach ($file in Get-ChildItem -LiteralPath $project -File) {
     $text = [IO.File]::ReadAllText($file.FullName)
-    $text = $text.Replace('__Name__', $Name).Replace('__Title__', $Title).Replace('__guid__', $Name.ToLowerInvariant())
+    # The project file names the DLL after the title, so keep characters like & out of it.
+    $title = if ($file.Extension -eq '.csproj') { $Title.Replace('&', 'and') } else { $Title }
+    $text = $text.Replace('__Name__', $Name).Replace('__Title__', $title).Replace('__guid__', $Name.ToLowerInvariant())
     [IO.File]::WriteAllText($file.FullName, $text)
 }
 
