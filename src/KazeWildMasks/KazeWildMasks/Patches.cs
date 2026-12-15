@@ -1,279 +1,199 @@
-﻿namespace KazeWildMasks;
+namespace KazeWildMasks;
 
 [HarmonyPatch]
 public static class Patches
 {
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(AspectRatioEnforcer), nameof(AspectRatioEnforcer.Awake))]
-    [HarmonyPatch(typeof(AspectRatioEnforcer), nameof(AspectRatioEnforcer.Update))]
-    [HarmonyPatch(typeof(AspectRatioEnforcer), nameof(AspectRatioEnforcer.EnforceCameraToAspect))]
-    public static void AspectRatioEnforcer_Patch(ref AspectRatioEnforcer __instance)
+    private static int _depth;
+    private static float _minX, _maxX;
+    private static CameraSnapshotData _narrowed;
+    private static bool _resolutionAddLogged;
+
+#if PROBE
+    internal static int TestMonitorWidth, TestMonitorHeight;
+    private static int MonitorWidth => TestMonitorWidth > 0 ? TestMonitorWidth : Display.main.systemWidth;
+    private static int MonitorHeight => TestMonitorHeight > 0 ? TestMonitorHeight : Display.main.systemHeight;
+#else
+    private static int MonitorWidth => Display.main.systemWidth;
+    private static int MonitorHeight => Display.main.systemHeight;
+#endif
+
+    internal const float Native = 16f / 9f;
+    private const float CloudsAspect = 3.6f;
+    internal static float Aspect => Mathf.Max(Native, (float)Screen.width / Screen.height);
+    internal static float HudAspect { get; private set; }
+
+    internal static float AspectOf(string choice)
     {
-        __instance._targetAspect = Plugin.MainAspectRatio;
-        __instance._lastScreenHeight = Plugin.MainHeight;
-        __instance._lastScreenWidth = Plugin.MainWidth;
-        __instance._camera.aspect = Plugin.MainAspectRatio;
-        __instance._camera.pixelRect = new Rect(0f, 0f, Plugin.MainWidth, Plugin.MainHeight);
+        var parts = choice.Split(':');
+        return parts.Length == 2 && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) && float.TryParse(parts[1], out var h) && h > 0f ? w / h : 0f;
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(DefaultParticleSystem), nameof(DefaultParticleSystem.Play))]
-    [HarmonyPatch(typeof(DefaultParticleSystem), nameof(DefaultParticleSystem.GetParticles))]
-    [HarmonyPatch(typeof(DefaultParticleSystem), nameof(DefaultParticleSystem.SetParticles))]
-    public static void DefaultParticleSystem_Play(ref DefaultParticleSystem __instance)
+    internal static void UiAspectChanged()
     {
-        if (__instance.name.Equals("Rain"))
-        {
-            __instance.transform.rotation = Quaternion.Euler(0, 0, 0);
-            __instance.transform.localScale = __instance.transform.localScale with {x = Plugin.PositiveScaleFactor};
-            __instance._particleSystemInstance.maxParticles = 10000;
-            __instance._particleSystemInstance.emissionRate = 1000;
-        }
-
-
-        var fogLeft = GameObject.Find("BackGroundWorld01(Clone)/Sky/Fog Left");
-        fogLeft.gameObject.SetActive(false);
-
-        var fogRight = GameObject.Find("BackGroundWorld01(Clone)/Sky/Fog Right");
-        fogRight.gameObject.SetActive(false);
+        HudAspect = AspectOf(Plugin.UiAspect.Value);
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.CalculateCameraBounds))]
-    public static void CameraManager_FollowPlayer(CameraManager __instance)
-    {
-        var rect = __instance._calculatedRect;
-        var x = rect.x;
-        var y = rect.y;
-        var height = rect.height;
-        var width = height * Plugin.MainAspectRatio;
-        //add 25% to the width so items spawn just outside of aspect ratio
-        width *= 1.25f;
-        rect = new Rect(x, y, width, height);
-        __instance._calculatedRect = rect;
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(GetRect), nameof(GetRect.Invoke))]
-    public static void GetRect_Invoke(ref Rect __result)
-    {
-        var x = __result.x;
-        var y = __result.y;
-        var height = __result.height;
-        var width = height * Plugin.MainAspectRatio;
-        //add 25% to the width so items spawn just outside of aspect ratio
-        width *= 1.25f;
-        __result = new Rect(x, y, width, height);
-    }
-
+    // The game lists a fixed set of 16:9 sizes plus what the monitor reports, and hides anything wider than the widest of those.
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(BonusCompletedHUDState), nameof(BonusCompletedHUDState.StateOnEnable), typeof(GameHUDStates), typeof(Il2CppReferenceArray<Il2CppSystem.Object>))]
-    [HarmonyPatch(typeof(BonusCompletedHUDState), nameof(BonusCompletedHUDState.StateOnEnable), typeof(GameHUDStates), typeof(Il2CppSystem.Object[]))]
-    public static void BonusStageLoadingHud_Show(BonusCompletedHUDState __instance)
+    [HarmonyPatch(typeof(VideoUtility), nameof(VideoUtility.SortResolutions))]
+    public static void VideoUtility_SortResolutions(VideoUtility __instance)
     {
-        __instance.gameObject.TryAddComponent<BonusCompleteScaler>();
+        var sizes = __instance._standardResolutions;
+        if (sizes == null) return;
+
+        var width = MonitorWidth;
+        var height = MonitorHeight;
+        __instance._machineHighestAvailableResolution = Mathf.Max(__instance._machineHighestAvailableResolution, width);
+        for (var i = 0; i < sizes.Count; i++)
+        {
+            if (sizes[i].width == width && sizes[i].height == height) return;
+        }
+
+        sizes.Add(new Resolution { width = width, height = height, refreshRate = Screen.currentResolution.refreshRate });
+        if (_resolutionAddLogged) return;
+
+        _resolutionAddLogged = true;
+        Plugin.Logger.LogInfo($"Added {width}x{height} to the game's resolution list.");
     }
 
-
+    // The game sets a 60 fps limit here as it starts, and again each time the title screen loads.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(CameraDetectableLevelObject), nameof(CameraDetectableLevelObject.CheckIfVisibleByCamera))]
-    public static void CameraDetectableLevelObject_CheckIfVisibleByCamera(ref bool __result)
-    {
-        __result = true;
-    }
-
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(LoadingScreenView), nameof(LoadingScreenView.Awake))]
-    [HarmonyPatch(typeof(LoadingScreenView), nameof(LoadingScreenView.FadeIn))]
-    [HarmonyPatch(typeof(LoadingScreenView), nameof(LoadingScreenView.FadeOut))]
-    [HarmonyPatch(typeof(LoadingScreenView), nameof(LoadingScreenView.PlayLoadingComplete))]
-    public static void LoadingScreenView_Awake(ref LoadingScreenView __instance)
-    {
-        var bg = __instance.transform.FindChild("Canvas/Loading/TransitionCutscene");
-        if (bg)
-        {
-            if (!bg.GetComponent<LoadingScreenScaler>())
-            {
-                bg.gameObject.AddComponent<LoadingScreenScaler>();
-            }
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(UITransitionAnimator), nameof(UITransitionAnimator.UpdateScale))]
-    public static void UITransitionAnimator_UpdateScale(ref UITransitionAnimator __instance)
-    {
-        var bg = __instance.transform.FindChild("Bkg/BG");
-        var r = bg.GetComponent<RectTransform>();
-
-        var y = r.sizeDelta.y;
-        var x = y * Plugin.MainAspectRatio;
-        r.sizeDelta = new Vector2(x, y);
-    }
-
-    private static void ReplaceImage(Image image, string graphic)
-    {
-        var y = image.rectTransform.sizeDelta.y;
-        var x = y * Plugin.MainAspectRatio;
-        image.rectTransform.sizeDelta = new Vector2(x, y);
-
-        var pivot = image.rectTransform.pivot;
-
-        var resourceName = Plugin.MainAspectRatio switch
-        {
-            >= Plugin.SuperWideAspectRatio => $"KazeWildMasks.assets.{graphic}-32-9.png",
-            > Plugin.BaseAspectRatio => $"KazeWildMasks.assets.{graphic}-21-9.png",
-            _ => $"KazeWildMasks.assets.{graphic}-21-9.png"
-        };
-
-        var assembly = Assembly.GetExecutingAssembly();
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-
-        using (var stream = assembly.GetManifestResourceStream(resourceName))
-        {
-            if (stream == null)
-            {
-                Plugin.Logger.LogError($"Embedded image resource not found: {resourceName}");
-                return;
-            }
-
-            var imageData = new byte[stream.Length];
-            _ = stream.Read(imageData, 0, imageData.Length);
-            if (!ImageConversion.LoadImage(texture, imageData))
-            {
-                Plugin.Logger.LogError("Failed to load image data into texture");
-                return;
-            }
-        }
-
-        image.sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), pivot);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
-    public static void CanvasScaler_OnEnable(ref CanvasScaler __instance)
-    {
-        var loading = __instance.transform.FindChild("Loading");
-        if (loading)
-        {
-            var rect = loading.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(Plugin.MainWidth, Plugin.MainHeight);
-        }
-
-        var slots = __instance.transform.FindChild("SlotScreen/ScreenLayout/ButtonArea");
-        if (slots)
-        {
-            slots.localPosition = slots.localPosition with {x = 0};
-        }
-        var splash = __instance.transform.FindChild("Splash");
-        if (splash)
-        {
-            var image = splash.GetComponent<Image>();
-            ReplaceImage(image, "splash");
-        }
-
-        Plugin.UpdateBackgrounds();
-    }
-
-    [HarmonyPrefix]
     [HarmonyPatch(typeof(LogoScreenManager), nameof(LogoScreenManager.SceneAwake))]
-    public static void LogoScreenManager_SceneAwake(ref LogoScreenManager __instance)
+    public static void LogoScreenManager_SceneAwake()
     {
-        var splash = __instance.transform.FindChild("Splash");
-        var image = splash.GetComponent<Image>();
-        ReplaceImage(image, "splash");
-        __instance._logosAnimation = string.Empty;
+        Plugin.ApplyFrameRate();
+        if (Plugin.MonitorResolutionSet.Value) return;
+
+        // First run only: start on the monitor's own resolution. After that the saved choice is left alone.
+        Screen.SetResolution(MonitorWidth, MonitorHeight, Screen.fullScreenMode);
+        Plugin.MonitorResolutionSet.Value = true;
+        Plugin.Logger.LogInfo($"First run: resolution set to {MonitorWidth}x{MonitorHeight}.");
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(AlbumScene), nameof(AlbumScene.SceneStart))]
-    public static void AlbumScene_SceneAwake(ref AlbumScene __instance)
-    {
-        var bg = __instance.transform.FindChild("View/Canvas/Lanes/LanesBackground");
-        var image = bg.GetComponent<Image>();
-
-        var y = image.rectTransform.sizeDelta.y;
-        var x = y * Plugin.MainAspectRatio;
-        image.rectTransform.sizeDelta = new Vector2(x, y);
-
-        var pivot = image.rectTransform.pivot;
-
-        var resourceName = Plugin.MainAspectRatio switch
-        {
-            >= Plugin.SuperWideAspectRatio => "KazeWildMasks.assets.album-32-9.png",
-            > Plugin.BaseAspectRatio => "KazeWildMasks.assets.album-21-9.png",
-            _ => "KazeWildMasks.assets.album-21-9.png"
-        };
-
-        var assembly = Assembly.GetExecutingAssembly();
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-
-        using (var stream = assembly.GetManifestResourceStream(resourceName))
-        {
-            if (stream == null)
-            {
-                Plugin.Logger.LogError($"Embedded image resource not found: {resourceName}");
-                return;
-            }
-
-            var imageData = new byte[stream.Length];
-            _ = stream.Read(imageData, 0, imageData.Length);
-            if (!ImageConversion.LoadImage(texture, imageData))
-            {
-                Plugin.Logger.LogError("Failed to load image data into texture");
-                return;
-            }
-        }
-
-        image.sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), pivot);
-    }
-
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(MenuScene), nameof(MenuScene.SceneStart))]
-    public static void MenuScene_SceneAwake(ref MenuScene __instance)
-    {
-        var sky1 = __instance.transform.FindChild("MenuBackground/SkyGlow");
-        sky1.localScale = sky1.localScale with {x = Plugin.PositiveScaleFactor};
-
-        var sky2 = __instance.transform.FindChild("MenuBackground/Sky");
-        sky2.localScale = sky1.localScale with {x = Plugin.PositiveScaleFactor};
-    }
-
-    [HarmonyPostfix]
-    // [HarmonyPatch(typeof(ResultsHUDState), nameof(ResultsHUDState.Initialize))]
-    // [HarmonyPatch(typeof(ResultsHUDState), nameof(ResultsHUDState.StateInitialize))]
-    [HarmonyPatch(typeof(ResultsHUDState), nameof(ResultsHUDState.Initialize))]
-    public static void ResultsHUDState_Initialize(ref ResultsHUDState __instance)
-    {
-        var bg = __instance.transform.FindChild("TimeTrialResultsScreen/View/BKG");
-        bg.transform.localScale = bg.transform.localScale with {x = Plugin.PositiveScaleFactor};
-    }
-
-
+    // The game calls this to play the logos, and moves on to the title screen when they finish.
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.ShowCutsceneBars))]
-    public static bool GameplayManager_ShowCutsceneBars()
+    [HarmonyPatch(typeof(LogoScreenManager), nameof(LogoScreenManager.PlayLogoAnimation))]
+    public static bool LogoScreenManager_PlayLogoAnimation(LogoScreenManager __instance)
     {
+        if (!Plugin.SkipSplashScreens.Value) return true;
+
+        __instance.AnimationEventChangeLevel();
         return false;
     }
 
+    // Menus are laid out for 16:9 from the screen edges, so each canvas gets a helper that keeps them in the middle.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
+    public static void CanvasScaler_OnEnable(CanvasScaler __instance)
+    {
+        var canvas = __instance.GetComponent<Canvas>();
+        if (!canvas || !canvas.isRootCanvas) return;
+        if (__instance.transform.root.name.StartsWith("UniverseLib")) return;
+
+        // The splash picture and logos are 16:9 art on a 16:9 backing. Those stay as they are.
+        if (__instance.gameObject.scene.name == "Logos") return;
+        if (__instance.GetComponent<CanvasFit>()) return;
+        __instance.gameObject.AddComponent<CanvasFit>();
+    }
+
+    // The game boxes every camera to 16:9 through this. Let it box to the screen's shape instead.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(AspectRatioUtility), nameof(AspectRatioUtility.CalculateRectCamera))]
+    public static void AspectRatioUtility_CalculateRectCamera(ref float p_cameraAspect)
+    {
+        p_cameraAspect = Aspect;
+    }
+
+    // The title screen's sky is a 16:9 picture behind clouds that already run wider.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(KazeScenes.MenuScene), nameof(KazeScenes.MenuScene.SceneStart))]
+    public static void MenuScene_SceneStart(KazeScenes.MenuScene __instance)
+    {
+        Plugin.ApplyFrameRate();
+        foreach (var name in new[] { "MenuBackground/Sky", "MenuBackground/SkyGlow" })
+        {
+            var sky = __instance.transform.Find(name);
+            if (!sky)
+            {
+                Plugin.Logger.LogWarning($"Title screen: {name} not found.");
+                continue;
+            }
+
+            var scale = sky.localScale;
+            scale.x *= Aspect / Native;
+            sky.localScale = scale;
+        }
+
+        // The clouds reach a little past 32:9. Wider than that, stretch them to the edges.
+        var clouds = __instance.transform.Find("MenuBackground/Clouds");
+        if (!clouds || Aspect <= CloudsAspect) return;
+
+        var cloudScale = clouds.localScale;
+        cloudScale.x *= Aspect / CloudsAspect;
+        clouds.localScale = cloudScale;
+    }
+
+    // Levels are drawn at a small 16:9 size and stretched. Widen that size so more of the level shows at the sides.
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PixelPerfectZoomController), nameof(PixelPerfectZoomController.Update))]
-    public static void PixelPerfectZoomController_Update(ref PixelPerfectZoomController __instance)
+    public static void PixelPerfectZoomController_Update(PixelPerfectZoomController __instance)
     {
-        __instance._camera.cropFrameX = false;
-        __instance._camera.cropFrameY = false;
+        var cam = __instance._camera;
+        if (!cam) return;
+        var width = Mathf.RoundToInt(cam.m_RefResolutionY * Aspect);
+        cam.m_RefResolutionX = width - width % 2;
     }
 
+    // The game works out what is on screen from fixed 16:9 numbers. Enemies and pickups wake up from this.
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(LetterboxCamera), nameof(LetterboxCamera.Awake))]
-    [HarmonyPatch(typeof(LetterboxCamera), nameof(LetterboxCamera.Update))]
-    public static void LetterboxCamera_Patches(ref LetterboxCamera __instance)
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.CalculateCameraBounds))]
+    public static void CameraManager_CalculateCameraBounds(CameraManager __instance)
     {
-        __instance._camera.pixelRect = new Rect(0f, 0f, Plugin.MainWidth, Plugin.MainHeight);
-        __instance._camera.aspect = Plugin.MainAspectRatio;
+        var rect = __instance._calculatedRect;
+        var width = rect.height * Aspect;
+        rect.x = rect.center.x - width / 2f;
+        rect.width = width;
+        __instance._calculatedRect = rect;
     }
 
+    // The camera stops half a 16:9 screen short of each end of a level. Move the stops in by the extra half width while it works out where to go.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.CameraFixedUpdate))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.CameraLateUpdate))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.ForceTransitionToCurrentValuesWithoutLerping))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.FollowCustomTarget))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.UnfollowCustomTarget))]
+    public static void CameraManager_NarrowLimits(CameraManager __instance)
+    {
+        if (_depth++ > 0) return;
+        var data = __instance._targetData;
+        if (data == null) return;
+        _narrowed = data;
+        _minX = data.minX;
+        _maxX = data.maxX;
+        var extra = __instance._currentZoom * __instance._cameraDefaultOrtographicSize * (Aspect - Native);
+        var min = _minX + extra;
+        var max = _maxX - extra;
+        if (min > max)
+        {
+            min = max = (_minX + _maxX) / 2f;
+        }
+
+        data.minX = min;
+        data.maxX = max;
+    }
+
+    [HarmonyFinalizer]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.CameraFixedUpdate))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.CameraLateUpdate))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.ForceTransitionToCurrentValuesWithoutLerping))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.FollowCustomTarget))]
+    [HarmonyPatch(typeof(CameraManager), nameof(CameraManager.UnfollowCustomTarget))]
+    public static void CameraManager_RestoreLimits()
+    {
+        if (--_depth > 0 || _narrowed == null) return;
+        _narrowed.minX = _minX;
+        _narrowed.maxX = _maxX;
+        _narrowed = null;
+    }
 }

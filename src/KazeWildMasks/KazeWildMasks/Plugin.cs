@@ -1,6 +1,5 @@
-﻿namespace KazeWildMasks;
+namespace KazeWildMasks;
 
-[Harmony]
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class Plugin : BasePlugin
 {
@@ -8,101 +7,58 @@ public class Plugin : BasePlugin
     private const string PluginName = "Kaze and the Wild Masks Ultra-Wide";
     private const string PluginVersion = "0.1.1";
 
-    private static ConfigEntry<FullScreenMode> FullScreenModeConfig { get; set; }
-    internal static int MainWidth => Display.displays[DisplayToUse.Value].systemWidth;
-    internal static int MainHeight => Display.displays[DisplayToUse.Value].systemHeight;
-    private static int MaxRefresh => Screen.resolutions.Max(a => a.refreshRate);
-    internal static float MainAspectRatio => (float) MainWidth / MainHeight;
-    internal const float BaseAspectRatio = 16f / 9f;
-    internal const float SuperWideAspectRatio = 32f / 9f;
-    internal static float PositiveScaleFactor => MainAspectRatio / BaseAspectRatio;
-    internal static float NegativeScaleFactor => BaseAspectRatio / MainAspectRatio;
-    private static ConfigEntry<bool> RunInBackground { get; set; }
-    private static ConfigEntry<bool> MuteInBackground { get; set; }
-    private static ConfigEntry<int> DisplayToUse { get; set; }
+    private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
+
     internal static ManualLogSource Logger { get; private set; }
+    internal static ConfigEntry<string> UiAspect { get; private set; }
+    internal static ConfigEntry<bool> SkipSplashScreens { get; private set; }
+    internal static ConfigEntry<bool> MonitorResolutionSet { get; private set; }
+    private static ConfigEntry<string> FrameRateLimit { get; set; }
+
+    private const string Unlimited = "Unlimited";
+
+    // Only offer aspects that fit the monitor; wider ones would look the same as Auto.
+    // Auto goes first so a saved value that no longer fits falls back to it.
+    private static string[] AvailableUiAspects()
+    {
+        var displayAspect = Display.main.systemWidth / (float)Display.main.systemHeight;
+        return new[] { "Auto" }.Concat(UiAspects.Where(a => Patches.AspectOf(a) <= displayAspect + 0.01f)).ToArray();
+    }
 
     public override void Load()
     {
-        ClassInjector.RegisterTypeInIl2Cpp<BonusCompleteScaler>();
-        ClassInjector.RegisterTypeInIl2Cpp<LoadingScreenScaler>();
-        ClassInjector.RegisterTypeInIl2Cpp<GenericScaler>();
-        
         Logger = Log;
+#if DEBUG
+        ScreenDump.Start(this);
+#endif
 
-        FullScreenModeConfig = Config.Bind("01. Display", "Full Screen Mode", FullScreenMode.Windowed, new ConfigDescription("Set the full screen mode", null,new ConfigurationManagerAttributes {Order = 101}));
-        FullScreenModeConfig.SettingChanged += (_, _) =>
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the HUD is spread during levels. Auto puts it at the edges of the screen. Menus always stay in the middle.", new AcceptableValueList<string>(AvailableUiAspects())));
+        UiAspect.SettingChanged += (_, _) => Patches.UiAspectChanged();
+        Patches.UiAspectChanged();
+
+        // The game has its own V-Sync option but holds 60 fps whenever that is off.
+        var rates = Screen.resolutions.Select(m => m.refreshRate).Where(r => r > 1).Distinct().OrderByDescending(r => r).Select(r => r.ToString()).ToArray();
+        FrameRateLimit = Config.Bind("01. Display", "Frame Rate Limit", Unlimited, new ConfigDescription("The most frames a second the game draws while its own V-Sync option is off. Without the fix that is 60.", new AcceptableValueList<string>(new[] { Unlimited }.Concat(rates).ToArray())));
+        FrameRateLimit.SettingChanged += (_, _) => ApplyFrameRate();
+
+        SkipSplashScreens = Config.Bind("02. General", "Skip Splash Screens", true, "Skips the logos when the game starts.");
+        MonitorResolutionSet = Config.Bind("99. Internal", "Monitor Resolution Set", false, "Set once the game has been switched to your monitor's resolution. Turn it off to have that done again on the next launch.");
+
+        ClassInjector.RegisterTypeInIl2Cpp<CanvasFit>();
+#if PROBE
+        Probe.Install(this);
+        if (File.Exists(Path.Combine(Paths.BepInExRootPath, "probe-nofix.txt")))
         {
-            UpdateDisplay();
-        };
-
-
-        DisplayToUse = Config.Bind("01. Display", "Display To Use", 0, new ConfigDescription("Display to use", new AcceptableValueList<int>(Display.displays.Select((_, i) => i).ToArray()), new ConfigurationManagerAttributes {Order = 100}));
-        DisplayToUse.SettingChanged += (_, _) =>
-        {
-            UpdateDisplay();
-        };
-        
-        RunInBackground = Config.Bind("02. Misc", "Run In Background", true, new ConfigDescription("Allows the game to run even when not in focus.", null, new ConfigurationManagerAttributes {Order = 99}));
-        RunInBackground.SettingChanged += (_, _) =>
-        {
-            Application.runInBackground = RunInBackground.Value;
-        };
-
-        MuteInBackground = Config.Bind("02. Misc", "Mute In Background", false, new ConfigDescription("Mutes the game's audio when it is not in focus.", null, new ConfigurationManagerAttributes {Order = 98}));
-
-        Application.focusChanged += (Il2CppSystem.Action<bool>) FocusChanged;
-
-        SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>) SceneManagerOnSceneLoaded;
+            Harmony.CreateAndPatchAll(typeof(ProbePatches), PluginGuid);
+            return;
+        }
+#endif
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
         Logger.LogInfo($"Plugin {PluginName} is loaded!");
     }
 
-    private static void FocusChanged(bool focus)
+    internal static void ApplyFrameRate()
     {
-        Application.runInBackground = RunInBackground.Value;
-        var audioSources = Utils.FindIl2CppType<AudioSource>();
-        foreach (var audioSource in audioSources)
-        {
-            audioSource.mute = !focus && MuteInBackground.Value;
-        }
-        
+        Application.targetFrameRate = int.TryParse(FrameRateLimit.Value, out var chosen) ? chosen : -1;
     }
-
-    private static void SceneManagerOnSceneLoaded(Scene a, LoadSceneMode l)
-    {
-        UpdateBackgrounds();
-
-        UpdateDisplay();
-    }
-
-    internal static void UpdateBackgrounds()
-    {
-        foreach (var r in Utils.FindIl2CppType<RectTransform>())
-        {
-            if (r.name.Equals("KazeLogo") || r.name.Equals("Splash")) continue;
-
-            if (r.name.Equals("NegativeImage") || r.name.Equals("BKG") || r.name.Equals("BKG_100%"))
-            {
-                r.gameObject.TryAddComponent<GenericScaler>();
-            }
-            
-            var rectAspect = r.sizeDelta.x / r.sizeDelta.y;
-
-            if (!Mathf.Approximately(rectAspect, BaseAspectRatio)) continue;
-
-            var y = r.sizeDelta.y;
-            var x = y * MainAspectRatio;
-            r.sizeDelta = new Vector2(x, y);
-        }
-
-    }
-    private static void UpdateDisplay()
-    {
-        Display.displays[DisplayToUse.Value].Activate();
-        Screen.SetResolution(MainWidth, MainHeight, FullScreenModeConfig.Value, MaxRefresh);
-        Application.targetFrameRate = MaxRefresh;
-        Time.fixedDeltaTime = 1f / MaxRefresh;
-    }
-
 }

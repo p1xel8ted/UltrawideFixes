@@ -1,19 +1,42 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
-
-    <!--Base Settings-->
     <PropertyGroup>
-
-        <Company>p1xel8ted</Company>
-        <Authors>p1xel8ted</Authors>
-        <IsPackable>false</IsPackable>
-        <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+        <TargetFramework>net6.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Product>Kaze and the Wild Masks Ultra-Wide</Product>
+        <Version>0.1.1</Version>
+        <AssemblyName>$(Product)</AssemblyName>
+        <AssemblyVersion>$(Version)</AssemblyVersion>
+        <FileVersion>$(Version)</FileVersion>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+        <RestoreAdditionalProjectSources>
+            https://api.nuget.org/v3/index.json;
+            https://nuget.bepinex.dev/v3/index.json;
+            https://nuget.samboy.dev/v3/index.json
+        </RestoreAdditionalProjectSources>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-        <NoWarn>CS1591</NoWarn>
-        <Nullable>disable</Nullable>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+        <DebugType>embedded</DebugType>
+        <DebugSymbols>true</DebugSymbols>
+        <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+        <Deterministic>true</Deterministic>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
 
-    <!--Default all references to CopyLocal False.-->
+    <Import Project="../../zip.target"/>
+
+    <ItemGroup>
+        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.755" IncludeAssets="compile"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="$(InteropPath)\*.dll">
+            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
+
+    <!-- Default all references to CopyLocal False -->
     <ItemDefinitionGroup>
         <Reference>
             <Private>False</Private>
@@ -25,70 +48,5 @@
             <Private>False</Private>
         </PackageReference>
     </ItemDefinitionGroup>
-
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-        <DebugType>portable</DebugType>
-    </PropertyGroup>
-    <PropertyGroup>
-        <OutputPath>$(BepInExPluginsPath)</OutputPath>
-    </PropertyGroup>
-
-    <PropertyGroup>
-        <TargetFramework>net6.0</TargetFramework>
-        <AssemblyName>KazeWildMasks</AssemblyName>
-        <Description>Kaze Wild Masks</Description>
-        <Version>0.1.1</Version>
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <LangVersion>latest</LangVersion>
-        <RestoreAdditionalProjectSources>
-            https://api.nuget.org/v3/index.json;
-            https://nuget.bepinex.dev/v3/index.json;
-            https://nuget.samboy.dev/v3/index.json
-        </RestoreAdditionalProjectSources>
-        <RootNamespace>KazeWildMasks</RootNamespace>
-    </PropertyGroup>
-
-  <Import Project="../../zip.target"/>
-  
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-      <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
-    </PropertyGroup>
-
-    <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
-      <DefineConstants>TRACE;BepInEx_IL2CPP</DefineConstants>
-    </PropertyGroup>
-
-    <ItemGroup>
-        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile"/>
-    </ItemGroup>
-
-    <ItemGroup>
-      <Folder Include="assets\" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <None Remove="assets\album-21-9.jpg" />
-      <None Remove="assets\album-32-9.jpg" />
-      <None Remove="assets\splash-21-9.jpg" />
-      <None Remove="assets\splash-32-9.jpg" />
-      <None Remove="assets\tree-21-9.png" />
-      <None Remove="assets\tree-32-9.png" />
-      <None Remove="assets\splash-21-9.png" />
-      <EmbeddedResource Include="assets\splash-21-9.png" />
-      <None Remove="assets\splash-32-9.png" />
-      <EmbeddedResource Include="assets\splash-32-9.png" />
-      <None Remove="assets\album-21-9.png" />
-      <EmbeddedResource Include="assets\album-21-9.png" />
-      <None Remove="assets\album-32-9.png" />
-      <EmbeddedResource Include="assets\album-32-9.png" />
-    </ItemGroup>
-
-   
-
-    <ItemGroup>
-        <Reference Include="$(InteropPath)\*.dll">
-            <HintPath>$(InteropPath)\%(Filename)%(Extension)</HintPath>
-        </Reference>
-    </ItemGroup>
 
 </Project>
