@@ -3,7 +3,7 @@
     <PropertyGroup>
         <TargetFramework>netstandard2.1</TargetFramework>
         <Product>Wild Woods Ultra-Wide</Product>
-        <Version>0.1.1</Version>
+        <Version>0.1.2</Version>
         <!-- Same file name as the first release, so an update replaces the old DLL. -->
         <AssemblyName>WildWoods</AssemblyName>
         <AssemblyVersion>$(Version)</AssemblyVersion>
