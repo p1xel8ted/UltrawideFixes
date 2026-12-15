@@ -1,35 +1,34 @@
 #include <windows.h>
 #include <cmath>
-#include <cstdarg>
-#include <cstdio>
-#include <cstring>
 #include <cwchar>
 #include "minhook/include/MinHook.h"
+#include "../Native/NativeFix.h"
 
-// Places in the game's code, with the bytes each one starts with. The bytes are checked before
-// anything is changed, so a game update leaves the game alone instead of crashing it.
-struct Target
-{
-    DWORD rva;
-    BYTE start[8];
-};
+#define FIX_VERSION "0.1.2"
 
 // Runs every console command the game sends. The game applies its resolution with r.SetRes.
-static const Target ConsoleCommand = { 0x17F2600, { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x49, 0x8B } };
+static Target ConsoleCommand = { "console commands", "40 53 48 83 EC 30 49 8B C0 48 8B DA 4D 85 C0 75 ? 33 D2 E8 ? ? ? ? 48 85 C0 74 ? 4C 8B 10" };
 // The engine's own resolution change (width, height, window mode), used at start-up and by Alt+Enter.
-static const Target ResolutionChange = { 0x1A8F490, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
+static Target ResolutionChange = { "resolution change", "48 89 5C 24 ? 48 89 74 24 ? 48 89 7C 24 ? 4C 89 74 24 ? 55 48 8B EC 48 83 EC 60 33 DB" };
 // Hands the engine the camera's view to build the picture from. The battle HUD reads the camera's
 // angle elsewhere and must keep the 16:9 value or it ends up outside the screen.
-static const Target ViewPoint = { 0x181BC20, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C } };
+static Target ViewPoint = { "camera view", "48 89 5C 24 ? 48 89 6C 24 ? 56 57 41 56 48 83 EC 30 45 8B F0" };
 // Where that view keeps its angle, and the switch that holds it to 16:9 with bars at the sides
 // (menus, loading, cutscenes).
 static const DWORD ViewAngle = 0x18;
 static const DWORD ViewLockedTo169 = 0x2C;
 // The game's map loading. The first map it asks for comes after the logos.
-static const Target LoadMap = { 0x3F6180, { 0x4C, 0x8B, 0xDC, 0x55, 0x56, 0x57, 0x41, 0x54 } };
+static Target LoadMap = { "map loading", "4C 8B DC 55 56 57 41 54 49 8D 6B ? 48 81 EC B8 00 00 00 8B 41 40 45 33 E4" };
 
 // Hands the engine the screen area a menu widget is stretched over, every frame.
-static const Target MenuAnchors = { 0x120F470, { 0x0F, 0x10, 0x81, 0xE0, 0x01, 0x00, 0x00, 0x48 } };
+static Target MenuAnchors = { "menu area", "0F 10 81 E0 01 00 00 48 8B C2 0F 11 02 C3" };
+// A line of engine code that reads its list of names: mov rdi, [list]. The list's address is read
+// out of it.
+static Target NameListUse = { "name list", "48 8B 3D ? ? ? ? 48 85 FF 75 ? B9 08 04 00 00" };
+
+// UCanvasPanelSlot::SetAnchors updates both the saved anchors and the live Slate slot.
+static Target SetSlotAnchors = { "canvas slot anchors", "48 81 EC 98 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 80 00 00 00 0F 10 02 0F 11 41 ? 48 8B 49 ? 48 85 C9 74 54 0F 10 02" };
+static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors };
 
 // The engine's text string: the letters, how many are used including the ending zero, and room.
 struct FString
@@ -44,19 +43,16 @@ typedef void (*ResolutionChangeFn)(unsigned int width, unsigned int height, int 
 typedef void (*ViewPointFn)(void* player, BYTE* view, int stereo);
 typedef bool (*LoadMapFn)(void* flow, FString* name, bool fullPath);
 typedef float* (*MenuAnchorsFn)(BYTE* widget, float* anchors);
-typedef void (WINAPI* GetTimeFn)(LPFILETIME time);
 
-static BYTE* g_base;
+static BYTE* g_nameList;
 static ConsoleCommandFn g_consoleCommand;
 static ResolutionChangeFn g_resolutionChange;
 static ViewPointFn g_viewPoint;
 static LoadMapFn g_loadMap;
 static MenuAnchorsFn g_menuAnchors;
-static GetTimeFn g_getTime;
 static volatile float g_uiAspect;
-static bool g_installed;
+static volatile bool g_hooked;
 static char g_iniPath[MAX_PATH];
-static char g_logPath[MAX_PATH];
 
 static bool g_monitorResolution;
 static bool g_skipIntro;
@@ -66,26 +62,6 @@ static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
 
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%6.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
-
 static wchar_t g_command[64];
 
 // Swaps the size in the game's r.SetRes for the monitor's, as the game's own list only offers 16:9
@@ -93,12 +69,18 @@ static wchar_t g_command[64];
 static bool ChangedSizeCommand(FString* command, FString& changed)
 {
     if (command == nullptr || command->letters == nullptr) return false;
+
+    Log("Game console command: %ls", command->letters);
     if (_wcsnicmp(command->letters, L"r.setres ", 9) != 0) return false;
 
     unsigned int width = 0;
     unsigned int height = 0;
     wchar_t mode[8] = {};
-    if (swscanf_s(command->letters + 9, L"%ux%u%7s", &width, &height, mode, (unsigned)_countof(mode)) < 2) return false;
+    if (swscanf_s(command->letters + 9, L"%ux%u%7s", &width, &height, mode, (unsigned)_countof(mode)) < 2)
+    {
+        Log("Resolution command could not be read, left as it is");
+        return false;
+    }
 
     unsigned int newWidth = width;
     unsigned int newHeight = height;
@@ -111,19 +93,25 @@ static bool ChangedSizeCommand(FString* command, FString& changed)
     }
 
     bool exclusive = _wcsicmp(mode, L"f") == 0;
-    if (newWidth == width && newHeight == height && !exclusive) return false;
+    if (newWidth == width && newHeight == height && !exclusive)
+    {
+        Log("Game asked for %ux%u%ls, left as it is (%s)", width, height, mode, g_monitorResolution ? "already the monitor's size" : "MonitorResolution is off");
+        return false;
+    }
 
     swprintf_s(g_command, L"r.SetRes %ux%u%s", newWidth, newHeight, exclusive ? L"wf" : mode);
     changed.letters = g_command;
     changed.count = (int)wcslen(g_command) + 1;
     changed.room = changed.count;
-    Log("Game asked for %ux%u%ls, using %ux%u%ls", width, height, mode, newWidth, newHeight, exclusive ? L"wf" : mode);
+    Log("Game asked for %ux%u%ls, using %ux%u%ls (MonitorResolution %d%s)", width, height, mode, newWidth, newHeight, exclusive ? L"wf" : mode,
+        g_monitorResolution, exclusive ? ", fullscreen made borderless" : "");
     return true;
 }
 
-// Window mode 0 is exclusive fullscreen, 1 borderless.
+// Window mode 0 is exclusive fullscreen, 1 borderless, 2 a window.
 static void ResolutionChangeHook(unsigned int width, unsigned int height, int mode)
 {
+    Log("Engine resolution change: %ux%u, mode %d (%s)", width, height, mode, mode == 0 ? "fullscreen" : mode == 1 ? "borderless" : "window");
     if (mode == 0)
     {
         Log("Engine asked for %ux%u fullscreen, using borderless", width, height);
@@ -145,6 +133,32 @@ static void ConsoleCommandHook(void* world, FString* command, void* player)
     g_consoleCommand(world, command, player);
 }
 
+// One line whenever what happens to the camera changes, not one per frame.
+static void LogCamera(bool held, bool flat, LONG width, LONG height, float angle, float widened)
+{
+    static int lines;
+    static LONG lastWidth = -1;
+    static LONG lastHeight = -1;
+    static int lastKind = -1;
+    int kind = (held ? 1 : 0) | (flat ? 2 : 0) | (widened != angle ? 4 : 0);
+    if (kind == lastKind && width == lastWidth && height == lastHeight) return;
+
+    lastKind = kind;
+    lastWidth = width;
+    lastHeight = height;
+    if (lines >= 400) return;
+    if (++lines == 400)
+    {
+        Log("Camera: 400 changes logged, no more camera lines");
+        return;
+    }
+
+    const char* did = held && flat ? "left alone, this map's backdrop is a flat 16:9 picture"
+        : widened != angle ? "widened" : "angle kept, the window is not wider than 16:9";
+    Log("Camera: game angle %.2f, %s, window %ldx%ld: %s%s, angle used %.2f", angle, held ? "held to 16:9 by the game" : "not held to 16:9",
+        width, height, held && !flat ? "16:9 hold removed, " : "", did, widened);
+}
+
 // The game's camera angle is a 16:9 width. On a wider screen the picture gets the angle that
 // keeps the 16:9 height and shows more at the sides, cutscenes included. Story cutscenes and
 // character select keep the game's 16:9: their backdrops are flat pictures whose edges show when
@@ -152,32 +166,39 @@ static void ConsoleCommandHook(void* world, FString* command, void* player)
 static void ViewPointHook(void* player, BYTE* view, int stereo)
 {
     g_viewPoint(player, view, stereo);
-    if ((view[ViewLockedTo169] & 1) != 0 && g_flatScenes) return;
-    view[ViewLockedTo169] &= ~1;
-
     LONG width = g_windowWidth;
     LONG height = g_windowHeight;
+    float* fov = (float*)(view + ViewAngle);
+    bool held = (view[ViewLockedTo169] & 1) != 0;
+    bool flat = g_flatScenes;
+    if (held && flat)
+    {
+        LogCamera(held, flat, width, height, *fov, *fov);
+        return;
+    }
+
+    view[ViewLockedTo169] &= ~1;
     if (height <= 0) return;
 
+    float angle = *fov;
     float wider = ((float)width / (float)height) / (16.0f / 9.0f);
-    if (wider <= 1.005f) return;
+    if (wider > 1.005f)
+    {
+        const float radians = 3.14159265f / 180.0f;
+        *fov = 2.0f * atanf(tanf(angle * radians / 2.0f) * wider) / radians;
+    }
 
-    const float radians = 3.14159265f / 180.0f;
-    float* fov = (float*)(view + ViewAngle);
-    *fov = 2.0f * atanf(tanf(*fov * radians / 2.0f) * wider) / radians;
+    LogCamera(held, flat, width, height, angle, *fov);
 }
 
 // The engine's list of names. A game object keeps its class at 0x10 and a name's number at 0x18.
-static const DWORD NameList = 0x35CAFD0;
-
-static void ClassName(BYTE* object, char* name, size_t room)
+static void ObjectName(BYTE* object, char* name, size_t room)
 {
     name[0] = '\0';
-    BYTE* type = *(BYTE**)(object + 0x10);
-    BYTE*** chunks = *(BYTE****)(g_base + NameList);
-    if (type == nullptr || chunks == nullptr) return;
+    BYTE*** chunks = *(BYTE****)g_nameList;
+    if (object == nullptr || chunks == nullptr) return;
 
-    int index = *(int*)(type + 0x18);
+    int index = *(int*)(object + 0x18);
     BYTE** chunk = chunks[index / 0x4000];
     BYTE* entry = chunk != nullptr ? chunk[index % 0x4000] : nullptr;
     if (entry == nullptr) return;
@@ -185,8 +206,14 @@ static void ClassName(BYTE* object, char* name, size_t room)
     else strncpy_s(name, room, (char*)(entry + 0x10), _TRUNCATE);
 }
 
+static void ClassName(BYTE* object, char* name, size_t room)
+{
+    ObjectName(*(BYTE**)(object + 0x10), name, room);
+}
+
 enum class MenuFit
 {
+    Training,
     UiAspect,
     FullWidth,
     Hidden,
@@ -231,10 +258,10 @@ static void WatchTitle(BYTE* widget)
     BYTE* type = *(BYTE**)(widget + 0x10);
     if (type == nullptr || (type != g_fadeType && type != g_mainMenuType)) return;
     g_titleOver = true;
-    Log("Title screen over");
+    Log("Title screen over after %.1f seconds: the %s showed", (GetTickCount64() - g_titleShownAt) / 1000.0, type == g_fadeType ? "fade" : "main menu");
 }
 
-static MenuFit FitOf(BYTE* widget)
+static MenuFit FitOf(BYTE* widget, const float* anchors)
 {
     BYTE* type = *(BYTE**)(widget + 0x10);
     for (int i = 0; i < g_menuKindCount; i++)
@@ -248,18 +275,98 @@ static MenuFit FitOf(BYTE* widget)
     if (NameIn(name, FullWidthMenus, _countof(FullWidthMenus))) fit = MenuFit::FullWidth;
     if (g_skipIntro && NameIn(name, IntroMenus, _countof(IntroMenus))) fit = MenuFit::Hidden;
     if (strncmp(name, "WD_BtnNavi", 10) == 0) fit = MenuFit::ButtonHints;
+    if (strcmp(name, "WD_PauseMenu_Training_C") == 0) fit = MenuFit::Training;
 
     if (strcmp(name, "WD_Fade_C") == 0) g_fadeType = type;
     if (strcmp(name, "WD_MainMenu_C") == 0) g_mainMenuType = type;
 
-    Log("Menu %s: %s", name, fit == MenuFit::Hidden ? "hidden" : fit == MenuFit::FullWidth ? "full width"
-        : fit == MenuFit::ButtonHints ? "button hints" : "UI aspect");
+    Log("Menu %s (game area %.2f %.2f to %.2f %.2f, window %ldx%ld): %s", name, anchors[0], anchors[1], anchors[2], anchors[3],
+        g_windowWidth, g_windowHeight, fit == MenuFit::Hidden ? "start-up logo, hidden" : fit == MenuFit::FullWidth ? "kept full width"
+        : fit == MenuFit::ButtonHints ? "button hints, aligned with the 16:9 middle" : "uses the current menu area");
     if (g_menuKindCount < _countof(g_menuKinds)) g_menuKinds[g_menuKindCount++] = { type, fit };
     WatchTitle(widget);
     return fit;
 }
 
-// Menus added across the whole screen are held to the UI Aspect shape in the middle.
+// Use the same 16:9 layout for every menu from 32:9 up, even with UIAspect=Auto.
+// Keep the configured shape so it applies again when the window gets narrower.
+static float MenuAspect(LONG width, LONG height)
+{
+    return width * 9LL >= height * 32LL ? 16.0f / 9.0f : g_uiAspect;
+}
+
+// Says where full-screen menus end up for the current window and UI aspect.
+static void LogMenuArea()
+{
+    LONG width = g_windowWidth;
+    LONG height = g_windowHeight;
+    if (height <= 0) return;
+    float shape = MenuAspect(width, height);
+
+    float screen = (float)width / (float)height;
+    if (shape <= 0)
+    {
+        Log("Menus: UI aspect Auto, full-screen menus keep the whole %ldx%ld window", width, height);
+    }
+    else if (screen <= shape + 0.01f)
+    {
+        Log("Menus: the %ldx%ld window (%.3f) is not wider than the UI aspect (%.3f), menus left alone", width, height, screen, shape);
+    }
+    else
+    {
+        float side = (1 - shape / screen) / 2;
+        Log("Menus: UI aspect %.3f on a %ldx%ld window (%.3f), full-screen menus kept between %.0f and %.0f pixels across", shape, width, height,
+            screen, side * width, (1 - side) * width);
+    }
+}
+
+static bool HasClass(BYTE* object, const char* expected)
+{
+    if (!object) return false;
+    char name[128];
+    ClassName(object, name, sizeof(name));
+    return strcmp(name, expected) == 0;
+}
+
+// The root clips WD_PauseCommon. Leave both full width and move only the controls
+// pinned to the left. The footer, page buttons and arrows already follow the centre.
+static bool PlaceTrainingControls(BYTE* widget, float side)
+{
+    if (!Found(SetSlotAnchors)) return false;
+    const unsigned offset = SetSlotAnchors.at[31]; // movups [rcx + disp8], xmm0
+    if (offset < 0x38 || offset > 0x50 || offset % 4 != 0) return false;
+    // UE 4.15 UUserWidget::WidgetTree, UWidgetTree::RootWidget, UPanelWidget::Slots.
+    BYTE* tree = *(BYTE**)(widget + 0x190);
+    if (!tree) return false;
+    BYTE* root = *(BYTE**)(tree + 0x28);
+    if (!HasClass(root, "CanvasPanel")) return false;
+    BYTE** slots = *(BYTE***)(root + 0x118);
+    int count = *(int*)(root + 0x120);
+    if (!slots || count < 3 || count > 128) return false;
+    BYTE* controls[3] = {};
+    for (int i = 0; i < count; ++i)
+    {
+        BYTE* slot = slots[i];
+        if (!HasClass(slot, "CanvasPanelSlot")) continue;
+        char name[128];
+        ObjectName(*(BYTE**)(slot + 0x30), name, sizeof(name));
+        if (strcmp(name, "CanvasPanel_Menu0") == 0) controls[0] = slot;
+        if (strcmp(name, "CanvasPanel_Sub") == 0) controls[1] = slot;
+        if (strcmp(name, "WD_OptionListCursor") == 0) controls[2] = slot;
+    }
+    if (!controls[0] || !controls[1] || !controls[2]) return false;
+    float bounds[] = { side, 0, side, 0 };
+    using SetAnchorsFn = void (*)(BYTE*, const float*);
+    for (BYTE* slot : controls)
+    {
+        const float* current = (const float*)(slot + offset);
+        if (current[0] == side && current[2] == side) continue;
+        ((SetAnchorsFn)SetSlotAnchors.at)(slot, bounds);
+    }
+    return true;
+}
+
+// Centre full-screen menus inside the effective menu area.
 static float* MenuAnchorsHook(BYTE* widget, float* anchors)
 {
     g_menuAnchors(widget, anchors);
@@ -271,7 +378,7 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
     {
         // The button hints are laid out in a 16:9 box pinned to the top left of the screen. Moving
         // its corner to the left edge of the 16:9 middle puts them back under the menu.
-        if (height <= 0 || FitOf(widget) != MenuFit::ButtonHints) return anchors;
+        if (height <= 0 || FitOf(widget, anchors) != MenuFit::ButtonHints) return anchors;
         float screen = (float)width / (float)height;
         if (screen <= 16.0f / 9.0f + 0.01f) return anchors;
         anchors[0] = anchors[2] = (1 - (16.0f / 9.0f) / screen) / 2;
@@ -280,7 +387,7 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
 
     if (anchors[0] != 0 || anchors[1] != 0 || anchors[2] != 1 || anchors[3] != 1) return anchors;
 
-    MenuFit fit = FitOf(widget);
+    MenuFit fit = FitOf(widget, anchors);
     if (fit == MenuFit::Hidden)
     {
         anchors[2] = 0;
@@ -288,13 +395,24 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
         return anchors;
     }
 
-    float shape = g_uiAspect;
-    if (fit == MenuFit::FullWidth || fit == MenuFit::ButtonHints || shape <= 0 || height <= 0) return anchors;
+    if (fit == MenuFit::FullWidth || fit == MenuFit::ButtonHints || height <= 0) return anchors;
 
+    float shape = MenuAspect(width, height);
     float screen = (float)width / (float)height;
-    if (screen <= shape + 0.01f) return anchors;
-
-    float side = (1 - shape / screen) / 2;
+    float side = shape > 0 && screen > shape + 0.01f ? (1 - shape / screen) / 2 : 0;
+    if (fit == MenuFit::Training)
+    {
+        bool placed = PlaceTrainingControls(widget, side);
+        static float last = -1;
+        static bool worked;
+        if (last != side || worked != placed)
+        {
+            Log("Training pause: %s, controls start at %.3f", placed ? "full-width shading" : "slot setter or controls unavailable, using menu width", side);
+            last = side;
+            worked = placed;
+        }
+        if (placed) return anchors;
+    }
     anchors[0] = side;
     anchors[2] = 1 - side;
     return anchors;
@@ -307,27 +425,29 @@ static void ReadUiAspect()
     float height = 0;
     GetPrivateProfileStringA("Display", "UIAspect", "16:9", text, sizeof(text), g_iniPath);
     g_uiAspect = sscanf_s(text, "%f:%f", &width, &height) == 2 && width > 0 && height > 0 ? width / height : 0;
-    Log("UI aspect: %s", g_uiAspect > 0 ? text : "Auto");
+    Log("Setting UIAspect=%s (%s below 32:9). At 32:9 or wider, menus use 16:9", text, g_uiAspect > 0 ? "custom width" : "Auto");
+    LogMenuArea();
 }
 
 static bool LoadMapHook(void* flow, FString* name, bool fullPath)
 {
+    const wchar_t* map = name != nullptr && name->letters != nullptr ? name->letters : L"";
     if (!g_introOver)
     {
         g_introOver = true;
-        if (g_skipIntro) Log("Logos over");
+        Log("Logos over: the game asked for its first map");
     }
 
     // The "press any button" screen opens with the Title map.
-    if (g_skipIntro && g_titleShownAt == 0 && name != nullptr && name->letters != nullptr && _wcsicmp(name->letters, L"Title") == 0)
+    if (g_skipIntro && g_titleShownAt == 0 && _wcsicmp(map, L"Title") == 0)
     {
         g_titleShownAt = GetTickCount64();
-        Log("Title screen");
+        Log("Title screen: pressing Enter until the fade or the main menu shows");
     }
 
     // The maps the story cutscenes and character and stage select play in.
-    g_flatScenes = name != nullptr && name->letters != nullptr
-        && (_wcsicmp(name->letters, L"MoviePlay") == 0 || _wcsicmp(name->letters, L"CharaSelect") == 0);
+    g_flatScenes = _wcsicmp(map, L"MoviePlay") == 0 || _wcsicmp(map, L"CharaSelect") == 0;
+    Log("Map loading: %ls%s", map, g_flatScenes ? " (flat 16:9 backdrops, cameras the game holds to 16:9 stay held)" : "");
 
     return g_loadMap(flow, name, fullPath);
 }
@@ -352,8 +472,11 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
 // sees the key held.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
+    LogGameAndSystem();
     UINT scan = MapVirtualKeyA(VK_RETURN, MAPVK_VK_TO_VSC);
     int presses = 0;
+    bool wasPressing = false;
+    bool gaveUp = false;
     FILETIME saved = {};
     for (;;)
     {
@@ -361,7 +484,12 @@ static DWORD WINAPI WatchWindow(LPVOID)
         WIN32_FILE_ATTRIBUTE_DATA info;
         if (GetFileAttributesExA(g_iniPath, GetFileExInfoStandard, &info) && CompareFileTime(&info.ftLastWriteTime, &saved) != 0)
         {
-            if (saved.dwLowDateTime != 0 || saved.dwHighDateTime != 0) ReadUiAspect();
+            if (saved.dwLowDateTime != 0 || saved.dwHighDateTime != 0)
+            {
+                Log("The ini was saved, reading UIAspect again (the other settings apply at the next start)");
+                ReadUiAspect();
+            }
+
             saved = info.ftLastWriteTime;
         }
 
@@ -374,16 +502,38 @@ static DWORD WINAPI WatchWindow(LPVOID)
         }
 
         RECT client = {};
-        if (window != nullptr && GetClientRect(window, &client))
+        if (window != nullptr && GetClientRect(window, &client) && client.bottom > 0)
         {
+            bool first = g_windowHeight == 0;
+            bool changed = client.right != g_windowWidth || client.bottom != g_windowHeight;
             g_windowWidth = client.right;
             g_windowHeight = client.bottom;
+            if (first) LogWhatIsLoaded();
+            if (changed)
+            {
+                Log("Game resolution: %ldx%ld (%.3f), %s", client.right, client.bottom, (double)client.right / client.bottom,
+                    (GetWindowLongA(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION ? "in a window" : "no window border");
+                LogMenuArea();
+            }
         }
 
         // Gives up on the title screen after 15 seconds in case it ignores the presses.
         ULONGLONG titleShownAt = g_titleShownAt;
-        bool onTitle = titleShownAt != 0 && !g_titleOver && GetTickCount64() - titleShownAt < 15000;
-        bool pressing = g_skipIntro && (!g_introOver || onTitle);
+        bool titleUp = titleShownAt != 0 && !g_titleOver;
+        bool onTitle = titleUp && GetTickCount64() - titleShownAt < 15000;
+        bool pressing = g_hooked && g_skipIntro && (!g_introOver || onTitle);
+        if (titleUp && !onTitle && !gaveUp)
+        {
+            gaveUp = true;
+            Log("Title screen: still up after 15 seconds of presses, giving up on it");
+        }
+
+        if (pressing != wasPressing)
+        {
+            wasPressing = pressing;
+            if (pressing) Log("Skip intro: pressing Enter %s", g_introOver ? "on the title screen" : "through the logos");
+            else Log("Skip intro: stopped pressing Enter after %d presses", (presses + 1) / 2);
+        }
 
         // A last key up after pressing stops, so Enter is never left held.
         if (window != nullptr && (pressing || presses % 2 == 1))
@@ -397,48 +547,57 @@ static DWORD WINAPI WatchWindow(LPVOID)
     }
 }
 
-static bool StartsAsExpected(const Target& target)
-{
-    return memcmp(g_base + target.rva, target.start, sizeof(target.start)) == 0;
-}
-
-static bool CodeIsReadable()
-{
-    return StartsAsExpected(ConsoleCommand) && StartsAsExpected(ViewPoint) && StartsAsExpected(LoadMap);
-}
-
-template <typename T>
-static bool Hook(const Target& target, T replacement, T* original)
-{
-    void* address = g_base + target.rva;
-    return MH_CreateHook(address, (void*)replacement, (void**)original) == MH_OK && MH_EnableHook(address) == MH_OK;
-}
-
 static void InstallGameHooks()
 {
-    g_installed = true;
-    bool hooked = Hook(ConsoleCommand, &ConsoleCommandHook, &g_consoleCommand) && Hook(ViewPoint, &ViewPointHook, &g_viewPoint)
-        && Hook(LoadMap, &LoadMapHook, &g_loadMap);
-    Log("Game code hooks: %s", hooked ? "on" : "could not be set up");
-    if (!hooked) return;
+    LogTargets(Targets, _countof(Targets));
 
-    ReadUiAspect();
-    if (!StartsAsExpected(ResolutionChange) || !Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange)) Log("Borderless: game code not as expected, left alone");
-    if (!StartsAsExpected(MenuAnchors) || !Hook(MenuAnchors, &MenuAnchorsHook, &g_menuAnchors)) Log("Menu width: game code not as expected, left alone");
-
-    CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
-}
-
-// Steam's wrapper unpacks the game's code as it starts. The first call for the time with the code
-// readable is the moment to change it.
-static void WINAPI GetTimeHook(LPFILETIME time)
-{
-    if (!g_installed && CodeIsReadable())
+    // The camera, the resolution command and the map loading work as one: the camera needs to know
+    // which map is up.
+    if (!Found(ConsoleCommand) || !Found(ViewPoint) || !Found(LoadMap))
     {
-        InstallGameHooks();
+        Log("The fix is off: it needs \"%s\", \"%s\" and \"%s\", and not all were found. Nothing in the game was changed",
+            ConsoleCommand.name, ViewPoint.name, LoadMap.name);
+        return;
     }
 
-    g_getTime(time);
+    if (!Hook(ConsoleCommand, &ConsoleCommandHook, &g_consoleCommand) || !Hook(ViewPoint, &ViewPointHook, &g_viewPoint)
+        || !Hook(LoadMap, &LoadMapHook, &g_loadMap))
+    {
+        // A later failure must not leave a partial set of game hooks running.
+        // Keep the time hook intact if this is the delayed installation path.
+        bool restored = true;
+        Target* required[] = { &ConsoleCommand, &ViewPoint, &LoadMap };
+        for (Target* target : required)
+        {
+            MH_STATUS result = MH_DisableHook(target->at);
+            if (result != MH_OK && result != MH_ERROR_DISABLED && result != MH_ERROR_NOT_CREATED)
+            {
+                restored = false;
+                Log("Could not disable \"%s\": %s", target->name, MH_StatusToString(result));
+            }
+        }
+        Log(restored ? "The fix is off: a required hook failed" : "A required hook failed and some hooks may still be active");
+        return;
+    }
+
+    g_hooked = true;
+    Log("Wider picture: on. Monitor resolution: %s. Skip intro: %s", g_monitorResolution ? "on" : "off (setting)", g_skipIntro ? "on" : "off (setting)");
+
+    bool on = Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
+    Log("Borderless for the engine's own fullscreen: %s", on ? "on" : "off, the game's code was not found or could not be hooked");
+
+    on = Found(MenuAnchors) && (g_nameList = AddressIn(NameListUse, 3)) != nullptr && Hook(MenuAnchors, &MenuAnchorsHook, &g_menuAnchors);
+    Log("UI aspect, hidden logos and centred button hints: %s", on ? "on" : "off, \"menu area\" or \"name list\" was not found or could not be used");
+}
+
+// The camera code being found means the game's code is readable.
+static bool FindGameCode()
+{
+    FindTargets(Targets, _countof(Targets));
+    if (!Found(ViewPoint)) return false;
+
+    InstallGameHooks();
+    return true;
 }
 
 static void Install(HMODULE self)
@@ -449,33 +608,25 @@ static void Install(HMODULE self)
     sprintf_s(g_iniPath, "%s\\MVCI.Ultrawide.ini", folder);
     sprintf_s(g_logPath, "%s\\MVCI.Ultrawide.log", folder);
     DeleteFileA(g_logPath);
+    Log("Marvel vs. Capcom: Infinite ultrawide fix " FIX_VERSION ", release build of " __DATE__);
 
+    bool iniThere = GetFileAttributesA(g_iniPath) != INVALID_FILE_ATTRIBUTES;
     g_monitorResolution = GetPrivateProfileIntA("Display", "MonitorResolution", 1, g_iniPath) != 0;
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
-    Log("Monitor resolution: %s, skip intro: %s", g_monitorResolution ? "on" : "off", g_skipIntro ? "on" : "off");
+    Log("Settings from MVCI.Ultrawide.ini (%s): MonitorResolution=%d, SkipIntro=%d", iniThere ? "found" : "missing, using defaults",
+        g_monitorResolution, g_skipIntro);
+    ReadUiAspect();
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
-    if (MH_Initialize() != MH_OK)
+    CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
+    MH_STATUS status = MH_Initialize();
+    if (status != MH_OK)
     {
-        Log("Could not start, nothing changed");
+        Log("The fix is off: MinHook did not start (%s). Nothing in the game was changed", MH_StatusToString(status));
         return;
     }
 
-    // Already readable when the exe has no Steam wrapper.
-    if (CodeIsReadable())
-    {
-        InstallGameHooks();
-        return;
-    }
-
-    void* getTime = (void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetSystemTimeAsFileTime");
-    if (getTime == nullptr || MH_CreateHook(getTime, (void*)&GetTimeHook, (void**)&g_getTime) != MH_OK || MH_EnableHook(getTime) != MH_OK)
-    {
-        Log("Could not wait for the game's code, nothing changed");
-        return;
-    }
-
-    Log("Waiting for the game's code");
+    WaitForGameCode(&FindGameCode, Targets, _countof(Targets));
 }
 
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
