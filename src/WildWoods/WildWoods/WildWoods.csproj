@@ -1,28 +1,41 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="Environment.props" Condition="Exists('Environment.props')"/>
-        <PropertyGroup>
-        <Product>Wild Woods (Steam)</Product>
-        <AssemblyName>$(AssemblyName)</AssemblyName>
-        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+    <PropertyGroup>
         <TargetFramework>netstandard2.1</TargetFramework>
-        <Version>0.1.0</Version>
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <LangVersion>latest</LangVersion>
-        <IsPackable>false</IsPackable>
-        <Company>p1xel8ted</Company>
-        <RestoreAdditionalProjectSources>
-            https://api.nuget.org/v3/index.json;
-            https://nuget.bepinex.dev/v3/index.json;
-            https://nuget.samboy.dev/v3/index.json
-        </RestoreAdditionalProjectSources>
+        <Product>Wild Woods Ultra-Wide</Product>
+        <Version>0.1.1</Version>
+        <!-- Same file name as the first release, so an update replaces the old DLL. -->
+        <AssemblyName>WildWoods</AssemblyName>
         <AssemblyVersion>$(Version)</AssemblyVersion>
         <FileVersion>$(Version)</FileVersion>
-        <Configurations>Release</Configurations>
-        <Platforms>AnyCPU</Platforms>
-        <Optimize>true</Optimize>
-        <appendTargetFrameworkToOutputPath>false</appendTargetFrameworkToOutputPath>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+        <RestoreAdditionalProjectSources>
+            https://api.nuget.org/v3/index.json;
+            https://nuget.bepinex.dev/v3/index.json
+        </RestoreAdditionalProjectSources>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <OutputPath>$(BepInExPluginsPath)</OutputPath>
+        <DebugType>embedded</DebugType>
+        <DebugSymbols>true</DebugSymbols>
+        <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+        <Deterministic>true</Deterministic>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
 
+    <Import Project="../../zip.target"/>
+
+    <ItemGroup>
+        <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="$(StrippedLibs)\*.dll">
+            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
+        </Reference>
+    </ItemGroup>
+
+    <!-- Default all references to CopyLocal False -->
     <ItemDefinitionGroup>
         <Reference>
             <Private>False</Private>
@@ -34,17 +47,5 @@
             <Private>False</Private>
         </PackageReference>
     </ItemDefinitionGroup>
-
-    <Import Project="../../zip.target"/>
-    
-    <ItemGroup>
-        <PackageReference Include="BepInEx.Core" Version="5.*"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <Reference Include="$(StrippedLibs)\*.dll">
-            <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
-        </Reference>
-    </ItemGroup>
 
 </Project>

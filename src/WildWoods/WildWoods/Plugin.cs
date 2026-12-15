@@ -3,145 +3,122 @@
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class Plugin : BaseUnityPlugin
 {
-    private const string PluginGuid = "p1xel8ted.wildwoods.uwfixes";
+    private const string PluginGuid = "p1xel8ted.wildwoods.ultrawide";
     private const string PluginName = "Wild Woods Ultra-Wide";
-    private const string PluginVersion = "0.1.0";
-    public const float NativeAspect = 16f / 9f;
-    internal static float MainAspect => Screen.width / (float)Screen.height;
+    private const string PluginVersion = "0.1.1";
+    internal const float NativeAspect = 16f / 9f;
+    private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
+
+    internal static ManualLogSource Log { get; private set; }
     internal static ConfigFile ConfigFile { get; private set; }
-    private static ManualLogSource Log { get; set; }
-    internal static ConfigEntry<string> HUDAspect { get; private set; }
-    internal static ConfigEntry<int> MSAA { get; private set; }
-    internal static ConfigEntry<float> RenderScale { get; private set; }
+    internal static ConfigEntry<string> HudAspectSetting { get; private set; }
+    internal static ConfigEntry<string> UiAspect { get; private set; }
+    internal static ConfigEntry<bool> SkipIntroLogos { get; private set; }
     private static ConfigEntry<bool> RestrictToLocalPlay { get; set; }
+    internal static ConfigEntry<bool> MaximumQuality { get; private set; }
+    internal static ConfigEntry<int> Msaa { get; private set; }
+    internal static ConfigEntry<float> RenderScale { get; private set; }
     internal static ConfigEntry<bool> Notifications { get; private set; }
+    internal static readonly ConfigurationManagerAttributes NotificationsOrder = new() { Order = 1 };
 
-    private static List<string> HUDAspects { get; } =
-    [
-        "16:9",
-        "21:9",
-        "21.5:9",
-        "24:10",
-        "32:9",
-        "32:10",
-        "48:9",
-        "Auto"
-    ];
+    internal static int MonitorWidth { get; private set; }
+    internal static int MonitorHeight { get; private set; }
+    internal static float ScreenAspect => Screen.width / (float)Screen.height;
 
-    public static ConfigEntry<bool> MaximumQuality { get; private set; }
+    private static bool _wasOnline;
+    private static Harmony _harmony;
+    private float _nextOnlineCheck;
 
     private void Awake()
     {
-        ConfigFile = Config;
-
-        Debug.unityLogger.logEnabled = true;
-
         Log = Logger;
+        ConfigFile = Config;
+        MonitorWidth = Display.main.systemWidth;
+        MonitorHeight = Display.main.systemHeight;
 
-        RestrictToLocalPlay = Config.Bind("01. General", "Restrict to Local Play", false,
-            new ConfigDescription(
-                "Enable this to restrict the ultra-wide portion of the fix to local play only.",
-                null,
-                new ConfigurationManagerAttributes { Order = 100 }));
-        RestrictToLocalPlay.SettingChanged += (_, _) => UpdateAll();
+        HudAspectSetting = Config.Bind("01. Display", "HUD Aspect", "Auto", new ConfigDescription("How wide the in-game HUD is. Auto spreads it to the edges of the screen. Pick 16:9 to keep it in the middle like the original game.", new AcceptableValueList<string>(AvailableUiAspects()), new ConfigurationManagerAttributes { Order = 2 }));
+        HudAspectSetting.SettingChanged += (_, _) => Patches.RefreshAll();
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "16:9", new ConfigDescription("How wide menu screens, chapter intros and tutorial screens are. Fades and backgrounds always cover the whole screen.", new AcceptableValueList<string>(AvailableUiAspects()), new ConfigurationManagerAttributes { Order = 1 }));
+        UiAspect.SettingChanged += (_, _) => Patches.RefreshAll();
 
-        HUDAspect = Config.Bind("02. UI", "UI Aspect", "Auto",
-            new ConfigDescription(
-                "Choose the aspect ratio for the game's user interface (UI). 'Auto' attempts to match your display's ratio.",
-                new AcceptableValueList<string>(HUDAspects.ToArray()),
-                new ConfigurationManagerAttributes { Order = 99 }));
-        HUDAspect.SettingChanged += (_, _) => UpdateAll();
+        SkipIntroLogos = Config.Bind("02. General", "Skip Intro Logos", true, new ConfigDescription("Skips the company logos and the welcome screen when the game starts.", null, new ConfigurationManagerAttributes { Order = 2 }));
+        RestrictToLocalPlay = Config.Bind("02. General", "Restrict to Local Play", false, new ConfigDescription("Turns the ultra-wide view off during online games, so you see the same 16:9 picture as other players.", null, new ConfigurationManagerAttributes { Order = 1 }));
+        RestrictToLocalPlay.SettingChanged += (_, _) => Patches.RefreshAll();
 
-        MaximumQuality = Config.Bind("03. Graphics", "Maximum Quality", false,
-            new ConfigDescription(
-                "Enable this to use the highest quality settings for the game. This may reduce performance. If you disable this, you will need to restart the game to undo the changes.",
-                null,
-                new ConfigurationManagerAttributes { Order = 98 }));
-        MaximumQuality.SettingChanged += (_, _) => { UpdateAll(); };
-
-        MSAA = Config.Bind("03. Graphics", "MSAA", 0,
-            new ConfigDescription(
-                "Set the level of Multi-Sample Anti-Aliasing (MSAA) to use. Higher values result in better quality but lower performance.",
-                new AcceptableValueList<int>(0, 2, 4, 8),
-                new ConfigurationManagerAttributes { Order = 97 }));
-        MSAA.SettingChanged += (_, _) => UpdateAll();
-
-        RenderScale = Config.Bind("03. Graphics", "Render Scale", 1f,
-            new ConfigDescription(
-                "Set the render scale for the game. Higher values result in better quality but lower performance.",
-                new AcceptableValueRange<float>(0.25f, 4f),
-                new ConfigurationManagerAttributes { Order = 96 }));
+        MaximumQuality = Config.Bind("03. Graphics", "Maximum Quality", false, new ConfigDescription("Uses the highest quality for shadows, lighting, detail and textures. Can lower performance a lot.", null, new ConfigurationManagerAttributes { Order = 3 }));
+        MaximumQuality.SettingChanged += (_, _) => QualSettings.UpdateSettings();
+        Msaa = Config.Bind("03. Graphics", "MSAA", 0, new ConfigDescription("Smooths jagged edges. Higher is smoother but slower. 0 is off.", new AcceptableValueList<int>(0, 2, 4, 8), new ConfigurationManagerAttributes { Order = 2 }));
+        Msaa.SettingChanged += (_, _) => QualSettings.UpdateSettings();
+        RenderScale = Config.Bind("03. Graphics", "Render Scale", 1f, new ConfigDescription("How sharp the picture is drawn before it is shown on screen. Above 1 is sharper but slower, below 1 is faster but blurrier.", new AcceptableValueRange<float>(0.25f, 4f), new ConfigurationManagerAttributes { Order = 1 }));
         RenderScale.SettingChanged += (_, _) =>
         {
             RenderScale.Value = Mathf.Round(RenderScale.Value * 4) / 4;
-            UpdateAll();
+            QualSettings.UpdateSettings();
         };
 
-        Notifications = Config.Bind("04. Post-Processing", "Post-Process Registration Notifications", true,
-            new ConfigDescription("Enable or disable notifications for post-processing effects being registered for configuration.", null, new ConfigurationManagerAttributes { Order = 95 }));
+        Notifications = Config.Bind("04. Post-Processing", "Post-Process Registration Notifications", true, new ConfigDescription("Shows a message in the corner when a new post-processing effect is added to this list.", null, NotificationsOrder));
 
-        SceneManager.sceneLoaded += (_, _) => UpdateAll();
-
-        Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
-        Log.LogInfo($"Plugin {PluginName} is loaded!");
-    }
-
-
-    internal static bool ShouldApplyUltrawideFix()
-    {
-        if (Patches.Online)
+        Config.SettingChanged += (_, e) => LogLine($"Setting changed: [{e.ChangedSetting.Definition.Section}] {e.ChangedSetting.Definition.Key} = {e.ChangedSetting.BoxedValue}");
+        SceneManager.sceneLoaded += (scene, mode) =>
         {
-            return !RestrictToLocalPlay.Value; // Allow override in online play
-        }
-
-        return true; // Always allow fix offline
+            LogLine($"Scene loaded: {scene.name} ({mode}).");
+            Patches.RefreshAll();
+        };
+        _harmony = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
     }
 
-    internal static void UpdateAll()
+    // Written on the first frame, once every other plugin has loaded.
+    private void Start()
     {
-        UpdateLayoutControllers();
-        QualSettings.UpdateSettings();
-        UpdateVirtualCameras();
-        UpdateAspectRatioCameraFitters();
-        Patches.UpdateVolumes();
+        LogHeader.Write(PluginName, PluginVersion, _harmony);
+        LogLine($"Aspects offered: {string.Join(", ", AvailableUiAspects())}");
     }
 
-    private static void UpdateVirtualCameras()
+    // Every log line starts with the seconds since the game started.
+    internal static void LogLine(string text)
     {
-        var virtualCameras = Resources.FindObjectsOfTypeAll<CinemachineVirtualCamera>();
-        foreach (var cam in virtualCameras)
-        {
-            if (cam)
-            {
-                var lens = cam.m_Lens;
-                lens.FarClipPlane = Mathf.Max(10000f, cam.m_Lens.FarClipPlane);
-                cam.m_Lens = lens;
-            }
-        }
+        Log.LogInfo($"[{Time.realtimeSinceStartup,7:F1}s] {text}");
     }
 
-    private static void UpdateAspectRatioCameraFitters()
+    // Only offer aspects that fit the monitor; wider ones would look the same as Auto.
+    private static string[] AvailableUiAspects()
     {
-        var aspectRatioCameraFitters = Resources.FindObjectsOfTypeAll<AspectRatioCameraFitter>();
-        var vector = new Vector2(Screen.currentResolution.width, Screen.currentResolution.height);
-        foreach (var fitter in aspectRatioCameraFitters)
-        {
-            if (fitter)
-            {
-                fitter.CalculateCameraRect(vector);
-            }
-        }
+        var displayAspect = MonitorWidth / (float)MonitorHeight;
+        return new[] { "Auto" }.Concat(UiAspects.Where(a => AspectOf(a) <= displayAspect + 0.01f)).ToArray();
     }
 
-    private static void UpdateLayoutControllers()
+    private static float AspectOf(string aspect)
     {
-        var layoutControllers = Resources.FindObjectsOfTypeAll<LayoutController>();
-        foreach (var lc in layoutControllers)
-        {
-            if (lc)
-            {
-                lc.UpdateAspect();
-            }
-        }
+        var parts = aspect.Split(':');
+        return float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture) / float.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    internal static bool WideView => !(RestrictToLocalPlay.Value && _wasOnline);
+
+    // How wide the HUD and the menu screens are, as aspects, never wider than the screen.
+    internal static float HudAspect => AspectFor(HudAspectSetting.Value);
+    internal static float MenuAspect => AspectFor(UiAspect.Value);
+
+    private static float AspectFor(string setting)
+    {
+        if (!WideView) return NativeAspect;
+        var screen = ScreenAspect;
+        return setting == "Auto" ? screen : Mathf.Min(AspectOf(setting), screen);
+    }
+
+    // Joining or leaving an online game changes nothing the fix can hook, so check once a second.
+    // The screen size is logged again here when it changes.
+    private void Update()
+    {
+        if (Time.unscaledTime < _nextOnlineCheck) return;
+        _nextOnlineCheck = Time.unscaledTime + 1f;
+        LogHeader.WriteDisplay();
+
+        var online = Fusion.NetworkRunner.Instances.Any(r => r && r.IsRunning && !r.IsSinglePlayer);
+        if (online == _wasOnline) return;
+
+        _wasOnline = online;
+        LogLine(online ? "Online game started." : "Online game ended.");
+        Patches.RefreshAll();
     }
 }
