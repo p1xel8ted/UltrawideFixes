@@ -3,6 +3,7 @@
     <!-- Loads BepInEx inside Game.exe itself. Game.exe.config names this as the game's
          AppDomainManager, so .NET Framework loads it before the game starts. -->
     <PropertyGroup>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <TargetFramework>net47</TargetFramework>
         <AssemblyName>BepInExLoader</AssemblyName>
         <Version>1.0.0</Version>
