@@ -48,6 +48,9 @@ struct Target
     bool inData;
     BYTE* at;
     int matches;
+    // Optional UTF-16 string referenced by a RIP-relative instruction in this pattern.
+    const wchar_t* referencedText;
+    int displacement;
 };
 
 static void CountMatches(Target& target, BYTE* from, BYTE* to)
@@ -71,6 +74,17 @@ static void CountMatches(Target& target, BYTE* from, BYTE* to)
         int same = 1;
         while (same < length && (any[same] || at[same] == bytes[same])) same++;
         if (same < length) continue;
+#ifdef _WIN64
+        if (target.referencedText != nullptr)
+        {
+            int offset = target.displacement;
+            if (offset < 0 || offset + 4 > length) continue;
+            LONGLONG rva = (at - g_base) + offset + 4 + (LONGLONG)*(int*)(at + offset);
+            size_t bytesNeeded = (wcslen(target.referencedText) + 1) * sizeof(wchar_t);
+            if (rva < 0 || rva + bytesNeeded > g_imageSize ||
+                memcmp(g_base + rva, target.referencedText, bytesNeeded) != 0) continue;
+        }
+#endif
 
         target.matches++;
         target.at = at;

@@ -5,61 +5,58 @@
 #include <cstring>
 #include "minhook/include/MinHook.h"
 
-// UI Aspect is left out for this game: in a fight the HUD belongs in the middle 16:9, not out at
-// the edges. Uncomment to bring back the setting and its Ctrl+F10 key.
-// #define UI_ASPECT_SETTING
+#include "../Native/NativeFix.h"
 
-// Places in the game's code, with the bytes each one starts with. The bytes are checked before
-// anything is changed, so a game update leaves the game alone instead of crashing it.
-struct Target
-{
-    DWORD rva;
-    BYTE start[8];
-};
+#define FIX_VERSION "0.1.1"
+
+// Unreal emits the same getter for thousands of classes. Match the class name
+// loaded into RDX as well as the instructions leading to it.
+static const char ClassGetter[] =
+    "4C 8B DC 48 81 EC 88 00 00 00 48 8B 05 ? ? ? ? 48 85 C0 0F 85 ? ? ? ? 33 C9 "
+    "48 8D 05 ? ? ? ? 49 89 4B F0 4C 8D 0D ? ? ? ? 88 4C 24 70 4C 8D 05 ? ? ? ? 49 89 43 E0 48 8D 15 ? ? ? ?";
 
 // Hands the engine the camera's view to build the picture from.
-static const Target ViewPoint = { 0x2A448F0, { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x20, 0x55 } };
-// Where that view keeps its angle, its width when it has no perspective, its shape, the switch
+static Target ViewPoint = { "ViewPoint", "4C 8B DC 49 89 5B 20 55 56 57 48 81 EC 70 06 00 00" };
+// Where that view keeps its angle, its width when it has no perspective, the switch
 // that holds it to that shape with bars at the sides, and whether it has perspective.
 static const DWORD ViewAngle = 0x18;
 static const DWORD ViewFlatWidth = 0x20;
-static const DWORD ViewShape = 0x2C;
 static const DWORD ViewHeldToShape = 0x30;
 static const DWORD ViewIsFlat = 0x34;
 
 // Puts black bars over whatever lies outside the game's 1280x720 shape, every frame.
-static const Target SideBars = { 0x114D570, { 0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x48, 0x8B } };
+static Target SideBars = { "SideBars", "48 89 5C 24 20 55 48 8B EC 48 83 EC 60 48 8B D9" };
 
 // Works out where on the window the picture goes. The menus and HUD are placed in its second
 // rectangle, the one held to the camera's shape, each frame by the layout code below.
-static const Target Projection = { 0x2A437D0, { 0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56 } };
-static const Target MenuLayout = { 0x2C9E8B0, { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x48 } };
+static Target Projection = { "Projection", "40 55 56 57 41 54 41 56 41 57 48 8D AC 24 78 F8 FF FF" };
+static Target MenuLayout = { "MenuLayout", "48 8B C4 4C 89 48 20 48 89 50 10 55 56 41 54 41 57" };
 static const DWORD MenuRect = 0xA0;
 
 // The top of the battle HUD is a 16:9 widget that the game stretches over the whole picture.
 // Given the window's shape instead, it keeps its proportions: in the middle 16:9 on a wider
 // window, and at the top on a narrower one.
-static const DWORD World = 0x52B53A0;
+static BYTE* World;
 static const DWORD WorldGameState = 0x130;
 static const DWORD BattleTopHud = 0xB58;
 static const DWORD ActorRoot = 0x130;
 static const DWORD PartChildren = 0xE0;
-static const DWORD WidgetDrawSize = 0x440;
+static DWORD WidgetDrawSize;
 static const DWORD ObjectClass = 0x10;
 static const DWORD ClassParent = 0x40;
-static const Target BattleStateClass = { 0x12FAD70, { 0x4C, 0x8B, 0xDC, 0x48, 0x81, 0xEC, 0x88, 0x00 } };
-static const Target WidgetPartClass = { 0x2559AD0, { 0x4C, 0x8B, 0xDC, 0x48, 0x81, 0xEC, 0x88, 0x00 } };
-static const Target SetDrawSize = { 0x2519A90, { 0x48, 0x89, 0x54, 0x24, 0x08, 0xF3, 0x0F, 0x2C } };
+static Target BattleStateClass = { "BattleStateClass", ClassGetter, false, nullptr, 0, L"REDGameState_Battle", 0x40 };
+static Target WidgetPartClass = { "WidgetPartClass", ClassGetter, false, nullptr, 0, L"WidgetComponent", 0x40 };
+static Target SetDrawSize = { "SetDrawSize", "48 89 54 24 08 F3 0F 2C 54 24 08 F3 0F 2C 44 24 0C 3B 91 ? ? ? ? 75 ? 3B 81 ? ? ? ?" };
 
-// The game's fade to and from black sits with the menus, so UI Aspect would leave the sides of the
+// The game's fade to and from black sits with the menus, so 16:9 would leave the sides of the
 // window uncovered. It is stretched sideways to cover the whole window.
-static const Target SetWidgetScale = { 0x251E270, { 0x48, 0x89, 0x91, 0x98, 0x00, 0x00, 0x00, 0xE9 } };
+static Target SetWidgetScale = { "SetWidgetScale", "48 89 91 98 00 00 00 E9 ? ? ? ? CC CC CC CC" };
 static const DWORD InstanceFade = 0x768;
 static const DWORD WidgetScale = 0x98;
 
 // The gauges along the bottom of a fight are laid out from the top of a 16:9 screen. On a
 // window narrower than 16:9 they are moved down so they sit at the bottom edge.
-static const Target SetWidgetOffset = { 0x251E380, { 0x48, 0x89, 0x91, 0x90, 0x00, 0x00, 0x00, 0xE9 } };
+static Target SetWidgetOffset = { "SetWidgetOffset", "48 89 91 90 00 00 00 E9 ? ? ? ? CC CC CC CC" };
 static const DWORD BattleBottomHud = 0xB48;
 static const DWORD BattleTopWidget = 0xB40;
 static const DWORD WidgetOffset = 0x90;
@@ -73,57 +70,89 @@ static const DWORD SlotLayout = 0x38;
 // darkening of supers, over the whole 1280x720, which on a wider screen leaves the sides out.
 // The screen that shows both players' names before a match. Its two black bands are one 16:9
 // screen wide.
-static const Target AddToScreen = { 0x24C96E0, { 0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41 } };
-static const Target VersusClass = { 0x137BE00, { 0x4C, 0x8B, 0xDC, 0x48, 0x81, 0xEC, 0x88, 0x00 } };
-static const Target SetSlotOffsets = { 0x251D630, { 0x48, 0x83, 0xEC, 0x58, 0x0F, 0x10, 0x02, 0x0F } };
+static Target AddToScreen = { "AddToScreen", "40 55 53 56 57 41 56 41 57 48 8D AC 24 E8 FB FF FF" };
+static Target VersusClass = { "VersusClass", ClassGetter, false, nullptr, 0, L"REDWidgetVSInfo", 0x40 };
+static Target MainMenuClass = { "main menu", ClassGetter, false, nullptr, 0, L"REDWidgetMainMenu_LayoutBase", 0x40 };
+static Target MenuArtClass = { "main menu artwork", ClassGetter, false, nullptr, 0, L"REDWidgetMainMenuS3_BG", 0x40 };
+static Target PauseClass = { "pause menu", ClassGetter, false, nullptr, 0, L"REDWidgetPauseMenuBase", 0x40 };
+static Target BlurClass = { "background blur", ClassGetter, false, nullptr, 0, L"BackgroundBlur", 0x40 };
+static Target CanvasClass = { "canvas panel", ClassGetter, false, nullptr, 0, L"CanvasPanel", 0x40 };
+static Target SetClipping = { "widget clipping", "48 89 5C 24 08 57 48 83 EC 30 0F B6 FA 88 91 C2 00 00 00 48 8D 54 24 20 E8 ? ? ? ?" };
+static Target SetSlotOffsets = { "SetSlotOffsets", "48 83 EC 58 0F 10 02 0F 11 41 38 48 8B 49 68 48 85 C9 74 ? 33 C0 C6 44 24 30 01" };
 
 // Every change of resolution or window mode goes through here. Window mode 0 is exclusive
 // fullscreen, 1 borderless, 2 windowed.
-static const Target ResolutionChange = { 0x2D3AAE0, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
+static Target ResolutionChange = { "ResolutionChange", "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 74 24 20 55 48 8B EC 48 83 EC 50 33 FF 48 8D 35 ? ? ? ?" };
 
-static const Target ColourFill = { 0xD34390, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
+static Target ColourFill = { "ColourFill", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 48 8B D9 0F 29 74 24 20 48 8D 0D ? ? ? ?" };
 
 // Shows or hides the black bars above and below the picture in cutscenes.
-static const Target CutsceneBars = { 0x123A410, { 0x48, 0x8B, 0x89, 0x60, 0x02, 0x00, 0x00, 0x48 } };
+static Target CutsceneBars = { "CutsceneBars", "48 8B 89 60 02 00 00 48 85 C9 74 ? 48 8B 01 02 D2" };
 
 // The title screen's step that shows its notice picture, then hands over to the logos. Both are
 // passed over when the game instance has its "already shown" switch set, as on a return to the title.
-static const Target TitleIntro = { 0x11BADF0, { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B } };
-static const DWORD GameInstance = 0x5022308;
-static const DWORD IntroShown = 0x730;
+static Target TitleIntro = { "TitleIntro", "40 53 48 83 EC 30 48 8B D9 84 D2 74 ? C7 81 80 12 00 00 00 00 00 00 48 8B 05 ? ? ? ? 80 B8 ? ? ? ? 00" };
+static BYTE* GameInstance;
+static DWORD IntroShown;
 
 // At start-up, the step that loads the save files opens the "do not shut down" warning and then
 // waits 5 seconds before loading anything. The plain start of a step is what runs instead.
-static const Target SaveWarning = { 0xDC6760, { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x8B } };
-static const Target StepStart = { 0x11D6630, { 0x33, 0xC0, 0xC7, 0x41, 0x30, 0xFF, 0xFF, 0xFF } };
+static Target SaveWarning = { "SaveWarning", "40 53 48 83 EC 40 48 8B D9 E8 ? ? ? ? 48 8D 4C 24 20 E8 ? ? ? ? 80 4C 24 2D 01 48 8D 15 ? ? ? ? 33 C0", false, nullptr, 0, L"SAVEDATA_DO_NOT_SHUT_DOWN_STEAM", 0x20 };
+static Target StepStart = { "StepStart", "33 C0 C7 41 30 FF FF FF FF 48 89 41 38 48 89 41 28 C3" };
 static const DWORD SaveWarningWaited = 0x68;
 
 // The resolution list is the display's modes up to the desktop size, read once into a list the game
 // keeps. The monitor's own size is added there when the display leaves it out.
-static const Target ResolutionList = { 0xD3BA80, { 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48 } };
-static const Target GrowModeList = { 0x6C3A50, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83 } };
-static const Target FreeMemory = { 0x13DB9F0, { 0x48, 0x85, 0xC9, 0x74, 0x2E, 0x53, 0x48, 0x83 } };
-static const DWORD ListMade = 0x1746A08;
-static const DWORD DisplayModes = 0x5000AF8;
-static const DWORD Graphics = 0x5265A30;
-static const DWORD GraphicsReadModes = 1064;
+static Target ResolutionList = { "ResolutionList", "48 8B C4 4C 89 40 18 48 89 50 10 55 53 41 55 41 56 48 8D 68 ? 48 81 EC ? ? ? ? 83 7A 08 00 4D 8B F0 4C 8B EA 48 8B D9 0F 8F ? ? ? ? 83 B9 ? ? ? ? 00" };
+// The array grower has identical copies. Follow the call that appends a 12-byte mode.
+static Target GrowCall = { "grow display modes", "E8 ? ? ? ? 48 8B 05 ? ? ? ? 48 8D 0C 5B F2 0F 10 44 24 20 F2 0F 11 04 88 89 7C 88 08" };
+static BYTE* GrowModeList;
+static Target FreeMemory = { "FreeMemory", "48 85 C9 74 ? 53 48 83 EC 20 48 8B D9 48 8B 0D ? ? ? ?" };
+static DWORD ListMade;
+static BYTE* DisplayModes;
+static BYTE* Graphics;
+static DWORD GraphicsReadModes;
 
 // Applies the saved resolution, window mode and vsync. After the save files load it runs once more
 // with the player's settings. The save keeps a check number made from the list, and when the list
 // has changed the game goes back to 1920x1080 full screen.
-static const Target ApplyDisplay = { 0xD46E30, { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48 } };
-static const Target ApplyLoaded = { 0xD42230, { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48 } };
-static const DWORD SavedListCheck = 0x66B9DC;
-static const DWORD SavedResolution = 0x66B9E0;
-static const DWORD SavedMode = 0x66B9E1;
-static const DWORD SavedVSync = 0x66B9E9;
+static Target ApplyDisplay = { "ApplyDisplay", "48 8B C4 48 89 58 10 48 89 68 18 48 89 70 20 57 41 56 41 57 48 83 EC 40" };
+static Target ApplyLoaded = { "ApplyLoaded", "48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC A0 00 00 00 0F 29 70 C8 48 8B 05 ? ? ? ?" };
+static DWORD SavedListCheck;
+static DWORD SavedResolution;
+static DWORD SavedMode;
+static DWORD SavedVSync;
 
 // Asks for the settings to be written to the save. It takes over the save files' current step, so
 // it is only asked for while they have nothing to do.
-static const Target SaveSettings = { 0xD47500, { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83 } };
-static const DWORD Settings = 0x50008A0;
-static const DWORD SaveStep = 0x2822190;
-static const DWORD SavingAllowed = 0x28229A9;
+// Adjacent save categories share this body. Keep the settings flag low byte to distinguish them.
+static Target SaveSettings = { "SaveSettings", "48 89 5C 24 10 57 48 83 EC 20 0F B6 B9 A9 ? ? ? 48 8B D9 40 84 FF 74 ? 48 89 74 24 30 48 8D 35 ? ? ? ? 48 39 B1 ? ? ? ?" };
+static BYTE* Settings;
+static DWORD SaveStep;
+static DWORD SavingAllowed;
+
+static Target WorldUse = { "world", "48 8B 1D ? ? ? ? 48 85 DB 74 ? 41 B0 01 33 D2" };
+static Target SettingsUse = { "settings", "48 8B 0D ? ? ? ? E8 ? ? ? ? B9 48 00 00 00" };
+static Target ReadModes = { "display modes and graphics device", "48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? 45 33 C0 48 8B 01 FF 90 ? ? ? ?" };
+static Target SavedFields = { "saved display settings", "44 89 87 ? ? ? ? 32 C0 88 97 ? ? ? ? C6 87 ? ? ? ? 00 C6 87 ? ? ? ? 00 EB ? 0F B6 87 ? ? ? ?" };
+
+// Unreal's object lookup splits the index at bit 16 and uses 24 bytes per entry.
+static Target ObjectLookup = { "object table", "48 8B 05 ? ? ? ? C1 F9 10 48 63 C9 48 8B 14 C8 4B 8D 0C 40 4C 8D 04 CA EB ? 4C 8B C6" };
+static BYTE* ObjectTable;
+static const DWORD ObjectIndex = 0x0C;
+static const DWORD ObjectCount = 0x14;
+static const DWORD ChunkCount = 0x1C;
+static const DWORD ObjectEntrySize = 24;
+static const DWORD ObjectEntryFlags = 8;
+
+static Target* const Targets[] = {
+    &ViewPoint, &SideBars, &Projection, &MenuLayout, &BattleStateClass,
+    &WidgetPartClass, &SetDrawSize, &SetWidgetScale, &SetWidgetOffset, &AddToScreen,
+    &VersusClass, &SetSlotOffsets, &ResolutionChange, &ColourFill, &CutsceneBars,
+    &TitleIntro, &SaveWarning, &StepStart, &ResolutionList, &GrowCall,
+    &FreeMemory, &ApplyDisplay, &ApplyLoaded, &SaveSettings, &WorldUse,
+    &SettingsUse, &ReadModes, &SavedFields, &MainMenuClass, &MenuArtClass, &PauseClass, &BlurClass, &CanvasClass, &SetClipping, &ObjectLookup
+};
 
 struct GameList
 {
@@ -145,13 +174,12 @@ typedef __int64 (*CutsceneBarsFn)(BYTE* widget, __int64 show);
 typedef void* (*ResolutionListFn)(BYTE* settings, GameList* sizes, GameList* names);
 typedef __int64 (*ApplyFn)(BYTE* settings);
 
-static BYTE* g_base;
 static ViewPointFn g_viewPoint;
 static SideBarsFn g_sideBars;
 static ProjectionFn g_projection;
 static MenuLayoutFn g_menuLayout;
 static volatile DWORD g_layoutThread;
-static volatile float g_uiAspect;
+static constexpr float MenuAspect = 16.0f / 9.0f;
 static TitleIntroFn g_titleIntro;
 static StepStartFn g_saveWarning;
 static bool g_skipIntro;
@@ -164,43 +192,21 @@ static ApplyFn g_applyDisplay;
 static ApplyFn g_applyLoaded;
 static bool g_loading;
 static volatile bool g_saveNative;
-static bool g_installed;
+
 static char g_iniPath[MAX_PATH];
-static char g_logPath[MAX_PATH];
 
 static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
 
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%6.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
-
-
 static void SaveNativeResolution();
-static void CheckAspectKey();
+
 static bool Narrower();
 
 static bool IsA(BYTE* object, const Target& getClass)
 {
     if (object == nullptr) return false;
-    BYTE* wanted = ((BYTE* (*)())(g_base + getClass.rva))();
+    BYTE* wanted = ((BYTE* (*)())(getClass.at))();
     for (BYTE* kind = *(BYTE**)(object + ObjectClass); kind != nullptr; kind = *(BYTE**)(kind + ClassParent))
     {
         if (kind == wanted) return true;
@@ -211,7 +217,7 @@ static bool IsA(BYTE* object, const Target& getClass)
 
 static void FitBattleHud()
 {
-    BYTE* world = *(BYTE**)(g_base + World);
+    BYTE* world = *(BYTE**)(World);
     BYTE* state = world != nullptr ? *(BYTE**)(world + WorldGameState) : nullptr;
     if (!IsA(state, BattleStateClass)) return;
 
@@ -248,27 +254,26 @@ static void FitBattleHud()
         if (drawSize[0] == width && drawSize[1] == height) continue;
 
         float size[2] = { (float)width, (float)height };
-        ((void (*)(BYTE*, unsigned __int64))(g_base + SetDrawSize.rva))(part, *(unsigned __int64*)size);
+        ((void (*)(BYTE*, unsigned __int64))(SetDrawSize.at))(part, *(unsigned __int64*)size);
     }
 }
 
 static void FitFade()
 {
-    BYTE* instance = *(BYTE**)(g_base + GameInstance);
+    BYTE* instance = *(BYTE**)(GameInstance);
     BYTE* fade = instance != nullptr ? *(BYTE**)(instance + InstanceFade) : nullptr;
     LONG windowWidth = g_windowWidth;
     LONG windowHeight = g_windowHeight;
     if (fade == nullptr || windowHeight <= 0) return;
 
-    float shape = g_uiAspect;
-    float stretch = shape > 0 ? ((float)windowWidth / (float)windowHeight) / shape : 1.0f;
+    float stretch = ((float)windowWidth / (float)windowHeight) / MenuAspect;
     if (stretch < 1.0f) stretch = 1.0f;
 
     float* scale = (float*)(fade + WidgetScale);
     if (fabsf(scale[0] - stretch) < 0.001f && scale[1] == 1.0f) return;
 
     float wanted[2] = { stretch, 1.0f };
-    ((void (*)(BYTE*, unsigned __int64))(g_base + SetWidgetScale.rva))(fade, *(unsigned __int64*)wanted);
+    ((void (*)(BYTE*, unsigned __int64))(SetWidgetScale.at))(fade, *(unsigned __int64*)wanted);
 }
 
 // Moves one part of the fight HUD, on top of whatever the game itself has it moved by.
@@ -302,14 +307,13 @@ static void MoveBy(BYTE* widget, float right, float down)
     }
 
     if (!changed) return;
-    ((void (*)(BYTE*, unsigned __int64))(g_base + SetWidgetOffset.rva))(widget, *(unsigned __int64*)entry->set);
+    ((void (*)(BYTE*, unsigned __int64))(SetWidgetOffset.at))(widget, *(unsigned __int64*)entry->set);
 }
 
 // The top of the fight HUD sits in boxes hung from the middle of the screen, so on a taller
 // window they drop. They go back up to the top; what in them is meant for the middle of the
-// screen, such as the big call-outs and the combo counter, stays where it was. On a wider UI
-// Aspect each player's health bar and call-outs go out to their own side.
-static void FitTopHud(BYTE* top, float down, float spare, BYTE* canvasSlot)
+// screen, such as the big call-outs and the combo counter, stays where it was.
+static void FitTopHud(BYTE* top, float down, BYTE* canvasSlot)
 {
     BYTE* tree = top != nullptr ? *(BYTE**)(top + UserWidgetTree) : nullptr;
     BYTE* root = tree != nullptr ? *(BYTE**)(tree + TreeRoot) : nullptr;
@@ -336,17 +340,14 @@ static void FitTopHud(BYTE* top, float down, float spare, BYTE* canvasSlot)
             if (widget == nullptr || *(BYTE**)(parts[j] + ObjectClass) != canvasSlot) continue;
 
             float partTop = boxTop + part[5] * layout[3] + part[1] - part[9] * part[3];
-            float side = (part[4] - 0.5f) * layout[2] + part[0] - part[8] * part[2] + part[2] / 2;
-            float right = 0;
-            if (part[4] == part[6] && fabsf(side) > layout[2] / 10) right = side > 0 ? spare / 2 : -spare / 2;
-            MoveBy(widget, right, partTop >= 540 ? up : 0);
+            MoveBy(widget, 0, partTop >= 540 ? up : 0);
         }
     }
 }
 
 static void FitBottomHud()
 {
-    BYTE* world = *(BYTE**)(g_base + World);
+    BYTE* world = *(BYTE**)(World);
     BYTE* state = world != nullptr ? *(BYTE**)(world + WorldGameState) : nullptr;
     if (!IsA(state, BattleStateClass)) return;
 
@@ -355,16 +356,11 @@ static void FitBottomHud()
     LONG windowHeight = g_windowHeight;
     if (bottom == nullptr || windowWidth <= 0 || windowHeight <= 0) return;
 
-    // The HUD is laid out 3840 wide on a narrower window, so the extra height is what is left
-    // below 2160. On a UI Aspect wider than 16:9 it is laid out 2160 high, so the extra width is
-    // what is left past 3840. Only touched when one of those is so, or to put things back after.
+    // On taller windows the HUD is 3840 units wide. Move the gauges by the extra height.
     static bool wasMoved;
     bool narrower = Narrower();
-    float screen = (float)windowWidth / (float)windowHeight;
-    float shape = g_uiAspect > 0 && g_uiAspect < screen ? g_uiAspect : screen;
-    float spare = shape > (16.0f / 9.0f) * 1.005f ? 2160.0f * shape - 3840.0f : 0;
-    if (!narrower && spare == 0 && !wasMoved) return;
-    wasMoved = narrower || spare > 0;
+    if (!narrower && !wasMoved) return;
+    wasMoved = narrower;
     float down = narrower ? 3840.0f * (float)windowHeight / (float)windowWidth - 2160.0f : 0;
 
     BYTE* tree = *(BYTE**)(bottom + UserWidgetTree);
@@ -372,8 +368,7 @@ static void FitBottomHud()
     if (root == nullptr) return;
 
     // The gauges and the bottom texts are in 16:9 boxes hung from the top left of the screen. What
-    // they keep at the bottom half of their box goes down to the bottom of the window, and out to
-    // its side: the right-hand parts go to the right edge, the middle ones to the middle.
+    // they keep at the bottom half of their box goes down to the bottom of the window.
     BYTE** slots = *(BYTE***)(root + PanelSlots);
     int count = *(int*)(root + PanelSlots + 8);
     BYTE* canvasSlot = count > 0 ? *(BYTE**)(slots[0] + ObjectClass) : nullptr;
@@ -383,7 +378,6 @@ static void FitBottomHud()
         if (*(BYTE**)(slots[i] + ObjectClass) != canvasSlot) continue;
         if (layout[4] != 0 || layout[5] != 0 || layout[6] != 0 || layout[7] != 0 || layout[3] < 1000) continue;
 
-        float boxWidth = layout[2];
         float boxHeight = layout[3];
         BYTE* box = *(BYTE**)(slots[i] + SlotContent);
         if (box == nullptr || *(int*)(box + PanelSlots + 8) <= 0) continue;
@@ -405,15 +399,11 @@ static void FitBottomHud()
             if (widget == nullptr || *(BYTE**)(parts[j] + ObjectClass) != canvasSlot) continue;
             if (part[5] < 0.5f || part[5] * boxHeight + part[1] < boxHeight / 2) continue;
 
-            float middle = part[4] * boxWidth + part[0] - part[8] * part[2] + part[2] / 2;
-            float right = 0;
-            if (part[4] != part[6] || fabsf(middle - boxWidth / 2) <= boxWidth / 10) right = spare / 2;
-            else if (middle > boxWidth / 2) right = spare;
-            MoveBy(widget, right, down);
+            MoveBy(widget, 0, down);
         }
     }
 
-    FitTopHud(*(BYTE**)(state + BattleTopWidget), down, spare, canvasSlot);
+    FitTopHud(*(BYTE**)(state + BattleTopWidget), down, canvasSlot);
 }
 
 // How much wider than 16:9 the window is, 1 for 16:9 or narrower.
@@ -442,7 +432,7 @@ static __int64 ViewPointHook(void* player, BYTE* view, int stereo)
 {
     __int64 result = g_viewPoint(player, view, stereo);
     SaveNativeResolution();
-    CheckAspectKey();
+
     FitBattleHud();
     FitBottomHud();
     FitFade();
@@ -463,7 +453,15 @@ static __int64 ViewPointHook(void* player, BYTE* view, int stereo)
 
     const float radians = 3.14159265f / 180.0f;
     float* fov = (float*)(view + ViewAngle);
+    static float lastAngle, lastWidth;
+    float original = *fov;
     *fov = 2.0f * atanf(tanf(*fov * radians / 2.0f) * wider) / radians;
+    if (lastAngle != original || lastWidth != wider)
+    {
+        Log("Camera %.3f to %.3f at %ldx%ld", original, *fov, g_windowWidth, g_windowHeight);
+        lastAngle = original;
+        lastWidth = wider;
+    }
     return result;
 }
 
@@ -475,9 +473,82 @@ static void SideBarsHook(void* viewport)
     g_sideBars(viewport);
 }
 
-// Menus and HUD are kept to the UI Aspect shape in the middle of the window.
+static void FitPauseBackground(BYTE* widget);
+struct MenuHandle
+{
+    BYTE* widget;
+    int index;
+};
+static MenuHandle g_pauseMenu, g_menuArt;
+static constexpr BYTE ClipToBoundsWithoutIntersecting = 2;
+
+// Only the illustration can lose its outer edges. Keep all menu items at
+// their original size, and leave the art alone outside 16:10 to 16:9.
+static void FitMenuArt(BYTE* art)
+{
+    LONG width = g_windowWidth, height = g_windowHeight;
+    if (width <= 0 || height <= 0) return;
+    float aspect = (float)width / height;
+    float scale = aspect >= 1.599f && aspect < MenuAspect ? MenuAspect / aspect : 1.0f;
+    float factors[] = { scale, scale };
+    ((void (*)(BYTE*, unsigned __int64))(SetWidgetScale.at))(art, *(unsigned __int64*)factors);
+    ((void (*)(BYTE*, BYTE))(SetClipping.at))(art, ClipToBoundsWithoutIntersecting);
+    Log("Main menu artwork scale %.3f at %ldx%ld", scale, width, height);
+}
+
+static BYTE* FindMenuArt(BYTE* panel, int depth)
+{
+    if (!IsA(panel, CanvasClass)) return nullptr;
+    BYTE** slots = *(BYTE***)(panel + PanelSlots);
+    int count = *(int*)(panel + PanelSlots + 8);
+    if (!slots || count > 128) return nullptr;
+    for (int i = 0; i < count; ++i)
+    {
+        BYTE* child = slots[i] ? *(BYTE**)(slots[i] + SlotContent) : nullptr;
+        if (IsA(child, MenuArtClass)) return child;
+        if (depth > 0)
+        {
+            if (BYTE* art = FindMenuArt(child, depth - 1)) return art;
+        }
+    }
+    return nullptr;
+}
+
+// Resizing an open menu does not add it to the screen again. Look it up on
+// the game thread before using it, since a change of scene can destroy it.
+static void ResizeMenu(MenuHandle& menu, const Target& type, void (*fit)(BYTE*))
+{
+    if (!menu.widget) return;
+    BYTE** chunks = *(BYTE***)ObjectTable;
+    int index = menu.index;
+    int chunk = index >> 16;
+    if (chunks && index >= 0 && index < *(int*)(ObjectTable + ObjectCount) &&
+        chunk < *(int*)(ObjectTable + ChunkCount) && chunks[chunk])
+    {
+        BYTE* item = chunks[chunk] + (index & 0xFFFF) * ObjectEntrySize;
+        BYTE* object = *(BYTE**)item;
+        const DWORD unreachableOrPendingKill = 0x60000000;
+        if (object == menu.widget && !(*(DWORD*)(item + ObjectEntryFlags) & unreachableOrPendingKill) &&
+            IsA(object, type))
+        {
+            fit(object);
+            return;
+        }
+    }
+    menu = {};
+}
+
+// Menus and HUD are kept to the 16:9 shape in the middle of the window.
 static void MenuLayoutHook(void* layers, float* size, void* viewport, void* players)
 {
+    static LONG width, height;
+    if (width != g_windowWidth || height != g_windowHeight)
+    {
+        width = g_windowWidth;
+        height = g_windowHeight;
+        ResizeMenu(g_pauseMenu, PauseClass, FitPauseBackground);
+        ResizeMenu(g_menuArt, MenuArtClass, FitMenuArt);
+    }
     g_layoutThread = GetCurrentThreadId();
     g_menuLayout(layers, size, viewport, players);
     g_layoutThread = 0;
@@ -486,13 +557,12 @@ static void MenuLayoutHook(void* layers, float* size, void* viewport, void* play
 static char ProjectionHook(BYTE* player, void* viewport, int stereo, BYTE* out)
 {
     char result = g_projection(player, viewport, stereo, out);
-    float shape = g_uiAspect;
-    if (!result || shape <= 0 || g_layoutThread != GetCurrentThreadId()) return result;
+    if (!result || g_layoutThread != GetCurrentThreadId()) return result;
 
     int* rect = (int*)(out + MenuRect);
     int width = rect[2] - rect[0];
     int height = rect[3] - rect[1];
-    int narrower = (int)(height * shape + 0.5f);
+    int narrower = (int)(height * MenuAspect + 0.5f);
     if (height <= 0 || narrower >= width) return result;
 
     rect[0] += (width - narrower) / 2;
@@ -526,11 +596,70 @@ static __int64 CutsceneBarsHook(BYTE* widget, __int64 show)
     return g_cutsceneBars(widget, show);
 }
 
+// SMenu_Layout has a centred 3840x2160 blur beside the menu panels and help text.
+// Resize its canvas slot so the effect covers the fight without moving the controls.
+static void FitPauseBackground(BYTE* widget)
+{
+    BYTE* tree = *(BYTE**)(widget + UserWidgetTree);
+    BYTE* root = tree ? *(BYTE**)(tree + TreeRoot) : nullptr;
+    if (!IsA(root, CanvasClass)) return;
+
+    LONG width = g_windowWidth;
+    LONG height = g_windowHeight;
+    if (width <= 0 || height <= 0) return;
+    float aspect = (float)width / height;
+    float size[] = { 0, 0, 3840, 2160 };
+    if (aspect > MenuAspect)
+    {
+        size[2] = 2160 * aspect;
+    }
+    else
+    {
+        size[3] = 3840 / aspect;
+    }
+
+    BYTE** slots = *(BYTE***)(root + PanelSlots);
+    int count = *(int*)(root + PanelSlots + 8);
+    for (int i = 0; i < count; i++)
+    {
+        BYTE* slot = slots[i];
+        BYTE* blur = slot ? *(BYTE**)(slot + SlotContent) : nullptr;
+        if (!IsA(blur, BlurClass)) continue;
+        float* layout = (float*)(slot + SlotLayout);
+        if (layout[4] != 0.5f || layout[5] != 0.5f || layout[6] != 0.5f || layout[7] != 0.5f ||
+            layout[8] != 0.5f || layout[9] != 0.5f) continue;
+        Log("Pause background %.0fx%.0f to %.0fx%.0f at %ldx%ld", layout[2], layout[3], size[2], size[3], width, height);
+        ((void (*)(BYTE*, float*))(SetSlotOffsets.at))(slot, size);
+        // The tint follows the slot, but Slate also clips the blur to the parent menu.
+        ((void (*)(BYTE*, BYTE))(SetClipping.at))(blur, ClipToBoundsWithoutIntersecting);
+        return;
+    }
+    Log("Pause background left alone: no centred blur on the pause canvas");
+}
+
 // Stretches the black bands of the names screen to the sides of a wider window. Everything
 // else on it stays in the middle 16:9.
 static void AddToScreenHook(BYTE* widget, void* player, int order)
 {
     g_addToScreen(widget, player, order);
+    if (IsA(widget, MainMenuClass))
+    {
+        BYTE* tree = *(BYTE**)(widget + UserWidgetTree);
+        BYTE* art = tree ? FindMenuArt(*(BYTE**)(tree + TreeRoot), 1) : nullptr;
+        if (art)
+        {
+            g_menuArt = { art, *(int*)(art + ObjectIndex) };
+            FitMenuArt(art);
+        }
+        else Log("Main menu artwork not found");
+        return;
+    }
+    if (IsA(widget, PauseClass))
+    {
+        g_pauseMenu = { widget, *(int*)(widget + ObjectIndex) };
+        FitPauseBackground(widget);
+        return;
+    }
     float wider = Wider();
     if (wider <= 1.005f || !IsA(widget, VersusClass)) return;
 
@@ -552,7 +681,7 @@ static void AddToScreenHook(BYTE* widget, void* player, int order)
         if (layout[2] != 3840 || layout[3] >= 1000 || layout[4] != 0.5f || layout[6] != 0.5f) continue;
 
         float offsets[4] = { layout[0], layout[1], 3840 * wider, layout[3] };
-        ((void (*)(BYTE*, float*))(g_base + SetSlotOffsets.rva))(slots[i], offsets);
+        ((void (*)(BYTE*, float*))(SetSlotOffsets.at))(slots[i], offsets);
         stretched++;
     }
 
@@ -562,6 +691,7 @@ static void AddToScreenHook(BYTE* widget, void* player, int order)
 // Fullscreen is always borderless, never exclusive fullscreen.
 static __int64 ResolutionChangeHook(unsigned int width, unsigned int height, __int64 mode, __int64 spare)
 {
+    Log("Display request %ux%u, mode %d", width, height, (int)mode);
     if ((int)mode == 0)
     {
         Log("Game asked for %ux%u fullscreen, using borderless", width, height);
@@ -571,63 +701,9 @@ static __int64 ResolutionChangeHook(unsigned int width, unsigned int height, __i
     return g_resolutionChange(width, height, mode, spare);
 }
 
-static void ReadUiAspect()
-{
-#ifndef UI_ASPECT_SETTING
-    g_uiAspect = 16.0f / 9.0f;
-    return;
-#endif
-    char text[32] = {};
-    float width = 0;
-    float height = 0;
-    GetPrivateProfileStringA("Display", "UIAspect", "16:9", text, sizeof(text), g_iniPath);
-    g_uiAspect = sscanf_s(text, "%f:%f", &width, &height) == 2 && width > 0 && height > 0 ? width / height : 0;
-    Log("UI aspect: %s", g_uiAspect > 0 ? text : "Auto");
-}
-
-// Steps UI Aspect to the next shape the screen can show, back round to Auto, and saves it.
-static void StepUiAspect()
-{
-    LONG width = g_windowWidth;
-    LONG height = g_windowHeight;
-    if (height <= 0) return;
-
-    const char* const names[] = { "16:9", "21:9", "32:9" };
-    const float shapes[] = { 16.0f / 9, 21.0f / 9, 32.0f / 9 };
-    float screen = (float)width / height;
-    float current = g_uiAspect;
-    const char* next = "Auto";
-    for (int i = 0; i < 3; i++)
-    {
-        if (shapes[i] > current + 0.01f && shapes[i] < screen - 0.01f)
-        {
-            next = names[i];
-            break;
-        }
-    }
-
-    WritePrivateProfileStringA("Display", "UIAspect", next, g_iniPath);
-    ReadUiAspect();
-}
-
-// Ctrl+F10 steps UI Aspect. U, used by the other fixes, is this game's confirm and Punch key.
-static void CheckAspectKey()
-{
-#ifndef UI_ASPECT_SETTING
-    return;
-#endif
-    static bool wasDown;
-    DWORD process = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &process);
-    bool down = process == GetCurrentProcessId() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
-    bool pressed = down && !wasDown;
-    wasDown = down;
-    if (pressed) StepUiAspect();
-}
-
 static void* TitleIntroHook(BYTE* title, char starting)
 {
-    BYTE* instance = *(BYTE**)(g_base + GameInstance);
+    BYTE* instance = *(BYTE**)(GameInstance);
     if (starting && g_skipIntro && instance != nullptr && instance[IntroShown] == 0)
     {
         instance[IntroShown] = 1;
@@ -641,7 +717,7 @@ static __int64 SaveWarningHook(BYTE* step)
 {
     if (!g_skipIntro) return g_saveWarning(step);
 
-    __int64 result = ((StepStartFn)(g_base + StepStart.rva))(step);
+    __int64 result = ((StepStartFn)(StepStart.at))(step);
     *(float*)(step + SaveWarningWaited) = 6.0f;
     Log("Skipped the save warning");
     return result;
@@ -658,8 +734,8 @@ static void MonitorSize(int* width, int* height)
 
 static void* ResolutionListHook(BYTE* settings, GameList* sizes, GameList* names)
 {
-    GameList* modes = (GameList*)(g_base + DisplayModes);
-    BYTE* graphics = *(BYTE**)(g_base + Graphics);
+    GameList* modes = (GameList*)(DisplayModes);
+    BYTE* graphics = *(BYTE**)(Graphics);
     if (sizes->count <= 0 && ((GameList*)(settings + ListMade))->count <= 0 && modes->count <= 0 && graphics != nullptr)
     {
         // Reads the display's modes the same way the game is about to, so the monitor's size can go on the end.
@@ -674,10 +750,11 @@ static void* ResolutionListHook(BYTE* settings, GameList* sizes, GameList* names
             listed |= mode[0] == width && mode[1] == height;
         }
 
+        Log("Monitor %dx%d, %d display modes, monitor size %s", width, height, modes->count, listed ? "listed" : "missing");
         if (modes->count > 0 && !listed && width > 0 && height > 0)
         {
             int last = modes->count++;
-            if (modes->count > modes->capacity) ((void (*)(GameList*))(g_base + GrowModeList.rva))(modes);
+            if (modes->count > modes->capacity) ((void (*)(GameList*))(GrowModeList))(modes);
             int* mode = (int*)(modes->data + last * 12);
             mode[0] = width;
             mode[1] = height;
@@ -725,7 +802,8 @@ static __int64 ApplyDisplayHook(BYTE* settings)
     MonitorSize(&width, &height);
     if (GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath) == 0)
     {
-        for (int i = 0; i < sizes.count; i++)
+        // The game reads its saved resolution index as a signed byte.
+        for (int i = 0; i < sizes.count && i <= 127; i++)
         {
             int* size = (int*)(sizes.data + i * 12);
             if (size[0] != width || size[1] != height) continue;
@@ -744,7 +822,7 @@ static __int64 ApplyDisplayHook(BYTE* settings)
         }
     }
 
-    auto free = (void (*)(void*))(g_base + FreeMemory.rva);
+    auto free = (void (*)(void*))(FreeMemory.at);
     for (int i = 0; i < names.count; i++)
     {
         free(*(void**)(names.data + i * 16));
@@ -760,11 +838,11 @@ static void SaveNativeResolution()
 {
     if (!g_saveNative) return;
 
-    BYTE* settings = *(BYTE**)(g_base + Settings);
+    BYTE* settings = *(BYTE**)(Settings);
     if (settings == nullptr || *(void**)(settings + SaveStep) != nullptr || settings[SavingAllowed] == 0) return;
 
     g_saveNative = false;
-    ((BYTE (*)(BYTE*))(g_base + SaveSettings.rva))(settings);
+    ((BYTE (*)(BYTE*))(SaveSettings.at))(settings);
     WritePrivateProfileStringA("Internal", "NativeResolutionSet", "1", g_iniPath);
     Log("Saved the first-launch resolution");
 }
@@ -787,17 +865,10 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
 // Keeps the window size for the camera.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
-    FILETIME saved = {};
+    LogGameAndSystem();
+    LogWhatIsLoaded();
     for (;;)
     {
-        // UI Aspect applies as soon as the ini is saved.
-        WIN32_FILE_ATTRIBUTE_DATA info;
-        if (GetFileAttributesExA(g_iniPath, GetFileExInfoStandard, &info) && CompareFileTime(&info.ftLastWriteTime, &saved) != 0)
-        {
-            if (saved.dwLowDateTime != 0 || saved.dwHighDateTime != 0) ReadUiAspect();
-            saved = info.ftLastWriteTime;
-        }
-
         HWND window = g_window;
         if (window == nullptr || !IsWindow(window))
         {
@@ -809,6 +880,10 @@ static DWORD WINAPI WatchWindow(LPVOID)
         RECT client = {};
         if (window != nullptr && GetClientRect(window, &client))
         {
+            if (g_windowWidth != client.right || g_windowHeight != client.bottom)
+            {
+                Log("Game window %ldx%ld", client.right, client.bottom);
+            }
             g_windowWidth = client.right;
             g_windowHeight = client.bottom;
         }
@@ -817,31 +892,65 @@ static DWORD WINAPI WatchWindow(LPVOID)
     }
 }
 
-static bool StartsAsExpected(const Target& target)
+// Read the fields used by the matched instructions. Refuse a different layout
+// when the paired reads and writes no longer agree.
+static bool ResolveLayout()
 {
-    return memcmp(g_base + target.rva, target.start, sizeof(target.start)) == 0;
+    ObjectTable = AddressIn(ObjectLookup, 3);
+    if (!ObjectTable) return false;
+    World = AddressIn(WorldUse, 3);
+    Settings = AddressIn(SettingsUse, 3);
+    GameInstance = AddressIn(TitleIntro, 26);
+    DisplayModes = AddressIn(ReadModes, 3);
+    Graphics = AddressIn(ReadModes, 15);
+    GrowModeList = AddressIn(GrowCall, 1);
+    if (!World || !Settings || !GameInstance || !DisplayModes || !Graphics || !GrowModeList ||
+        AddressIn(ReadModes, 22) != DisplayModes || AddressIn(SaveWarning, 10) != StepStart.at) return false;
+
+    GraphicsReadModes = *(DWORD*)(ReadModes.at + 34);
+    WidgetDrawSize = *(DWORD*)(SetDrawSize.at + 19);
+    IntroShown = *(DWORD*)(TitleIntro.at + 32);
+    ListMade = *(DWORD*)(ResolutionList.at + 49) - 8;
+    SavingAllowed = *(DWORD*)(SaveSettings.at + 13);
+    SaveStep = *(DWORD*)(SaveSettings.at + 40);
+    SavedListCheck = *(DWORD*)(SavedFields.at + 3);
+    SavedResolution = *(DWORD*)(SavedFields.at + 11);
+    SavedMode = *(DWORD*)(SavedFields.at + 17);
+    SavedVSync = *(DWORD*)(SavedFields.at + 24);
+    Log("Display fields: list %X, check %X, resolution %X, mode %X, VSync %X, save step %X, allowed %X, graphics slot %X",
+        ListMade, SavedListCheck, SavedResolution, SavedMode, SavedVSync, SaveStep, SavingAllowed, GraphicsReadModes);
+    Log("Widget draw size at %X, intro flag at %X", WidgetDrawSize, IntroShown);
+    return GraphicsReadModes >= 8 && GraphicsReadModes < 0x2000 && GraphicsReadModes % 8 == 0 &&
+        WidgetDrawSize >= 0x100 && WidgetDrawSize < 0x1000 && WidgetDrawSize + 4 == *(DWORD*)(SetDrawSize.at + 27) &&
+        IntroShown >= 0x100 && IntroShown < 0x2000 &&
+        SavedListCheck >= 0x100 && SavedListCheck < 0x1000000 && SavedResolution == SavedListCheck + 4 &&
+        SavedMode == SavedResolution + 1 && SavedMode == *(DWORD*)(SavedFields.at + 34) &&
+        SavedVSync > SavedMode && SavedVSync - SavedMode < 32 &&
+        ListMade > SavedVSync && ListMade < 0x2000000 && ListMade % 8 == 0 &&
+        SaveStep > ListMade && SaveStep < 0x4000000 && SaveStep % 8 == 0 &&
+        SavingAllowed > SaveStep && SavingAllowed - SaveStep < 0x1000;
 }
 
-static bool CodeIsReadable()
+static bool FindGameCode()
 {
-    return StartsAsExpected(ViewPoint) && StartsAsExpected(SideBars)
-        && StartsAsExpected(Projection) && StartsAsExpected(MenuLayout) && StartsAsExpected(TitleIntro) && StartsAsExpected(SaveWarning) && StartsAsExpected(StepStart)
-        && StartsAsExpected(BattleStateClass) && StartsAsExpected(WidgetPartClass) && StartsAsExpected(SetDrawSize)
-        && StartsAsExpected(ResolutionList) && StartsAsExpected(GrowModeList) && StartsAsExpected(FreeMemory)
-        && StartsAsExpected(ApplyDisplay) && StartsAsExpected(ApplyLoaded) && StartsAsExpected(SaveSettings) && StartsAsExpected(CutsceneBars) && StartsAsExpected(SetWidgetScale) && StartsAsExpected(SetWidgetOffset) && StartsAsExpected(ColourFill)
-        && StartsAsExpected(AddToScreen) && StartsAsExpected(ResolutionChange) && StartsAsExpected(VersusClass) && StartsAsExpected(SetSlotOffsets);
-}
+    FindTargets(Targets, _countof(Targets));
+    if (!ViewPoint.matches && !ResolutionChange.matches && !SaveWarning.matches) return false;
+    LogTargets(Targets, _countof(Targets));
+    for (Target* target : Targets)
+    {
+        if (!Found(*target))
+        {
+            Log("Fix off: all targets must match exactly once");
+            return true;
+        }
+    }
 
-template <typename T>
-static bool Hook(const Target& target, T replacement, T* original)
-{
-    void* address = g_base + target.rva;
-    return MH_CreateHook(address, (void*)replacement, (void**)original) == MH_OK && MH_EnableHook(address) == MH_OK;
-}
+    if (!ResolveLayout())
+    {
+        Log("Fix off: unexpected game addresses or field layout");
+        return true;
+    }
 
-static void InstallGameHooks()
-{
-    g_installed = true;
     bool hooked = Hook(ViewPoint, &ViewPointHook, &g_viewPoint) && Hook(SideBars, &SideBarsHook, &g_sideBars)
         && Hook(Projection, &ProjectionHook, &g_projection) && Hook(MenuLayout, &MenuLayoutHook, &g_menuLayout)
         && Hook(TitleIntro, &TitleIntroHook, &g_titleIntro) && Hook(SaveWarning, &SaveWarningHook, &g_saveWarning)
@@ -850,24 +959,18 @@ static void InstallGameHooks()
         && Hook(ColourFill, &FillRectHook, &g_fillRect) && Hook(AddToScreen, &AddToScreenHook, &g_addToScreen)
         && Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
     Log("Game code hooks: %s", hooked ? "on" : "could not be set up");
-    if (!hooked) return;
-
-    CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
-}
-
-// Steam's wrapper unpacks the game's code as it starts. The first call for the time with the code
-// readable is the moment to change it.
-typedef void (WINAPI* GetTimeFn)(LPFILETIME time);
-static GetTimeFn g_getTime;
-
-static void WINAPI GetTimeHook(LPFILETIME time)
-{
-    if (!g_installed && CodeIsReadable())
+    if (!hooked)
     {
-        InstallGameHooks();
+        for (Target* target : Targets)
+        {
+            MH_STATUS status = MH_DisableHook(target->at);
+            if (status != MH_ERROR_NOT_CREATED && status != MH_ERROR_DISABLED)
+            {
+                Log("Rollback of %s: %s", target->name, MH_StatusToString(status));
+            }
+        }
     }
-
-    g_getTime(time);
+    return true;
 }
 
 static void Install(HMODULE self)
@@ -878,6 +981,7 @@ static void Install(HMODULE self)
     sprintf_s(g_iniPath, "%s\\GuiltyGearStrive.Ultrawide.ini", folder);
     sprintf_s(g_logPath, "%s\\GuiltyGearStrive.Ultrawide.log", folder);
     DeleteFileA(g_logPath);
+    Log("GUILTY GEAR -STRIVE- ultrawide fix " FIX_VERSION ", release x64 build of " __DATE__);
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     if (MH_Initialize() != MH_OK)
@@ -886,26 +990,16 @@ static void Install(HMODULE self)
         return;
     }
 
-    ReadUiAspect();
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     Log("Skip intro: %s", g_skipIntro ? "on" : "off");
-
-
-    // Already readable when the exe has no Steam wrapper.
-    if (CodeIsReadable())
+    HANDLE watcher = CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
+    if (!watcher)
     {
-        InstallGameHooks();
+        Log("Fix off: could not monitor the game window");
         return;
     }
-
-    void* getTime = (void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetSystemTimeAsFileTime");
-    if (getTime == nullptr || MH_CreateHook(getTime, (void*)&GetTimeHook, (void**)&g_getTime) != MH_OK || MH_EnableHook(getTime) != MH_OK)
-    {
-        Log("Could not wait for the game's code, nothing changed");
-        return;
-    }
-
-    Log("Waiting for the game's code");
+    CloseHandle(watcher);
+    WaitForGameCode(&FindGameCode, Targets, _countof(Targets));
 }
 
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
