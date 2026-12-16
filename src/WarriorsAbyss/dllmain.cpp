@@ -1,10 +1,8 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <climits>
-#include <cstdarg>
-#include <cstdio>
-#include <cstring>
 #include "minhook/include/MinHook.h"
+#include "../Native/NativeFix.h"
 
 // Warriors: Abyss ultrawide fix.
 // The game has twelve fixed resolutions. The last three are its ultrawide ones, and it only offers
@@ -12,50 +10,62 @@
 // comes from two small functions that give a resolution's width and height by number, so the
 // monitor's own size is handed out in place of the last one.
 
-// Where things are in the game's exe, and the bytes each starts with. A game update that moves
-// them fails the check and nothing is changed.
-struct Target
-{
-    DWORD rva;
-    BYTE start[8];
-};
-static const Target SlotWidth = { 0x73DDC0, { 0x48, 0x8B, 0xC4, 0x48, 0x83, 0xEC, 0x38, 0xC7 } };
-static const Target SlotHeight = { 0x73DE40, { 0x48, 0x8B, 0xC4, 0x48, 0x83, 0xEC, 0x38, 0xC7 } };
-static const Target Settings = { 0x73DCC0, { 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0x6D } };
-static const Target IsUltrawide = { 0x73CD40, { 0x4C, 0x8B, 0xDC, 0x48, 0x81, 0xEC, 0xD8, 0x00 } };
-static const Target Place = { 0x71CF00, { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x20, 0x57 } };
-static const Target EdgeOffset = { 0x71B4F0, { 0x48, 0x89, 0x7C, 0x24, 0x18, 0x55, 0x48, 0x8B } };
-static const Target TextRoom = { 0x715880, { 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83 } };
-static const Target TopAnchor = { 0x712BC0, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83 } };
+// Match executable instructions, ignoring relative branches and data addresses.
+static Target SlotWidth = { "slot width", "48 8B C4 48 83 EC 38 C7 04 24 00 05 00 00 C7 40 CC 56 05 00 00 C7 40 D0 40 06 00 00" };
+static Target SlotHeight = { "slot height", "48 8B C4 48 83 EC 38 C7 04 24 D0 02 00 00 C7 40 CC 00 03 00 00 C7 40 D0 84 03 00 00" };
+static Target IsUltrawide = { "is ultrawide", "4C 8B DC 48 81 EC D8 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 C0 00 00 00 49 89 5B 18 48 8B D9 49 89 7B F8 48 63 FA 3B B9 ? ? ? ?" };
+static Target Place = { "place", "4C 8B DC 49 89 5B 20 57 48 83 EC 70 48 8B 02 41 0F B6 D9 0F 29 74 24 60" };
+static Target TextRoom = { "text room", "48 89 74 24 10 57 48 83 EC 40 41 8B 40 38 48 8B F2 C1 E0 14 33 42 18" };
+static Target TopAnchor = { "top anchor", "48 89 5C 24 08 57 48 83 EC 20 48 8D 99 78 0E 00 00 48 8B 03 48 8B CB" };
+static Target PictureFade = { "picture fade", "85 D2 0F 84 ? ? ? ? 48 89 74 24 18 57 48 83 EC 30 44 8B 49 48" };
+static Target StartFade = { "start fade", "40 55 56 57 48 83 EC 50 48 8B 71 18 BD 01 00 00 00 0F 28 C1 0F 29 74 24 40" };
+static Target OptionText = { "option text", "40 53 48 83 EC 30 45 8B D0 49 8B D9 44 8B C2 8B 11 83 FA 0F 0F 84 ? ? ? ?" };
+static Target ListEntry = { "list entry", "4C 8B DC 49 89 5B 10 55 56 57 41 56 41 57 48 81 EC 80 00 00 00 48 8B 05 ? ? ? ?" };
+static Target WriteText = { "write text", "48 89 54 24 10 4C 89 44 24 18 4C 89 4C 24 20 53 48 83 EC 20 4C 8D 44 24 40" };
+static Target Logos = { "logos", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 0F 29 74 24 30 48 8D B1 50 05 00 00" };
+static Target ShowLogo = { "show logo", "48 89 5C 24 08 48 89 74 24 20 57 48 83 EC 50 44 0F B6 82 4C 05 00 00" };
+static Target OrderLookup = { "order lookup", "48 8D 05 ? ? ? ? 8B 1C 88 48 8B 0D ? ? ? ? E8 ? ? ? ?" };
+static Target SheetChoice = { "sheet choice", "48 8B 05 ? ? ? ? 84 C9 48 0F 45 05 ? ? ? ? 48 89 44 24 20" };
+static Target LogoAdvance = { "logo advance", "88 8B ? ? ? ? 48 8B D3 48 8B 8B ? ? ? ? E8 ? ? ? ?" };
+static Target TextStorage = { "text storage", "4C 8D 04 7F 48 89 4B ? 49 C1 E0 04 33 D2 89 7B ? 89 7B 14 88 43 18 E8 ? ? ? ? 48 8B C3 48 8B 5C 24 50 48 89 46 ?" };
+static Target PenPosition = { "pen position", "49 8B 40 ? 48 8B CE F3 41 0F 10 40 20 F3 41 0F 58 40 ? 49 89 00" };
+static Target PieceLayout = { "piece layout", "8B 47 ? C1 E8 1C 0F 28 C3 0F 28 CA F3 0F 58 06 F3 0F 58 4E 04 48 8B B4 24 80 00 00 00 F3 0F 11 5F ?" };
+static Target DisplayNames = { "display names", "48 69 CF ? ? ? ? 4C 8D 44 24 20 66 89 74 24 44 48 81 C1 ? ? ? ? BA FE FF FF FF" };
 
-// The other ways the game places a piece, and which of their values says the edge it hangs from
-// (none means whichever edge is current).
+// The anchor argument varies by placement routine. -1 means the current anchor.
 struct PlaceTarget
 {
     Target target;
     int anchorValue;
 };
-static const PlaceTarget OtherPlaces[] =
+static PlaceTarget OtherPlaces[] =
 {
-    { { 0x71B880, { 0x40, 0x53, 0x57, 0x48, 0x81, 0xEC, 0x88, 0x00 } }, 2 },
-    { { 0x71C270, { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48 } }, 5 },
-    { { 0x71C5B0, { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48 } }, -1 },
-    { { 0x71C8E0, { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48 } }, 5 },
-    { { 0x71CE10, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C } }, 5 },
+    { { "piece 0", "40 53 57 48 81 EC 88 00 00 00 48 89 B4 24 80 00 00 00 49 8B F0 48 8B DA 48 8B F9 45 85 C9 75 ? 48 8B 0D ? ? ? ? 48 81 C1 ? ? ? ? E8 ? ? ? ? 44 8B C8 48 8B 03 41 8B C9 48 89 84 24 A0 00 00 00 E8 ? ? ? ?" }, 2 },
+    { { "piece 1", "48 8B C4 48 89 58 10 48 89 78 18 55 48 8D 68 B9 48 81 EC A0 00 00 00 0F 29 70 E8 0F 29 78 D8 44 0F 29 40 C8 44 0F 29 48 B8 44 0F 29 50 A8 44 0F 29 58 98 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 CF 4D 8B D9 4C 8B D2 48 8B D9" }, 5 },
+    { { "piece 2", "48 8B C4 48 89 58 10 48 89 78 18 55 48 8D 68 B9 48 81 EC A0 00 00 00 0F 29 70 E8 0F 29 78 D8 44 0F 29 40 C8 44 0F 29 48 B8 44 0F 29 50 A8 44 0F 29 58 98 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 CF 4D 8B D9 4C 8B D2 48 8B F9" }, -1 },
+    { { "piece 3", "48 8B C4 48 89 58 10 48 89 78 18 55 48 8D 68 B9 48 81 EC C0 00 00 00" }, 5 },
+    { { "piece 4", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 8B 84 24 80 00 00 00" }, 5 },
 };
-static const int OtherPlaceCount = 5;
-static const Target PictureFade = { 0x5A07A0, { 0x85, 0xD2, 0x0F, 0x84, 0x4F, 0x01, 0x00, 0x00 } };
-static const Target StartFade = { 0x5A0970, { 0x40, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x50 } };
-static const Target OptionText = { 0x6A86C0, { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x45, 0x8B } };
-static const Target ListEntry = { 0x6A77D0, { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x10, 0x55 } };
-static const Target WriteText = { 0x3A33B0, { 0x48, 0x89, 0x54, 0x24, 0x10, 0x4C, 0x89, 0x44 } };
-static const Target Logos = { 0x697E50, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
-static const Target ShowLogo = { 0x6977C0, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
+static const int OtherPlaceCount = _countof(OtherPlaces);
+static Target* const Targets[] = {
+    &SlotWidth, &SlotHeight, &IsUltrawide, &DisplayNames, &OptionText, &ListEntry, &OrderLookup, &WriteText,
+    &Place, &TopAnchor, &TextRoom, &TextStorage, &PenPosition, &PieceLayout, &SheetChoice, &PictureFade, &StartFade,
+    &OtherPlaces[0].target, &OtherPlaces[1].target, &OtherPlaces[2].target, &OtherPlaces[3].target, &OtherPlaces[4].target,
+    &Logos, &ShowLogo, &LogoAdvance
+};
+
+// Several routines start with the same resolution test. Follow the unique placement caller.
+static Target EdgeOffset = { "edge offset", "48 89 7C 24 18 55 48 8B EC 48 83 EC 30 48 63 F9 E8 ? ? ? ? 48 C7 45 F0 00 00 00 00 C7 45 F8 00 01 01 01 48 63 50 ? 83 FA 0C" };
+static Target Settings = { "settings", "48 83 EC 28 48 8B 05 ? ? ? ? 48 85 C0 0F 85 ? ? ? ? 65 48 8B 04 25 58 00 00 00" };
+static unsigned int* g_order;
+static float* g_wideSheet;
+static float* g_narrowSheet;
+static BYTE** g_interface;
 
 // In the start-up logo screen: which picture it is on (2 to 4, then 5 for finished) and the
 // thing that draws them.
-static const int LogoStepOffset = 1356;
-static const int LogoPictureOffset = 1304;
+static int LogoStepOffset;
+static int LogoPictureOffset;
 static const BYTE FirstLogoStep = 2;
 static const BYTE LogosDone = 5;
 
@@ -64,44 +74,39 @@ static const unsigned int NativeSlot = 11;
 static const unsigned int SlotCount = 12;
 static const unsigned int FirstWideSlot = 9;
 
-// The order the options menu lists the resolutions in.
-static const DWORD ListOrderRva = 0xBB4830;
 static const int ResolutionOption = 1;
 
 // The game draws its interface on a sheet 1080 high: 1920 wide, or 2560 wide when one of its
 // ultrawide resolutions is chosen. These hold the 2560 sheet's size and half of it.
-static const DWORD WideSheetRva = 0x113AC50;
-static const DWORD NarrowSheetRva = 0x113AC40;
 static const float NarrowSheet = 1920.0f;
 static const unsigned int LeftAnchor = 1;
 static const unsigned int MiddleAnchor = 2;
 static const unsigned int RightAnchor = 3;
 
 // Where the game keeps the edge that is current, and where a piece keeps its four corners.
-static const DWORD InterfaceRva = 0x11667F0;
-static const int AnchorStackOffset = 208;
-static const int CornersOffset = 32;
+static int AnchorStackOffset;
+static int CornersOffset;
 
 // A piece with this set keeps its corners in screen pixels, not in sheet units.
-static const int PieceFlagsOffset = 24;
+static int PieceFlagsOffset;
 static const DWORD InPixels = 0x10000000;
 
 // A piece of text points at its letters from here. Each letter is 48 bytes with its left and
 // right at the third and fifth numbers. The text's start is the third number of what it is drawn with.
-static const int TextRoomSlot = 4;
-static const int LettersOffset = 8;
-static const int LetterCountOffset = 16;
+static int TextRoomSlot;
+static int LettersOffset;
+static int LetterCountOffset;
 static const int LetterSize = 12;
 static const int LetterLeft = 2;
 static const int LetterRight = 4;
-static const int PenStart = 2;
+static int PenStart;
 static const float SheetHeight = 1080.0f;
-static const int ResolutionOffset = 12;
+static int ResolutionOffset;
 
 // In the game's window data: how many monitors it found, and each one's device name.
-static const int DisplayCountOffset = 2200;
-static const int DisplayNamesOffset = 904;
-static const int DisplayNameSize = 162;
+static int DisplayCountOffset;
+static int DisplayNamesOffset;
+static int DisplayNameSize;
 
 typedef unsigned int (*SlotSizeFn)(unsigned int slot);
 typedef bool (*IsUltrawideFn)(void* windows, int display);
@@ -118,9 +123,6 @@ typedef unsigned int* (*ListEntryFn)(unsigned int* entry, unsigned int position,
 typedef __int64 (*WriteTextFn)(void* text, const char* format, ...);
 typedef __int64 (*LogosFn)(BYTE* screen);
 typedef __int64 (*ShowLogoFn)(void* picture, BYTE* screen);
-typedef void (WINAPI* GetTimeFn)(LPFILETIME time);
-
-static BYTE* g_base;
 static SlotSizeFn g_slotWidth;
 static SlotSizeFn g_slotHeight;
 static IsUltrawideFn g_isUltrawide;
@@ -133,10 +135,7 @@ static PictureFadeFn g_pictureFade;
 static StartFadeFn g_startFade;
 static OptionTextFn g_optionText;
 static LogosFn g_logos;
-static GetTimeFn g_getTime;
-static bool g_installed;
 static char g_iniPath[MAX_PATH];
-static char g_logPath[MAX_PATH];
 
 // The monitor's size, and whether it takes the place of a resolution.
 static unsigned int g_nativeWidth;
@@ -182,26 +181,6 @@ struct KeptText
 static KeptText g_keptText[KeptCount];
 static int g_fadeDepth;
 
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%5.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
-
 // Works out whether the monitor's size needs a place in the list. It does not when the game
 // already has that size.
 static void SetNativeSize(unsigned int width, unsigned int height)
@@ -223,16 +202,31 @@ static void SetNativeSize(unsigned int width, unsigned int height)
     Log("Monitor is %ux%u, %s", width, height, g_nativeOn ? "added to the resolutions" : "already one of the game's resolutions");
 }
 
+static bool InSection(const void* address, size_t length, DWORD flags)
+{
+    if (!address) return false;
+    auto* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
+    auto* section = IMAGE_FIRST_SECTION(headers);
+    for (int i = 0; i < headers->FileHeader.NumberOfSections; i++, section++)
+    {
+        BYTE* first = g_base + section->VirtualAddress;
+        if ((section->Characteristics & flags) == flags && address >= first &&
+            (const BYTE*)address + length <= first + section->Misc.VirtualSize) return true;
+    }
+    return false;
+}
+
 // A placement table is filled in by code that sits just before one of the 2560s, and that code
 // starts by naming the table.
-static void NoteAnchorTable(BYTE* site)
+static void NoteAnchorTable(BYTE* site, BYTE* code)
 {
-    for (int back = 8; back < 0x70; back++)
+    for (int back = 8; back < 0x70 && back <= site - code; back++)
     {
         BYTE* p = site - back;
         if (p[0] != 0x48 || p[1] != 0x8D || p[2] != 0x0D || p[7] != 0xE8) continue;
 
         int* table = (int*)(p + 7 + *(int*)(p + 3));
+        if (!InSection(table, 10 * sizeof(int), IMAGE_SCN_MEM_WRITE)) continue;
         for (int i = 0; i < g_anchorTableCount; i++)
         {
             if (g_anchorTables[i] == table) return;
@@ -253,6 +247,14 @@ static void FindSheetSites()
 {
     IMAGE_NT_HEADERS* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
     IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(headers);
+    // Keep all patched immediates in the same executable section as the layout code.
+    int remaining = headers->FileHeader.NumberOfSections;
+    while (remaining && (Place.at < g_base + section->VirtualAddress || Place.at >= g_base + section->VirtualAddress + section->Misc.VirtualSize))
+    {
+        section++;
+        remaining--;
+    }
+    if (!remaining) return;
     BYTE* code = g_base + section->VirtualAddress;
     DWORD size = section->Misc.VirtualSize;
     static const BYTE test[4] = { 0x00, 0x01, 0x01, 0x01 };
@@ -279,7 +281,7 @@ static void FindSheetSites()
             if (!known && g_sheetSiteCount < 512)
             {
                 g_sheetSites[g_sheetSiteCount++] = site;
-                NoteAnchorTable((BYTE*)site);
+                NoteAnchorTable((BYTE*)site, code);
             }
         }
     }
@@ -492,19 +494,29 @@ static void FitSheet()
 {
     if (g_sheetSiteCount == 0) return;
 
-    char* settings = (char*)((SettingsFn)(g_base + Settings.rva))();
+    char* settings = (char*)((SettingsFn)Settings.at)();
     if (settings == nullptr) return;
     unsigned int slot = *(unsigned int*)(settings + ResolutionOffset);
     if (slot >= SlotCount) return;
     unsigned int width = g_nativeOn && slot == NativeSlot ? g_nativeWidth : g_slotWidth(slot);
     unsigned int height = g_nativeOn && slot == NativeSlot ? g_nativeHeight : g_slotHeight(slot);
+    if (!width || !height) return;
     unsigned int sheet = (unsigned int)(SheetHeight * width / height + 0.5f);
-    g_wideChosen = slot >= FirstWideSlot && sheet > 1920;
+    // The native slot uses the 2560-wide layout even on a 16:10 display.
+    // Fit that layout to the actual aspect on either side of 16:9.
+    g_wideChosen = slot >= FirstWideSlot && sheet >= SheetHeight * 16 / 10;
+    static unsigned int lastSlot = SlotCount;
+    if (lastSlot != slot)
+    {
+        Log("Resolution slot %u is %ux%u. %s", slot, width, height,
+            g_wideChosen ? "Fitting the interface to the selected resolution." : "Keeping the original interface.");
+        lastSlot = slot;
+    }
     if (!g_wideChosen) return;
 
     g_pixelsPerUnit = (float)width / sheet;
     CheckIni();
-    CheckAspectKey((float)width / height);
+    if (sheet > NarrowSheet) CheckAspectKey((float)width / height);
     FitAnchors((float)sheet);
     if (sheet == g_sheetWidth) return;
 
@@ -519,7 +531,7 @@ static void FitSheet()
 
     VirtualProtect(first, length, old, &old);
 
-    float* wideSheet = (float*)(g_base + WideSheetRva);
+    float* wideSheet = g_wideSheet;
     wideSheet[0] = (float)sheet;
     wideSheet[2] = sheet / 2.0f;
     g_sheetWidth = sheet;
@@ -549,10 +561,15 @@ static void AfterPlace(void* piece, unsigned int anchor)
 
     if (anchor == 0)
     {
-        anchor = ((TopAnchorFn)(g_base + TopAnchor.rva))(*(BYTE**)(g_base + InterfaceRva) + AnchorStackOffset);
+        if (!*g_interface) return;
+        anchor = ((TopAnchorFn)TopAnchor.at)(*g_interface + AnchorStackOffset);
     }
 
-    if (anchor != LeftAnchor && anchor != RightAnchor) return;
+    // The Options heading and button strip use the centred 16:9 canvas.
+    // On 16:10 its corners extend past the screen. Move the small corner
+    // panels back to their respective edges, leaving full-size art centred.
+    const bool centred = anchor == 0 || anchor == MiddleAnchor;
+    if (anchor != LeftAnchor && anchor != RightAnchor && !(centred && g_sheetWidth < NarrowSheet)) return;
 
     g_lastAnchor = 0;
     float* corners = (float*)((BYTE*)piece + CornersOffset);
@@ -565,6 +582,23 @@ static void AfterPlace(void* piece, unsigned int anchor)
     }
 
     float scale = (*(DWORD*)((BYTE*)piece + PieceFlagsOffset) & InPixels) != 0 ? g_pixelsPerUnit : 1;
+    if (centred)
+    {
+        const float width = g_sheetWidth * scale;
+        const float margin = (NarrowSheet * scale - width) / 2;
+        const float height = SheetHeight * scale;
+        if (high - low > width / 2) return;
+
+        float shift = 0;
+        if (low < 0 && high > 0 && corners[1] < height / 8) shift = margin;
+        if (high > width && low < width && corners[1] > height * 7 / 8) shift = -margin;
+        if (shift != 0)
+        {
+            for (int i = 0; i < 4; i++) corners[i * 2] += shift;
+        }
+        return;
+    }
+
     if (anchor == LeftAnchor && high - low > NarrowSheet * scale)
     {
         for (int i = 0; i < 4; i++)
@@ -588,6 +622,13 @@ static float* EdgeOffsetHook(unsigned int anchor)
 
 static __int64 TextRoomHook(__int64 count, void** text, float* pen, float* a, float* b, int letters)
 {
+    // The right-aligned button glyphs and their labels share one pen.
+    // Adjust its origin before the game calculates the first letter.
+    if (g_wideChosen && g_sheetWidth < NarrowSheet && g_lastAnchor == MiddleAnchor &&
+        pen[PenStart] > g_sheetWidth && pen[PenStart + 1] > SheetHeight * 7 / 8)
+    {
+        pen[PenStart] -= (NarrowSheet - g_sheetWidth) / 2;
+    }
     __int64 result = g_textRoom(count, text, pen, a, b, letters);
     unsigned int anchor = g_lastAnchor;
     g_lastAnchor = 0;
@@ -628,9 +669,15 @@ static __int64 PlaceAnyHook(void* piece, void* a, void* b, void* c, void* d, voi
 
 static float* PlaceHook(float* corners, float* position, float* size, char flag, unsigned int anchor)
 {
-    if (g_wideChosen && g_fadeDepth > 0 && size == (float*)(g_base + NarrowSheetRva) && anchor == MiddleAnchor)
+    if (g_wideChosen && g_fadeDepth > 0 && size == g_narrowSheet && anchor == MiddleAnchor)
     {
-        size = (float*)(g_base + WideSheetRva);
+        static float lastWidth;
+        if (lastWidth != g_wideSheet[0])
+        {
+            lastWidth = g_wideSheet[0];
+            Log("Resized the centred fade from %.0f to %.0f interface units", g_narrowSheet[0], lastWidth);
+        }
+        size = g_wideSheet;
         anchor = LeftAnchor;
     }
 
@@ -662,9 +709,16 @@ static void OptionTextHook(int* option, unsigned int display, unsigned int posit
     if (!g_nativeOn || *option != ResolutionOption) return;
 
     unsigned int entry = SlotCount;
-    ((ListEntryFn)(g_base + ListEntry.rva))(&entry, position, display);
-    if (entry >= SlotCount || ((unsigned int*)(g_base + ListOrderRva))[entry] != NativeSlot) return;
-    ((WriteTextFn)(g_base + WriteText.rva))(text, "%dx%d", g_nativeWidth, g_nativeHeight);
+    ((ListEntryFn)ListEntry.at)(&entry, position, display);
+    if (entry >= SlotCount || g_order[entry] != NativeSlot) return;
+    static unsigned int lastWidth, lastHeight;
+    if (lastWidth != g_nativeWidth || lastHeight != g_nativeHeight)
+    {
+        lastWidth = g_nativeWidth;
+        lastHeight = g_nativeHeight;
+        Log("Options: changed the 3840x1600 label to %ux%u", lastWidth, lastHeight);
+    }
+    ((WriteTextFn)WriteText.at)(text, "%dx%d", g_nativeWidth, g_nativeHeight);
 }
 
 // The start-up screen shows three pictures in turn once its loading is done. Moving it to its
@@ -676,7 +730,7 @@ static __int64 LogosHook(BYTE* screen)
     if (step >= FirstLogoStep && step < LogosDone)
     {
         screen[LogoStepOffset] = LogosDone;
-        ((ShowLogoFn)(g_base + ShowLogo.rva))(*(void**)(screen + LogoPictureOffset), screen);
+        ((ShowLogoFn)ShowLogo.at)(*(void**)(screen + LogoPictureOffset), screen);
         Log("Skipped the start-up logos");
     }
 
@@ -687,7 +741,11 @@ static __int64 LogosHook(BYTE* screen)
 // read its saved settings yet at this point, so the choice goes where it keeps them.
 static void ChooseNativeOnce()
 {
-    if (GetPrivateProfileIntA("Internal", "MonitorResolutionSet", 0, g_iniPath) != 0) return;
+    if (GetPrivateProfileIntA("Internal", "MonitorResolutionSet", 0, g_iniPath) != 0)
+    {
+        Log("Monitor resolution was already set on first use. Keeping the saved resolution.");
+        return;
+    }
 
     DWORD slot = g_nativeOn ? NativeSlot : SlotCount;
     for (unsigned int i = 0; i < SlotCount && !g_nativeOn; i++)
@@ -719,7 +777,9 @@ static bool IsUltrawideHook(void* windows, int display)
     DEVMODEA mode = {};
     mode.dmSize = sizeof(mode);
     char* names = (char*)windows + DisplayNamesOffset;
-    if (display >= 0 && display < *(int*)((char*)windows + DisplayCountOffset) && EnumDisplaySettingsA(names + DisplayNameSize * display, ENUM_REGISTRY_SETTINGS, &mode))
+    int capacity = (DisplayCountOffset - DisplayNamesOffset) / DisplayNameSize;
+    if (display >= 0 && display < capacity && display < *(int*)((char*)windows + DisplayCountOffset)
+        && EnumDisplaySettingsA(names + DisplayNameSize * display, ENUM_REGISTRY_SETTINGS, &mode))
     {
         width = mode.dmPelsWidth;
         height = mode.dmPelsHeight;
@@ -734,23 +794,6 @@ static bool IsUltrawideHook(void* windows, int display)
     // The monitor's size sits among the ultrawide resolutions, so those have to be on offer for
     // it to be. They are also wanted on any monitor wider than the game allows for.
     return g_nativeOn || (float)width / (float)height >= 2.3f || g_isUltrawide(windows, display);
-}
-
-static bool StartsAsExpected(const Target& target)
-{
-    return memcmp(g_base + target.rva, target.start, sizeof(target.start)) == 0;
-}
-
-static bool CodeIsReadable()
-{
-    return StartsAsExpected(SlotWidth) && StartsAsExpected(SlotHeight) && StartsAsExpected(IsUltrawide) && StartsAsExpected(Settings);
-}
-
-template <typename T>
-static bool Hook(const Target& target, T replacement, T* original)
-{
-    void* address = g_base + target.rva;
-    return MH_CreateHook(address, (void*)replacement, (void**)original) == MH_OK && MH_EnableHook(address) == MH_OK;
 }
 
 // The red glow at low health is a flat shape the game draws in front of the camera, made to cover
@@ -905,47 +948,136 @@ static void WatchForGlow()
     if (!hooked) Log("Low health glow: could not be set up, left as the game has it");
 }
 
-static void InstallGameHooks()
+// Validate the callee at the destination of a single, verified call. The same
+// prologue elsewhere in the executable does not identify the right function.
+static bool FollowCall(const Target& caller, int displacement, Target& callee)
 {
-    g_installed = true;
-    if (!Hook(SlotWidth, &SlotWidthHook, &g_slotWidth) || !Hook(SlotHeight, &SlotHeightHook, &g_slotHeight) || !Hook(IsUltrawide, &IsUltrawideHook, &g_isUltrawide))
+    BYTE* at = AddressIn(caller, displacement);
+    callee.matches = 0;
+    int length = 1;
+    for (const char* p = callee.bytes; *p; p++) length += *p == ' ';
+    if (InSection(at, length, IMAGE_SCN_MEM_EXECUTE)) CountMatches(callee, at, at + length);
+    Target* targets[] = { &callee };
+    LogTargets(targets, 1);
+    return Found(callee);
+}
+
+static bool DisplayFields()
+{
+    if (!Found(IsUltrawide) || !Found(DisplayNames) || DisplayNames.at < IsUltrawide.at + 48 || DisplayNames.at > IsUltrawide.at + 128) return false;
+    DisplayCountOffset = *(int*)(IsUltrawide.at + 44);
+    DisplayNameSize = *(int*)(DisplayNames.at + 3);
+    DisplayNamesOffset = *(int*)(DisplayNames.at + 20);
+    Log("Display list at +%d, stride %d, count at +%d", DisplayNamesOffset, DisplayNameSize, DisplayCountOffset);
+    return DisplayNamesOffset >= 256 && DisplayNamesOffset <= 2048 && DisplayNameSize >= 32 && DisplayNameSize <= 512
+        && DisplayCountOffset > DisplayNamesOffset && DisplayCountOffset <= 8192
+        && (DisplayCountOffset - DisplayNamesOffset) % DisplayNameSize == 0;
+}
+
+static bool LogoFields()
+{
+    if (!Found(Logos) || !Found(ShowLogo) || !Found(LogoAdvance) || AddressIn(LogoAdvance, 17) != ShowLogo.at) return false;
+    LogoStepOffset = *(int*)(LogoAdvance.at + 2);
+    LogoPictureOffset = *(int*)(LogoAdvance.at + 12);
+    Log("Logo picture at +%d, step at +%d", LogoPictureOffset, LogoStepOffset);
+    return LogoPictureOffset >= 0x400 && LogoPictureOffset <= 0x600 && LogoPictureOffset % 8 == 0
+        && LogoStepOffset > LogoPictureOffset + 7 && LogoStepOffset < LogoPictureOffset + 128;
+}
+
+static bool ResolutionOrder()
+{
+    g_order = (unsigned int*)AddressIn(OrderLookup, 3);
+    if (!InSection(g_order, SlotCount * sizeof(*g_order), IMAGE_SCN_MEM_READ)) return false;
+    bool seen[SlotCount] = {};
+    for (unsigned int i = 0; i < SlotCount; i++)
     {
-        Log("Could not change the game's resolution code, nothing changed");
-        return;
+        if (g_order[i] >= SlotCount || seen[g_order[i]]) return false;
+        seen[g_order[i]] = true;
+    }
+    return true;
+}
+
+static bool LayoutFields()
+{
+    for (auto& place : OtherPlaces) if (!Found(place.target)) return false;
+    const Target& piece = OtherPlaces[0].target;
+    if (!Found(Place) || !Found(TopAnchor) || !Found(TextRoom) || !Found(PieceLayout)
+        || !Found(TextStorage) || !Found(PenPosition) || !Found(PictureFade) || !Found(StartFade)
+        || AddressIn(piece, 47) != TopAnchor.at || !FollowCall(piece, 69, EdgeOffset)
+        || !FollowCall(EdgeOffset, 17, Settings)) return false;
+
+    g_interface = (BYTE**)AddressIn(piece, 35);
+    g_narrowSheet = (float*)AddressIn(SheetChoice, 3);
+    g_wideSheet = (float*)AddressIn(SheetChoice, 13);
+    if (!InSection(g_interface, sizeof(*g_interface), IMAGE_SCN_MEM_WRITE)
+        || !InSection(g_wideSheet, 4 * sizeof(float), IMAGE_SCN_MEM_WRITE)
+        || !InSection(g_narrowSheet, 4 * sizeof(float), IMAGE_SCN_MEM_READ)
+        || g_wideSheet[0] != 2560 || g_wideSheet[1] != SheetHeight || g_wideSheet[2] != 1280
+        || g_narrowSheet[0] != NarrowSheet || g_narrowSheet[1] != SheetHeight) return false;
+
+    AnchorStackOffset = *(int*)(piece.at + 42);
+    ResolutionOffset = EdgeOffset.at[39];
+    PieceFlagsOffset = PieceLayout.at[2];
+    CornersOffset = PieceLayout.at[33];
+    LettersOffset = TextStorage.at[7];
+    LetterCountOffset = TextStorage.at[16];
+    int room = TextStorage.at[39];
+    int pen = PenPosition.at[3];
+    TextRoomSlot = room / sizeof(void*);
+    PenStart = pen / sizeof(float);
+    Log("Interface fields: anchor stack +%d, resolution +%d, flags +%d, corners +%d",
+        AnchorStackOffset, ResolutionOffset, PieceFlagsOffset, CornersOffset);
+    Log("Text fields: room +%d, letter data +%d, count +%d, pen +%d", room, LettersOffset, LetterCountOffset, pen);
+    return AnchorStackOffset >= 64 && AnchorStackOffset <= 512 && AnchorStackOffset % 8 == 0
+        && ResolutionOffset >= 4 && ResolutionOffset <= 64 && ResolutionOffset % 4 == 0
+        && PieceFlagsOffset >= 8 && PieceFlagsOffset % 4 == 0 && CornersOffset >= PieceFlagsOffset + 4
+        && CornersOffset <= 96 && CornersOffset % 4 == 0 && LettersOffset >= 8 && LettersOffset % 8 == 0
+        && LetterCountOffset >= LettersOffset + 8 && LetterCountOffset <= 64 && LetterCountOffset % 4 == 0
+        && room >= 8 && room <= 64 && room % 8 == 0 && pen >= 4 && pen <= 32 && pen % 4 == 0
+        && pen == PenPosition.at[18];
+}
+
+static bool FindGameCode()
+{
+    FindTargets(Targets, _countof(Targets));
+    bool readable = false;
+    for (auto* target : Targets) readable |= Found(*target);
+    if (!readable) return false;
+    LogTargets(Targets, _countof(Targets));
+
+    if (GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath))
+    {
+        bool skip = LogoFields() && Hook(Logos, &LogosHook, &g_logos);
+        Log("Intro skip: %s", skip ? "on" : "off, logo code or fields could not be verified");
+    }
+    WatchForGlow();
+    if (!Found(SlotWidth) || !Found(SlotHeight) || !DisplayFields()
+        || !Hook(SlotWidth, &SlotWidthHook, &g_slotWidth) || !Hook(SlotHeight, &SlotHeightHook, &g_slotHeight)
+        || !Hook(IsUltrawide, &IsUltrawideHook, &g_isUltrawide))
+    {
+        Log("Resolution and interface unchanged: could not verify or hook the display code");
+        return true;
     }
 
     SetNativeSize(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-    float* wideSheet = (float*)(g_base + WideSheetRva);
-    if (wideSheet[0] == 2560.0f && wideSheet[1] == SheetHeight && wideSheet[2] == 1280.0f)
-    {
-        FindSheetSites();
-    }
-    else
-    {
-        Log("Interface size is not where it was, the interface is left as the game has it");
-    }
-
-    bool placesFound = StartsAsExpected(TopAnchor) && StartsAsExpected(EdgeOffset) && StartsAsExpected(TextRoom);
-    for (int i = 0; i < OtherPlaceCount; i++)
-    {
-        placesFound = placesFound && StartsAsExpected(OtherPlaces[i].target);
-    }
-
-    if (g_sheetSiteCount > 0 && placesFound && StartsAsExpected(Place) && StartsAsExpected(PictureFade) && StartsAsExpected(StartFade))
+    if (LayoutFields()) FindSheetSites();
+    if (g_sheetSiteCount && g_anchorTableCount)
     {
         bool hooked = Hook(Place, &PlaceHook, &g_place) && Hook(PictureFade, &PictureFadeHook, &g_pictureFade) && Hook(StartFade, &StartFadeHook, &g_startFade)
             && Hook(OtherPlaces[0].target, &PlaceAnyHook<0>, &g_placeAny[0]) && Hook(OtherPlaces[1].target, &PlaceAnyHook<1>, &g_placeAny[1])
             && Hook(OtherPlaces[2].target, &PlaceAnyHook<2>, &g_placeAny[2]) && Hook(OtherPlaces[3].target, &PlaceAnyHook<3>, &g_placeAny[3])
             && Hook(OtherPlaces[4].target, &PlaceAnyHook<4>, &g_placeAny[4])
             && Hook(EdgeOffset, &EdgeOffsetHook, &g_edgeOffset) && Hook(TextRoom, &TextRoomHook, &g_textRoom);
-        Log("Full-width fades: %s", hooked ? "on" : "could not be set up");
+        if (!hooked) g_sheetSiteCount = 0;
+        Log("Full-width fades and HUD placement: %s", hooked ? "on" : "off, hook failed");
     }
     else
     {
-        Log("Fade code is not where it was, fades are left as the game has them");
+        g_sheetSiteCount = 0;
+        Log("Interface and fades unchanged: layout code, fields or tables could not be verified");
     }
 
-    if (StartsAsExpected(OptionText) && StartsAsExpected(ListEntry) && StartsAsExpected(WriteText) && Hook(OptionText, &OptionTextHook, &g_optionText))
+    if (Found(OptionText) && Found(ListEntry) && Found(WriteText) && ResolutionOrder() && Hook(OptionText, &OptionTextHook, &g_optionText))
     {
         Log("Resolution name in the options menu: on");
     }
@@ -954,27 +1086,16 @@ static void InstallGameHooks()
         Log("Options menu code is not where it was, the monitor's resolution keeps the name 3840x1600");
     }
 
-    if (GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0)
-    {
-        bool hooked = StartsAsExpected(Logos) && StartsAsExpected(ShowLogo) && Hook(Logos, &LogosHook, &g_logos);
-        Log("Intro skip: %s", hooked ? "on" : "code not as expected, left alone");
-    }
-
-    WatchForGlow();
     ChooseNativeOnce();
-    Log("Resolution code changed");
+    Log("The monitor resolution is available in the game list of %u slots", SlotCount);
+    return true;
 }
 
-// Steam's wrapper unpacks the game's code as it starts, and the first thing that code does is ask
-// for the time. So the first such call with the code readable is the moment to change it.
-static void WINAPI GetTimeHook(LPFILETIME time)
+static DWORD WINAPI LogSystem(void*)
 {
-    if (!g_installed && CodeIsReadable())
-    {
-        InstallGameHooks();
-    }
-
-    g_getTime(time);
+    LogGameAndSystem();
+    LogWhatIsLoaded();
+    return 0;
 }
 
 static void Install(HMODULE self)
@@ -993,21 +1114,12 @@ static void Install(HMODULE self)
         return;
     }
 
-    // Already readable when the exe has no Steam wrapper.
-    if (CodeIsReadable())
-    {
-        InstallGameHooks();
-        return;
-    }
-
-    void* getTime = (void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetSystemTimeAsFileTime");
-    if (getTime == nullptr || MH_CreateHook(getTime, (void*)&GetTimeHook, (void**)&g_getTime) != MH_OK || MH_EnableHook(getTime) != MH_OK)
-    {
-        Log("Could not wait for the game's code, nothing changed");
-        return;
-    }
-
-    Log("Waiting for the game's code");
+    Log("Warriors: Abyss ultrawide fix 0.1.1, release build of " __DATE__);
+    ReadUIAspect();
+    Log("Skip intro: %s", GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) ? "on" : "off");
+    HANDLE thread = CreateThread(nullptr, 0, LogSystem, nullptr, 0, nullptr);
+    if (thread) CloseHandle(thread);
+    WaitForGameCode(FindGameCode, Targets, _countof(Targets));
 }
 
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
