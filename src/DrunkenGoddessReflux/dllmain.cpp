@@ -7,19 +7,50 @@
 #include <cwchar>
 #include "minhook/include/MinHook.h"
 
-// Places in the game's code, with the bytes each one starts with. The bytes are checked before
-// anything is changed, so a game update leaves the game alone instead of crashing it.
-struct Target
-{
-    DWORD rva;
-    BYTE start[8];
+#include "../Native/NativeFix.h"
+
+#define FIX_VERSION "0.1.2"
+
+static Target UpdateCamera = { "camera update", "40 55 48 8D AC 24 ? ? ? ? B8 ? ? ? ? E8 ? ? ? ? 48 2B E0 48 8B 05 ? ? ? ? 48 33 C4 48 89 85 ? ? ? ? 80 B9 ? ? ? ? 00 48 89 9C 24" };
+static Target Letterbox = { "camera aspect lock", "44 38 BF ? ? ? ? 74 ? F3 0F 10 87 ? ? ? ? 41 0F 2F C3 76 ? 83 4D 38 01" };
+static Target MenuLayout = { "player interface layout", "4C 8B DC 55 53 56 41 57 49 8D AB F8 FD FF FF" };
+static Target ViewData = { "player view rectangle", "40 55 56 57 41 55 41 56 41 57 48 8D AC 24 B8 F5 FF FF" };
+static Target ArrangeCanvas = { "canvas layout", "4C 8B DC 55 56 57 48 81 EC 00 02 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 ? ? ? ? 83 B9 ? ? ? ? 00 49 8B E9" };
+static Target SetClipping = { "widget clipping", "40 53 48 83 EC 20 48 8B D9 38 51 2D 74 ?" };
+static Target NameText = { "widget name", "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 80 3D ? ? ? ? 00 48 8B F2 8B 19" };
+static Target Relayout = { "overlay layout", "48 8B 49 08 48 85 C9 74 ? 48 8B 49 08 48 85 C9" };
+static Target ResolutionOptions = { "resolution list", "48 8B C4 55 48 8D 68 D8 48 81 EC 20 01 00 00 48 89 58 F0" };
+static Target WindowList = { "window size array", "49 8D BD ? ? ? ? 8B 47 0C 48 8D 77 0C 44 89 7F 08 85 C0" };
+static Target MonitorField = { "monitor size comparison", "41 8B 85 ? ? ? ? 85 C0 7E ? 39 03 7F ? 41 8B 85 ? ? ? ? 39 43 04" };
+static Target MakeRoom = { "resolution array growth", "48 89 6C 24 18 48 89 74 24 20 57 41 54 41 56 48 83 EC 30 41 8B 30 4D 8B F0 0F B7 E9" };
+static Target ReadFrameRate = { "game settings load", "40 55 53 41 54 41 56 41 57 48 8D 6C 24 C9 48 81 EC E0 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 07 48 8B D9" };
+static Target Defaults = { "first launch flag", "C6 83 ? ? ? ? 01 C6 83 ? ? ? ? 01 E9 ? ? ? ? 48 8B CB 0F 29 BC 24" };
+static Target SetMode = { "fullscreen mode", "40 53 48 83 EC 20 48 8B D9 39 91 ? ? ? ? 74 ? 33 C0 85 D2 74 ? 83 FA 01" };
+static Target PlayBoot = { "opening sequence", "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8D 6C 24 B9 48 81 EC 90 00 00 00 45 33 FF" };
+static Target DrawBox = { "frame and dimmers", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 30 48 8B F1 49 8B F9" };
+static Target GlowWidth = { "glow width", "F2 0F 59 35 ? ? ? ? 41 0F 28 C3 F2 44 0F 11 64 24 38" };
+static Target GlowHeight = { "glow height", "0F 28 FE F2 0F 59 3D ? ? ? ? F2 0F 5C C7" };
+static Target GlowX = { "horizontal glow position", "0F 28 F5 F2 0F 59 35 ? ? ? ? 0F 29 3C 24" };
+static Target GlowY = { "vertical glow position", "0F 28 E6 F2 0F 59 25 ? ? ? ? F2 0F 59 0D ? ? ? ?" };
+static Target WidgetName = { "SObjectWidget name", "53 4F 62 6A 65 63 74 57 69 64 67 65 74 00", true };
+static Target MenuBounds = { "menu rectangle writes", "48 89 8E ? ? ? ? 48 8D 8D ? ? ? ? 48 89 86 ? ? ? ? E8 ? ? ? ? 49 8B 06" };
+static Target WidgetInit = { "widget class registration", "48 8D 15 ? ? ? ? 48 8D 4C 24 40 E8 ? ? ? ? 48 8B 10 33 C0 48 89 05 ? ? ? ? 48 89 05 ? ? ? ? 48 89 05 ? ? ? ? 89 05 ? ? ? ? C7 05 ? ? ? ? 01 00 00 00 48 89 15 ? ? ? ? E8 ? ? ? ? 48 8D 1D ? ? ? ? 4C 8B C0 48 8B D3 48 8D 4C 24 38" };
+
+static Target OtherCall = { "apply non-display settings call", "0F B6 D3 48 8B CF E8 ? ? ? ? 48 8B 07 48 8B CF FF 90 ? ? ? ? 48 8D 4C 24 30 E8 ? ? ? ? 48 8D 8F" };
+
+static Target* const Targets[] = {
+    &OtherCall,
+    &UpdateCamera, &Letterbox, &MenuLayout, &ViewData, &ArrangeCanvas,
+    &SetClipping, &NameText, &Relayout, &ResolutionOptions, &WindowList,
+    &MonitorField, &MakeRoom, &ReadFrameRate, &Defaults, &SetMode,
+    &PlayBoot, &DrawBox, &GlowWidth, &GlowHeight, &GlowX,
+    &GlowY, &WidgetName, &MenuBounds,
 };
 
 // The game's camera update, every frame. With its letterbox switch on it holds the picture to
 // 16:9 with bars at the sides.
-static const Target UpdateCamera = { 0x4DB2140, { 0x40, 0x55, 0x48, 0x8D, 0xAC, 0x24, 0xD0, 0xEE } };
-static const DWORD LetterboxOn = 0x29A4;
-static const DWORD LetterboxAspect = 0x29A8;
+static DWORD LetterboxOn;
+static DWORD LetterboxAspect;
 // The view the camera update hands to the renderer: its shape and its "hold to this shape" switch.
 static const DWORD FinalView = 0x15D0 + 0x10;
 static const DWORD ViewShape = 0x5C;
@@ -27,17 +58,14 @@ static const DWORD ViewLocked = 0x68;
 
 // The engine's layout of the player's screen area for menus and the HUD. It asks the local player
 // for its view and puts the menus inside the view's rectangle.
-static const Target MenuLayout = { 0x2E56580, { 0x4C, 0x8B, 0xDC, 0x55, 0x53, 0x56, 0x41, 0x57 } };
-static const Target ViewData = { 0x2A23D20, { 0x40, 0x55, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56 } };
 // Where the view data keeps that rectangle: left, top, right, bottom.
-static const DWORD MenuRect = 0x148;
+static DWORD MenuRect;
 
 // Places the children of an interface canvas. Some pieces are set to stretch between two points
 // across the screen, which only looks right at 16:9 (the hands at the card table, the Lock In
 // banner), so wider screens pull them out of shape.
-static const Target ArrangeCanvas = { 0x1885010, { 0x4C, 0x8B, 0xDC, 0x55, 0x56, 0x57, 0x48, 0x81 } };
-static const DWORD CanvasChildren = 496;
-static const DWORD CanvasChildCount = 504;
+static DWORD CanvasChildren;
+static DWORD CanvasChildCount;
 // Each child's place: left, top, right, bottom offsets, then its anchors (left, top, right, bottom
 // as parts of the canvas) and how it lines up on its anchor.
 static const DWORD ChildOffsets = 32;
@@ -48,22 +76,20 @@ static const DWORD ChildAlignment = 128;
 // its type name, kept with the engine at this place, and points back to the widget it shows.
 static const DWORD WidgetTypeSlot = 8;
 static const DWORD WidgetTypeName = 48;
-static const DWORD GameWidgetType = 0x8AB5E68;
+static const UINT64* g_widgetTypeName;
 static const DWORD GameWidgetOwner = 624;
 // The hand animation's "show the mirrored copy too" and "show only the mirrored copy" switches.
 static const DWORD HandMirrored = 0x384;
 static const DWORD HandMirroredOnly = 0x385;
 // The engine's "clip to this widget's edges" switch for a piece of the interface. The hands screen
 // has it on, so hands taken out past the menus would be cut off.
-static const Target SetClipping = { 0x16F9EA0, { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B } };
-static const DWORD WidgetClipping = 45;
+static DWORD WidgetClipping;
 static const BYTE ClipInherit = 0;
 static const BYTE ClipToBounds = 1;
 static const BYTE ClipAlways = 3;
 // Where a piece of the interface keeps a link to the piece holding it, and that link's counter.
 static const DWORD ParentWidget = 440;
 static const DWORD ParentCounter = 448;
-static const Target NameText ={ 0x1307DB0, { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74 } };
 // A game screen's list of its parts, the first part, and a panel's slots with what each one holds.
 static const DWORD WidgetTree = 0x2C0;
 static const DWORD TreeRoot = 0x30;
@@ -75,42 +101,36 @@ static const DWORD OverlayAlign = 0x50;
 static const DWORD ShownSlotAlign = 56;
 static const BYTE AlignCenter = 2;
 // Asks for an on-screen slot to be laid out again after a change.
-static const Target Relayout = { 0x1674AC0, { 0x48, 0x8B, 0x49, 0x08, 0x48, 0x85, 0xC9, 0x74 } };
 
 // Builds the sizes the settings screen offers when it opens: for a window or full screen, the game's
 // 16:9 sizes that fit the monitor plus the current size. The monitor's own size is not among them.
-static const Target ResolutionOptions = { 0x4E918E0, { 0x48, 0x8B, 0xC4, 0x55, 0x48, 0x8D, 0x68, 0xD8 } };
-static const DWORD WindowSizes = 248;
-static const DWORD GameMonitorSize = 280;
+static DWORD WindowSizes;
+static DWORD GameMonitorSize;
 // The engine's helper that makes room for one more entry in a list, as the game uses it.
-static const Target MakeRoom = { 0x113F280, { 0x48, 0x89, 0x6C, 0x24, 0x18, 0x48, 0x89, 0x74 } };
 static const WORD SizeEntry = 0x408;
 
 // Copies the game's saved frame rate choice (30, 60, or no limit with VSync) into the engine's
 // settings, every time settings are applied. On the very first start it also puts in the game's
 // defaults, a 1920x1080 window among them.
-static const Target ReadFrameRate = { 0x4DB64B0, { 0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x41, 0x56 } };
 static const DWORD VSyncOn = 0x28;
 static const DWORD FrameRateLimit = 0xF8;
-static const DWORD DefaultsApplied = 0x1F5;
+static DWORD DefaultsApplied;
 static const DWORD ResolutionSize = 0x88;
 static const DWORD ConfirmedResolutionSize = 0x90;
-static const DWORD WindowMode = 0xB0;
+static DWORD WindowMode;
 static const DWORD ConfirmedWindowMode = 0xB4;
 static const int Borderless = 1;
 // Their places in the settings' list of functions: apply and save everything, and apply
 // everything but the resolution.
-static const DWORD ApplyAllSlot = 672;
-static const DWORD ApplyOthersSlot = 680;
+static DWORD ApplyAllSlot;
+static DWORD ApplyOthersSlot;
 
 // Asks whether to play the logos, notice and opening movie. The game itself answers no when
 // returning to the title from a game.
-static const Target PlayBoot = { 0x4E44BF0, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74 } };
 
 // Queues one picture to be drawn: where on screen, the brush (picture and settings), and its tint.
 // Screens with the ornate picture frame stay in a 16:9 box in the middle, so this draws the frame out
 // to the screen edges instead, and makes plain dimmers and fades over that box cover the whole screen.
-static const Target DrawBox = { 0x16755F0, { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C } };
 // Where on screen: position in pixels, size in interface units, then the scale and pixel position
 // that turn interface units into pixels.
 static const DWORD PlacePosition = 0;
@@ -138,19 +158,15 @@ static const float FrameColumns[] = { 0, 500, 560, 1360, 1420, 1920 };
 // each glow on it. A glow keeps its size, only its place spreads out to the edges.
 struct CodeChange
 {
-    DWORD rva;
+    Target* target;
     int length;
-    BYTE before[11];
     BYTE after[11];
 };
 static const CodeChange GlowChanges[] = {
-    { 0x4E5529F, 8, { 0xF2, 0x0F, 0x59, 0x35, 0x81, 0xD8, 0x88, 0x02 }, { 0x41, 0x0F, 0x28, 0xF4, 0x90, 0x90, 0x90, 0x90 } },
-    { 0x4E552B7, 11, { 0x0F, 0x28, 0xFE, 0xF2, 0x0F, 0x59, 0x3D, 0x36, 0x3D, 0xAE, 0x02 },
-        { 0x41, 0x0F, 0x28, 0xFB, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
-    { 0x4E55F5A, 11, { 0x0F, 0x28, 0xF5, 0xF2, 0x0F, 0x59, 0x35, 0xC3, 0xCB, 0x88, 0x02 },
-        { 0x0F, 0x28, 0xF1, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
-    { 0x4E55F85, 11, { 0x0F, 0x28, 0xE6, 0xF2, 0x0F, 0x59, 0x25, 0x68, 0x30, 0xAE, 0x02 },
-        { 0x0F, 0x28, 0xE5, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { &GlowWidth, 8, { 0x41, 0x0F, 0x28, 0xF4, 0x90, 0x90, 0x90, 0x90 } },
+    { &GlowHeight, 11, { 0x41, 0x0F, 0x28, 0xFB, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { &GlowX, 11, { 0x0F, 0x28, 0xF1, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
+    { &GlowY, 11, { 0x0F, 0x28, 0xE5, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 } },
 };
 
 // The engine's text string: the letters, how many are used including the ending zero, and room.
@@ -184,13 +200,12 @@ typedef void (*SetClippingFn)(BYTE* widget, BYTE clipping);
 typedef void (*RelayoutFn)(BYTE* slot, bool layout);
 typedef void (*ResolutionOptionsFn)(BYTE* settingsScreen);
 typedef int (*MakeRoomFn)(WORD entry, SizeList* list, int* room);
-typedef void* (*ReadFrameRateFn)(BYTE* settings);
+typedef void (*ReadFrameRateFn)(BYTE* settings);
 typedef void (*ApplyOthersFn)(BYTE* settings);
 typedef void (*ApplyAllFn)(BYTE* settings, bool commandLine);
 typedef bool (*PlayBootFn)(void* flow, void* world);
 typedef void* (*DrawBoxFn)(void* list, int layer, BYTE* place, BYTE* brush, BYTE effects, void* tint);
 
-static BYTE* g_base;
 static UpdateCameraFn g_updateCamera;
 static MenuLayoutFn g_menuLayout;
 static ViewDataFn g_viewData;
@@ -204,14 +219,14 @@ static ReadFrameRateFn g_readFrameRate;
 static PlayBootFn g_playBoot;
 static DrawBoxFn g_drawBox;
 static char g_iniPath[MAX_PATH];
-static char g_logPath[MAX_PATH];
 
 static volatile float g_uiAspect;
+static volatile float g_hudAspect;
 static volatile float g_handsAspect;
 static volatile int g_frameRateLimit;
 static volatile bool g_vsync;
 static bool g_skipIntro;
-static bool g_inMenuLayout;
+static thread_local bool g_inMenuLayout;
 static BYTE* volatile g_settings;
 static volatile bool g_applyAgain;
 static volatile bool g_applyAll;
@@ -219,26 +234,6 @@ static int g_firstStartMode = Borderless;
 static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
-
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%6.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
 
 static bool MonitorSize(LONG& width, LONG& height)
 {
@@ -294,18 +289,25 @@ static void CheckAspectKeys()
     CheckAspectKey('H', handsDown, "HandsAspect", g_handsAspect, screen);
 }
 
-// The camera keeps the game's height and shows more at the sides once its letterbox is off, so the
-// bars only come off when the screen is wider than the letterbox shape. A narrower screen keeps them.
+// Wide screens keep the game's vertical field of view. On a taller screen, keep the
+// horizontal field of view by giving the camera the window's own aspect.
 // Settings changed in the ini are applied here too, since this runs on the game's own thread.
+static void FirstStartSize(BYTE* settings);
+
 static void UpdateCameraHook(BYTE* manager, float delta)
 {
     CheckAspectKeys();
     if (g_applyAll && g_settings != nullptr)
     {
-        g_applyAll = false;
+        // Loading settings again before the first frame can restore the previous
+        // window size. Keep the monitor choice until ApplySettings finishes.
+        FirstStartSize(g_settings);
         g_applyAgain = false;
         ApplyAllFn applyAll = *(ApplyAllFn*)(*(BYTE**)g_settings + ApplyAllSlot);
         applyAll(g_settings, false);
+        g_applyAll = false;
+        Log("First start after ApplySettings: %ux%u, mode %d", *(UINT*)(g_settings + ResolutionSize),
+            *(UINT*)(g_settings + ResolutionSize + 4), *(int*)(g_settings + WindowMode));
     }
 
     if (g_applyAgain && g_settings != nullptr)
@@ -315,30 +317,34 @@ static void UpdateCameraHook(BYTE* manager, float delta)
         applyOthers(g_settings);
     }
 
-    BYTE was = manager[LetterboxOn];
-    float shape = *(float*)(manager + LetterboxAspect);
-    if (was == 0 || shape <= 0 || ScreenShape() <= shape + 0.01f)
-    {
-        g_updateCamera(manager, delta);
-    }
-    else
-    {
-        manager[LetterboxOn] = 0;
-        g_updateCamera(manager, delta);
-        manager[LetterboxOn] = was;
-    }
-
-    // Some scenes, like the card table, use a camera that holds itself to 16:9 as well.
+    const float screen = ScreenShape();
+    // Let the game finish its camera work first. Skipping its letterbox branch
+    // leaves Unreal's 4:3 fallback in the view, which changes the vertical FOV.
+    g_updateCamera(manager, delta);
+    const BYTE was = manager[LetterboxOn];
+    const float shape = *(float*)(manager + LetterboxAspect);
     BYTE* view = manager + FinalView;
-    float viewShape = *(float*)(view + ViewShape);
-    if ((view[ViewLocked] & 1) == 0 || viewShape <= 0 || ScreenShape() <= viewShape + 0.01f) return;
-
-    view[ViewLocked] &= ~1;
-    static bool logged;
-    if (!logged)
+    float& aspect = *(float*)(view + ViewShape);
+    const float original = aspect;
+    const bool locked = (view[ViewLocked] & 1) != 0;
+    if (screen > 0 && aspect > 0 && (locked || was) && fabsf(screen - aspect) > 0.001f)
     {
-        logged = true;
-        Log("Scene camera held to %.2f:1, bars removed", viewShape);
+        view[ViewLocked] &= ~1;
+        if (screen < aspect)
+        {
+            aspect = screen;
+        }
+    }
+    static float lastScreen = -1;
+    static bool lastLock;
+    static float lastShape;
+    if (lastScreen != screen || lastLock != locked || lastShape != original)
+    {
+        Log("Camera %ldx%ld: letterbox %u at %.4f, view %.4f to %.4f, lock %u to %u, horizontal FOV %.2f",
+            g_windowWidth, g_windowHeight, was, shape, original, aspect, locked, view[ViewLocked] & 1, *(float*)(view + 0x30));
+        lastShape = original;
+        lastScreen = screen;
+        lastLock = locked;
     }
 }
 
@@ -360,21 +366,37 @@ static bool ViewDataHook(void* player, void* viewport, BYTE* data, int stereo)
     int* rect = (int*)(data + MenuRect);
     int width = rect[2] - rect[0];
     int height = rect[3] - rect[1];
-    if (shape <= 0 || height <= 0 || (float)width / height <= shape + 0.01f) return ok;
-
-    int inner = (int)(height * shape + 0.5f);
-    rect[0] += (width - inner) / 2;
-    rect[2] = rect[0] + inner;
+    if (height <= 0 || width <= 0) return ok;
+    const float screen = (float)width / height;
+    if (screen < 16.0f / 9 - 0.001f)
+    {
+        int inner = (int)(width * 9.0f / 16 + 0.5f);
+        rect[1] += (height - inner) / 2;
+        rect[3] = rect[1] + inner;
+    }
+    else if (shape > 0 && screen > shape + 0.001f)
+    {
+        int inner = (int)(height * shape + 0.5f);
+        rect[0] += (width - inner) / 2;
+        rect[2] = rect[0] + inner;
+    }
+    static int lastWidth, lastHeight;
+    if (lastWidth != rect[2] - rect[0] || lastHeight != rect[3] - rect[1])
+    {
+        lastWidth = rect[2] - rect[0];
+        lastHeight = rect[3] - rect[1];
+        Log("Player interface: %dx%d to %dx%d at %d,%d", width, height, lastWidth, lastHeight, rect[0], rect[1]);
+    }
     return ok;
 }
 
-enum WidgetKind { OtherWidget, FrameWidget, HandWidget, SkillWidget };
+enum WidgetKind { OtherWidget, FrameWidget, HandWidget, SkillWidget, HudWidget };
 
 // Whether a canvas child is one of the game's own screens or widgets, not a plain picture or text.
 static bool IsGameWidget(BYTE* widget)
 {
     if (widget == nullptr) return false;
-    UINT64 gameWidget = *(UINT64*)(g_base + GameWidgetType);
+    UINT64 gameWidget = *g_widgetTypeName;
     if (gameWidget == 0) return false;
     WidgetTypeFn widgetType = *(WidgetTypeFn*)(*(BYTE**)widget + WidgetTypeSlot);
     return *(UINT64*)(widgetType(widget) + WidgetTypeName) == gameWidget;
@@ -385,7 +407,7 @@ static bool IsGameWidget(BYTE* widget)
 static WidgetKind KindOf(BYTE* widget, BYTE** owner = nullptr)
 {
     if (widget == nullptr || g_nameText == nullptr) return OtherWidget;
-    UINT64 gameWidget = *(UINT64*)(g_base + GameWidgetType);
+    UINT64 gameWidget = *g_widgetTypeName;
     if (gameWidget == 0) return OtherWidget;
     WidgetTypeFn widgetType = *(WidgetTypeFn*)(*(BYTE**)widget + WidgetTypeSlot);
     if (*(UINT64*)(widgetType(widget) + WidgetTypeName) != gameWidget) return OtherWidget;
@@ -412,6 +434,15 @@ static WidgetKind KindOf(BYTE* widget, BYTE** owner = nullptr)
     if (name.letters != nullptr && wcscmp(name.letters, L"WB_Boot_C") == 0) kind = FrameWidget;
     if (name.letters != nullptr && wcscmp(name.letters, L"WB_PlayerAnimation_C") == 0) kind = HandWidget;
     if (name.letters != nullptr && wcscmp(name.letters, L"WB_MainGame_RunSkill_C") == 0) kind = SkillWidget;
+    if (name.letters != nullptr)
+    {
+        if (wcscmp(name.letters, L"WB_MainGame_C") == 0 || wcscmp(name.letters, L"WB_SearchMode_C") == 0)
+        {
+            kind = HudWidget;
+        }
+        Log("Widget %ls: %s", name.letters, kind == HudWidget ? "gameplay HUD" : kind == FrameWidget ? "framed screen" :
+            kind == HandWidget ? "hand" : kind == SkillWidget ? "trick" : "normal layout");
+    }
     seen[seenCount] = type;
     kinds[seenCount++] = kind;
     return kind;
@@ -487,16 +518,16 @@ static void LetPlayerBoxOverflow(BYTE* canvas)
 
 // Whether a canvas is inside the hand animation. Its picture sits in its own 16:9 canvas, which
 // looks like the whole interface area when UI Aspect is 16:9, and must not be stretched.
-static bool InsideHand(BYTE* canvas)
+static WidgetKind CanvasOwner(BYTE* canvas)
 {
     BYTE* widget = canvas;
     for (int depth = 0; widget != nullptr && depth < 4; depth++)
     {
-        if (depth > 0 && KindOf(widget) == HandWidget) return true;
+        if (depth > 0 && IsGameWidget(widget)) return KindOf(widget);
         BYTE* counter = *(BYTE**)(widget + ParentCounter);
         widget = counter != nullptr && *(int*)(counter + 8) > 0 ? *(BYTE**)(widget + ParentWidget) : nullptr;
     }
-    return false;
+    return OtherWidget;
 }
 
 // On a canvas that fills the whole interface area and is wider than 16:9, a piece set to stretch
@@ -512,12 +543,19 @@ static void ArrangeCanvasHook(BYTE* canvas, float* area, void* placed, void* lay
     float screen = ScreenShape();
     float shape = g_uiAspect > 0 && g_uiAspect < screen ? g_uiAspect : screen;
     int count = *(int*)(canvas + CanvasChildCount);
-    if (height <= 0 || screen <= 16.0f / 9 + 0.01f || width / height < 16.0f / 9 - 0.01f || fabsf(width - height * shape) > 2 || count <= 0
-        || InsideHand(canvas))
+    if (height <= 0 || screen <= 16.0f / 9 + 0.01f || width / height < 16.0f / 9 - 0.01f || fabsf(width - height * shape) > 2 || count <= 0)
     {
         g_arrangeCanvas(canvas, area, placed, layers);
         return;
     }
+
+    const WidgetKind ownerKind = CanvasOwner(canvas);
+    if (ownerKind == HandWidget)
+    {
+        g_arrangeCanvas(canvas, area, placed, layers);
+        return;
+    }
+    const bool hud = ownerKind == HudWidget;
 
     struct Saved
     {
@@ -553,6 +591,16 @@ static void ArrangeCanvasHook(BYTE* canvas, float* area, void* placed, void* lay
     if (handsWidth > screenWidth) handsWidth = screenWidth;
     if (handsWidth < design) handsWidth = design;
     double handsLeft = (width - handsWidth) / 2;
+    const double hudWidth = g_hudAspect > 0 && g_hudAspect < screen ? height * g_hudAspect : screenWidth;
+    if (hud)
+    {
+        static double lastWidth;
+        if (fabs(lastWidth - hudWidth) > 0.5)
+        {
+            Log("HUD canvas: %.1f to %.1f wide in a %.1f-wide viewport, %d children", width, hudWidth, screenWidth, count);
+            lastWidth = hudWidth;
+        }
+    }
 
     // With UI Aspect narrower than the screen, the box the game puts its menus and HUD in is narrowed
     // too, and it cuts off whatever is outside it. Dimmers and the hands are allowed out past it.
@@ -636,11 +684,11 @@ static void ArrangeCanvasHook(BYTE* canvas, float* area, void* placed, void* lay
             continue;
         }
 
-        double areaLeft = handsScreen ? handsLeft : 0;
-        double areaWidth = handsScreen ? handsWidth : width;
+        double areaWidth = handsScreen ? handsWidth : hud ? hudWidth : width;
+        double areaLeft = (width - areaWidth) / 2;
         if (anchors[0] == anchors[2])
         {
-            if (!handsScreen) continue;
+            if (!handsScreen && !hud) continue;
 
             // Pieces pinned to a point, like the Change banner, move with the hands area.
             Saved& keep = saved[changed++];
@@ -730,10 +778,11 @@ static void* DrawBoxHook(void* list, int layer, BYTE* place, BYTE* brush, BYTE e
     // Only a picture covering a full height 16:9 box in the middle of a wider screen, not turned. The
     // frame zooms in from 106% when it appears and back out when it goes, so a slightly bigger or
     // smaller box counts too, and is widened by the same amount.
-    float zoom = screenHeight > 0 ? height / screenHeight : 0;
+    bool tall = screenWidth > 0 && screenWidth < screenHeight * (16.0f / 9 - 0.001f);
+    float zoom = tall ? width / screenWidth : screenHeight > 0 ? height / screenHeight : 0;
     bool box = brush != nullptr && scale[1] == 0 && scale[2] == 0 && scale[0] > 0 && zoom > 0.9f && zoom < 1.15f
         && fabsf(width / height - 16.0f / 9) < 0.01f && fabsf(offset[1] + height / 2 - screenHeight / 2) < 2
-        && fabsf(offset[0] + width / 2 - screenWidth / 2) < 2 && screenWidth * zoom > width + 1;
+        && fabsf(offset[0] + width / 2 - screenWidth / 2) < 2 && (tall || screenWidth * zoom > width + 1);
     if (!box) return g_drawBox(list, layer, place, brush, effects, tint);
     float wide = screenWidth * zoom;
     float wideLeft = (screenWidth - wide) / 2;
@@ -749,6 +798,46 @@ static void* DrawBoxHook(void* list, int layer, BYTE* place, BYTE* brush, BYTE e
     float* movedOffset = (float*)(moved + PlaceOffset);
     float* movedPosition = (float*)(moved + PlacePosition);
 
+    if (tall)
+    {
+        // A taller window keeps the frame's width. Extend the straight sides
+        // between the top and bottom bands without scaling the emblems.
+        float fullHeight = screenHeight * zoom;
+        float top = (screenHeight - fullHeight) / 2;
+        int* clips = (int*)((BYTE*)list + CutOffCount);
+        int saved = *clips;
+        *clips = 0;
+        BYTE oldPart[BrushPartBytes];
+        memcpy(oldPart, brush + BrushPart, BrushPartBytes);
+        float* part = (float*)(brush + BrushPart);
+        void* result = nullptr;
+        const float cuts[] = { 0, 0.4f, 0.6f, 1 };
+        for (int i = 0; i < (frame ? 3 : 1); ++i)
+        {
+            float piece = frame ? height * (cuts[i + 1] - cuts[i]) + (i == 1 ? fullHeight - height : 0) : fullHeight;
+            movedSize[1] = piece / scale[3];
+            movedOffset[1] = movedPosition[1] = top;
+            if (frame)
+            {
+                part[0] = 0;
+                part[1] = cuts[i];
+                part[2] = 1;
+                part[3] = cuts[i + 1];
+                brush[BrushPart + 16] = 1;
+            }
+            result = g_drawBox(list, layer, moved, brush, effects, tint);
+            top += piece;
+        }
+        memcpy(brush + BrushPart, oldPart, BrushPartBytes);
+        *clips = saved;
+        static bool logged[2];
+        if (!logged[frame])
+        {
+            logged[frame] = true;
+            Log("Tall window: %s height %.0f to %.0f", frame ? "picture frame" : "dimmer", height, fullHeight);
+        }
+        return result;
+    }
     if (!frame)
     {
         // A plain dimmer or fade.
@@ -806,16 +895,34 @@ static void ResolutionOptionsHook(BYTE* settingsScreen)
     g_resolutionOptions(settingsScreen);
 
     Size monitor = *(Size*)(settingsScreen + GameMonitorSize);
-    if (monitor.width <= 0 || monitor.height <= 0) return;
+    if (monitor.width <= 0 || monitor.height <= 0)
+    {
+        Log("Resolution list unchanged: invalid monitor size %dx%d", monitor.width, monitor.height);
+        return;
+    }
 
     SizeList* list = (SizeList*)(settingsScreen + WindowSizes);
+    if (list->count < 0 || list->count > list->room || list->room > 4096 || (list->room && !list->items))
+    {
+        Log("Invalid resolution list: count %d, capacity %d, left alone", list->count, list->room);
+        return;
+    }
     for (int i = 0; i < list->count; i++)
     {
-        if (list->items[i].width == monitor.width && list->items[i].height == monitor.height) return;
+        if (list->items[i].width == monitor.width && list->items[i].height == monitor.height)
+        {
+            Log("Resolution list already has %dx%d at position %d", monitor.width, monitor.height, i + 1);
+            return;
+        }
     }
 
     int at = list->count;
     if (at == list->room) at = g_makeRoom(SizeEntry, list, &list->room);
+    if (at < 0 || at >= list->room || !list->items)
+    {
+        Log("Could not grow resolution list: position %d, capacity %d", at, list->room);
+        return;
+    }
     list->items[at] = monitor;
     list->count = at + 1;
 
@@ -838,16 +945,16 @@ static void FirstStartSize(BYTE* settings)
     *(UINT*)(settings + ResolutionSize) = *(UINT*)(settings + ConfirmedResolutionSize) = width;
     *(UINT*)(settings + ResolutionSize + 4) = *(UINT*)(settings + ConfirmedResolutionSize + 4) = height;
     *(int*)(settings + WindowMode) = *(int*)(settings + ConfirmedWindowMode) = g_firstStartMode;
+    if (!g_applyAll) Log("First start: %ldx%ld, window mode %d", width, height, g_firstStartMode);
     g_applyAll = true;
-    Log("First start: %ldx%ld, window mode %d", width, height, g_firstStartMode);
 }
 
-static void* ReadFrameRateHook(BYTE* settings)
+static void ReadFrameRateHook(BYTE* settings)
 {
     bool firstStart = settings[DefaultsApplied] == 0;
-    void* result = g_readFrameRate(settings);
+    g_readFrameRate(settings);
     g_settings = settings;
-    if (firstStart && settings[DefaultsApplied] != 0) FirstStartSize(settings);
+    if (g_applyAll || (firstStart && settings[DefaultsApplied] != 0)) FirstStartSize(settings);
 
     float limit = g_frameRateLimit > 0 ? (float)g_frameRateLimit : 0.0f;
     bool vsync = g_vsync;
@@ -859,7 +966,9 @@ static void* ReadFrameRateHook(BYTE* settings)
 
     *(float*)(settings + FrameRateLimit) = limit;
     settings[VSyncOn] = vsync ? 1 : 0;
-    return result;
+    Log("Game settings after applying: %ux%u, mode %d, frame limit %.0f, VSync %d, defaults saved flag %d",
+        *(UINT*)(settings + ResolutionSize), *(UINT*)(settings + ResolutionSize + 4), *(int*)(settings + WindowMode),
+        *(float*)(settings + FrameRateLimit), settings[VSyncOn], settings[DefaultsApplied]);
 }
 
 // The game's system save holds the chosen language. Without it the game asks for a language
@@ -878,7 +987,11 @@ static bool LanguageChosen()
 static bool PlayBootHook(void* flow, void* world)
 {
     bool play = g_playBoot(flow, world);
-    if (!play || !g_skipIntro) return play;
+    if (!play || !g_skipIntro)
+    {
+        Log("Start-up unchanged: game requested %d, SkipIntro %d", play, g_skipIntro);
+        return play;
+    }
 
     if (!LanguageChosen())
     {
@@ -897,6 +1010,11 @@ static void ReadSettings()
     float height = 0;
     GetPrivateProfileStringA("Display", "UIAspect", "16:9", text, sizeof(text), g_iniPath);
     g_uiAspect = sscanf_s(text, "%f:%f", &width, &height) == 2 && width > 0 && height > 0 ? width / height : 0;
+
+    char hud[32] = {};
+    GetPrivateProfileStringA("Display", "HUDAspect", "16:9", hud, sizeof(hud), g_iniPath);
+    g_hudAspect = sscanf_s(hud, "%f:%f", &width, &height) == 2 && width > 0 && height > 0 ? width / height : 0;
+    Log("HUD aspect: %s", g_hudAspect > 0 ? hud : "Auto");
 
     char hands[32] = {};
     GetPrivateProfileStringA("Display", "HandsAspect", "16:9", hands, sizeof(hands), g_iniPath);
@@ -926,6 +1044,17 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
 // Keeps the window size up to date, and reads the ini again whenever it is saved.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
+    LogGameAndSystem();
+    VS_FIXEDFILEINFO* info = nullptr;
+    char exe[MAX_PATH];
+    GetModuleFileNameA(nullptr, exe, MAX_PATH);
+    UINT bytes = 0;
+    BYTE version[4096];
+    if (GetFileVersionInfoA(exe, 0, sizeof(version), version) && VerQueryValueA(version, "\\", (void**)&info, &bytes))
+    {
+        Log("Game version: Ver.%u.%u.%u", HIWORD(info->dwProductVersionMS), LOWORD(info->dwProductVersionMS), HIWORD(info->dwProductVersionLS));
+    }
+    bool first = true;
     FILETIME saved = {};
     for (;;)
     {
@@ -952,6 +1081,15 @@ static DWORD WINAPI WatchWindow(LPVOID)
         RECT client = {};
         if (window != nullptr && GetClientRect(window, &client))
         {
+            if (first)
+            {
+                LogWhatIsLoaded();
+                first = false;
+            }
+            if (g_windowWidth != client.right || g_windowHeight != client.bottom)
+            {
+                Log("Game window: %ldx%ld to %ldx%ld", g_windowWidth, g_windowHeight, client.right, client.bottom);
+            }
             g_windowWidth = client.right;
             g_windowHeight = client.bottom;
         }
@@ -960,44 +1098,156 @@ static DWORD WINAPI WatchWindow(LPVOID)
     }
 }
 
-static bool StartsAsExpected(const Target& target)
+// Unreal registers many Slate types with identical code. Only the registration
+// referring to the exact SObjectWidget name describes a game widget.
+static void FindWidgetRegistration()
 {
-    return memcmp(g_base + target.rva, target.start, sizeof(target.start)) == 0;
-}
-
-template <typename T>
-static bool Hook(const Target& target, T replacement, T* original, const char* what)
-{
-    void* address = g_base + target.rva;
-    bool hooked = StartsAsExpected(target) && MH_CreateHook(address, (void*)replacement, (void**)original) == MH_OK
-        && MH_EnableHook(address) == MH_OK;
-    if (!hooked) Log("%s: game code not as expected, left alone", what);
-    return hooked;
-}
-
-// Makes every change in the list, or none of them if any spot is not as expected.
-static void ChangeCode(const CodeChange* changes, int count, const char* what)
-{
-    for (int i = 0; i < count; i++)
+    WidgetInit.matches = 0;
+    if (!Found(WidgetName)) return;
+    IMAGE_NT_HEADERS* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
+    IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(headers);
+    for (int i = 0; i < headers->FileHeader.NumberOfSections; ++i, ++section)
     {
-        if (memcmp(g_base + changes[i].rva, changes[i].before, changes[i].length) != 0)
+        if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        BYTE* from = g_base + section->VirtualAddress;
+        BYTE* end = from + section->Misc.VirtualSize;
+        while (end > from)
         {
-            Log("%s: game code not as expected, left alone", what);
-            return;
+            Target candidate = WidgetInit;
+            candidate.matches = 0;
+            CountMatches(candidate, from, end);
+            if (!candidate.matches) break;
+            end = candidate.at;
+            if (candidate.at + 7 + *(int*)(candidate.at + 3) == WidgetName.at)
+            {
+                WidgetInit.at = candidate.at;
+                ++WidgetInit.matches;
+            }
         }
     }
+}
 
-    for (int i = 0; i < count; i++)
+static bool Field(const Target& code, int offset, DWORD low, DWORD high, DWORD& field)
+{
+    if (!Found(code)) return false;
+    field = *(DWORD*)(code.at + offset);
+    bool valid = field >= low && field <= high;
+    Log("%s field +0x%lX: %s (expected 0x%lX through 0x%lX)", code.name, field, valid ? "valid" : "out of range", low, high);
+    return valid;
+}
+
+static bool Nearby(const Target& start, const Target& use, DWORD length)
+{
+    if (!Found(start) || !Found(use)) return false;
+    if (use.at >= start.at && use.at - start.at < length) return true;
+    Log("%s was outside %s, left alone", use.name, start.name);
+    return false;
+}
+
+static void ChangeGlow()
+{
+    DWORD protections[_countof(GlowChanges)] = {};
+    size_t ready = 0;
+    for (const auto& change : GlowChanges)
     {
-        BYTE* at = g_base + changes[i].rva;
-        DWORD was;
-        VirtualProtect(at, changes[i].length, PAGE_EXECUTE_READWRITE, &was);
-        memcpy(at, changes[i].after, changes[i].length);
-        VirtualProtect(at, changes[i].length, was, &was);
-        FlushInstructionCache(GetCurrentProcess(), at, changes[i].length);
+        if (!Found(*change.target) || !VirtualProtect(change.target->at, change.length, PAGE_EXECUTE_READWRITE, &protections[ready]))
+        {
+            Log("Screen glow unchanged: %s was missing or could not be written", change.target->name);
+            break;
+        }
+        ++ready;
     }
+    if (ready == _countof(GlowChanges))
+    {
+        for (const auto& change : GlowChanges)
+        {
+            memcpy(change.target->at, change.after, change.length);
+            FlushInstructionCache(GetCurrentProcess(), change.target->at, change.length);
+            Log("%s at +0x%llX: using the viewport instead of the 16:9 box", change.target->name, change.target->at - g_base);
+        }
+    }
+    while (ready)
+    {
+        const auto& change = GlowChanges[--ready];
+        DWORD ignored;
+        VirtualProtect(change.target->at, change.length, protections[ready], &ignored);
+    }
+}
 
-    Log("%s: on", what);
+static void (*g_setMode)(BYTE*, int);
+static void SetModeHook(BYTE* settings, int mode)
+{
+    int requested = mode == 0 ? Borderless : mode;
+    g_setMode(settings, requested);
+    Log("Window mode requested %d, applied %d, game reports %d", mode, requested, *(int*)(settings + WindowMode));
+}
+
+static bool FindGameCode()
+{
+    FindTargets(Targets, _countof(Targets));
+    if (!Found(MenuLayout) && !Found(UpdateCamera) && !Found(ReadFrameRate) && !Found(PlayBoot)) return false;
+    FindWidgetRegistration();
+    LogTargets(Targets, _countof(Targets));
+    Target* registration[] = { &WidgetInit };
+    LogTargets(registration, 1);
+
+    bool camera = Nearby(UpdateCamera, Letterbox, 0x1000)
+        && Field(Letterbox, 3, 0x2900, 0x2A00, LetterboxOn)
+        && Field(Letterbox, 13, 0x2904, 0x2A04, LetterboxAspect)
+        && LetterboxAspect == LetterboxOn + 4
+        && Hook(UpdateCamera, &UpdateCameraHook, &g_updateCamera);
+    if (!camera) Log("Camera and live settings disabled: camera code or letterbox fields unavailable");
+
+    if (Found(NameText)) g_nameText = (NameTextFn)NameText.at;
+    if (Found(Relayout)) g_relayout = (RelayoutFn)Relayout.at;
+    g_widgetTypeName = (const UINT64*)AddressIn(WidgetInit, 62);
+    if (Found(SetClipping))
+    {
+        WidgetClipping = SetClipping.at[11];
+        if (WidgetClipping >= 32 && WidgetClipping < 64) g_setClipping = (SetClippingFn)SetClipping.at;
+        Log("Widget clipping flag +0x%lX: %s", WidgetClipping, g_setClipping ? "valid" : "out of range");
+    }
+    bool canvas = g_widgetTypeName && g_nameText && g_setClipping
+        && Field(ArrangeCanvas, 33, 0x180, 0x280, CanvasChildCount) && CanvasChildCount % 8 == 0;
+    if (canvas)
+    {
+        CanvasChildren = CanvasChildCount - 8;
+        canvas = Hook(ArrangeCanvas, &ArrangeCanvasHook, &g_arrangeCanvas);
+    }
+    if (!canvas) Log("Hand and HUD positioning disabled: missing canvas or widget data");
+    if (!canvas || !Nearby(ViewData, MenuBounds, 0x900) || !Field(MenuBounds, 3, 0x100, 0x180, MenuRect)
+        || *(DWORD*)(MenuBounds.at + 17) != MenuRect + 8
+        || !Hook(ViewData, &ViewDataHook, &g_viewData) || !Hook(MenuLayout, &MenuLayoutHook, &g_menuLayout))
+    {
+        Log("Menu aspect disabled: the player layout or rectangle could not be verified");
+    }
+    if (Found(MakeRoom) && Nearby(ResolutionOptions, WindowList, 0x600) && Nearby(ResolutionOptions, MonitorField, 0x600)
+        && Field(WindowList, 3, 0x80, 0x200, WindowSizes) && Field(MonitorField, 3, 0xA0, 0x220, GameMonitorSize)
+        && GameMonitorSize == WindowSizes + 32 && *(DWORD*)(MonitorField.at + 18) == GameMonitorSize + 4)
+    {
+        g_makeRoom = (MakeRoomFn)MakeRoom.at;
+        Hook(ResolutionOptions, &ResolutionOptionsHook, &g_resolutionOptions);
+    }
+    else Log("Resolution list unchanged: could not verify the size array and monitor fields");
+
+    bool mode = Field(SetMode, 11, 0xB0, 0xB0, WindowMode) && Hook(SetMode, &SetModeHook, &g_setMode);
+    // UGameUserSettings::ApplySettings immediately precedes ApplyNonResolutionSettings
+    // in the game's settings vtable. The generic Blueprint thunk has 54 lookalikes.
+    bool apply = Field(OtherCall, 19, 0x258, 0x308, ApplyOthersSlot) && ApplyOthersSlot % sizeof(void*) == 0;
+    if (apply)
+    {
+        ApplyAllSlot = ApplyOthersSlot - sizeof(void*);
+        Log("Settings vtable: apply all +0x%lX, apply without resolution +0x%lX", ApplyAllSlot, ApplyOthersSlot);
+    }
+    if (mode && camera && apply && Nearby(ReadFrameRate, Defaults, 0x600) && Field(Defaults, 2, 0x1E0, 0x240, DefaultsApplied))
+    {
+        Hook(ReadFrameRate, &ReadFrameRateHook, &g_readFrameRate);
+    }
+    else Log("Frame rate and first launch unchanged: game settings could not be verified");
+    Hook(PlayBoot, &PlayBootHook, &g_playBoot);
+    if (g_nameText) Hook(DrawBox, &DrawBoxHook, &g_drawBox);
+    ChangeGlow();
+    return true;
 }
 
 static void Install(HMODULE self)
@@ -1008,41 +1258,22 @@ static void Install(HMODULE self)
     sprintf_s(g_iniPath, "%s\\DrunkenGoddessReflux.Ultrawide.ini", folder);
     sprintf_s(g_logPath, "%s\\DrunkenGoddessReflux.Ultrawide.log", folder);
     DeleteFileA(g_logPath);
+    Log("Drunken Goddess Reflux ultrawide fix " FIX_VERSION ", release build of " __DATE__);
 
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     Log("Skip intro: %s", g_skipIntro ? "on" : "off");
     ReadSettings();
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
-    if (MH_Initialize() != MH_OK)
+    MH_STATUS status = MH_Initialize();
+    if (status != MH_OK)
     {
-        Log("Could not start, nothing changed");
+        Log("MinHook could not start (%s), nothing changed", MH_StatusToString(status));
         return;
     }
 
-    Hook(UpdateCamera, &UpdateCameraHook, &g_updateCamera, "Letterbox");
-    if (StartsAsExpected(ViewData)) Hook(MenuLayout, &MenuLayoutHook, &g_menuLayout, "Menu width");
-    if (g_menuLayout != nullptr) Hook(ViewData, &ViewDataHook, &g_viewData, "Menu width");
-    if (StartsAsExpected(NameText)) g_nameText = (NameTextFn)(g_base + NameText.rva);
-    if (StartsAsExpected(SetClipping)) g_setClipping = (SetClippingFn)(g_base + SetClipping.rva);
-    if (StartsAsExpected(Relayout)) g_relayout = (RelayoutFn)(g_base + Relayout.rva);
-    Hook(ArrangeCanvas, &ArrangeCanvasHook, &g_arrangeCanvas, "Interface stretching");
-    if (StartsAsExpected(MakeRoom))
-    {
-        g_makeRoom = (MakeRoomFn)(g_base + MakeRoom.rva);
-        Hook(ResolutionOptions, &ResolutionOptionsHook, &g_resolutionOptions, "Resolution list");
-    }
-    else
-    {
-        Log("Resolution list: game code not as expected, left alone");
-    }
-
-    Hook(ReadFrameRate, &ReadFrameRateHook, &g_readFrameRate, "Frame rate");
-    Hook(PlayBoot, &PlayBootHook, &g_playBoot, "Intro skip");
-    Hook(DrawBox, &DrawBoxHook, &g_drawBox, "Picture frame");
-    ChangeCode(GlowChanges, _countof(GlowChanges), "Screen glow across the whole screen");
     CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
-    Log("Ready");
+    WaitForGameCode(&FindGameCode, Targets, _countof(Targets));
 }
 
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
