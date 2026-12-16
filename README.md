@@ -313,7 +313,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="K"/>
-<details><summary>K (4)</summary>
+<details><summary>K (5)</summary>
 
 ## [Kats Trigger](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/KatsTrigger)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/KatsTrigger/total?label=downloads&style=for-the-badge)
@@ -324,6 +324,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/KazeAndTheWildMasks/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/8cdd42bb-912c-46c9-8cfa-54711993694a) ![main_game2](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/5f021f54-756c-4ee1-b25f-f5d370add107)
+
+## [Kena: Bridge of Spirits](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Kena)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Kena/total?label=downloads&style=for-the-badge)
 
 ## [Kingsgrave](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Kingsgrave)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Kingsgrave/total?label=downloads&style=for-the-badge)
