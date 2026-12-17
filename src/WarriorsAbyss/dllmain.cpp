@@ -538,14 +538,20 @@ static void FitSheet()
     Log("Interface is %u wide for %ux%u", sheet, width, height);
 }
 
-static unsigned int SlotWidthHook(unsigned int slot)
+// The game's list builder reuses ECX for the height lookup and EDX for the
+// monitor height after both calls. SlotSize.asm preserves the original leaf
+// functions' register contract while FitSheet calls into C++ and Windows.
+extern "C" unsigned int SlotWidthHook(unsigned int slot);
+extern "C" unsigned int SlotHeightHook(unsigned int slot);
+
+extern "C" unsigned int ReadSlotWidth(unsigned int slot)
 {
     FitSheet();
     if (g_nativeOn && slot == NativeSlot) return g_nativeWidth;
     return g_slotWidth(slot);
 }
 
-static unsigned int SlotHeightHook(unsigned int slot)
+extern "C" unsigned int ReadSlotHeight(unsigned int slot)
 {
     if (g_nativeOn && slot == NativeSlot) return g_nativeHeight;
     return g_slotHeight(slot);
@@ -1087,7 +1093,7 @@ static bool FindGameCode()
     }
 
     ChooseNativeOnce();
-    Log("The monitor resolution is available in the game list of %u slots", SlotCount);
+    if (g_nativeOn) Log("Slot %u replaces 3840x1600 with %ux%u before the game filters the list.", NativeSlot, g_nativeWidth, g_nativeHeight);
     return true;
 }
 
@@ -1114,7 +1120,7 @@ static void Install(HMODULE self)
         return;
     }
 
-    Log("Warriors: Abyss ultrawide fix 0.1.1, release build of " __DATE__);
+    Log("Warriors: Abyss ultrawide fix 0.1.2, release build of " __DATE__);
     ReadUIAspect();
     Log("Skip intro: %s", GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) ? "on" : "off");
     HANDLE thread = CreateThread(nullptr, 0, LogSystem, nullptr, 0, nullptr);
