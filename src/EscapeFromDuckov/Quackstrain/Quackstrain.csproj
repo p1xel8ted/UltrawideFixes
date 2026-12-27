@@ -1,59 +1,42 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Environment.props" Condition="Exists('Environment.props')" />
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <Nullable>disable</Nullable>
-    <IsMac>false</IsMac>
-    <DebugType>embedded</DebugType>
-    <DebugSymbols>true</DebugSymbols>
-    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
-    <Author>p1xel8ted</Author>
-    <Authors>$(Author)</Authors>
-    <Company>$(Author)</Company>
-    <Product>Quackstrain</Product>
-    <Description>Quackstrain - A HUD constraint mod for Escape from Duckov</Description>
-    <Deterministic>true</Deterministic>
-    <Version>0.1.0</Version>
-    <FileVersion>$(Version)</FileVersion>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <OutputPath>G:\SteamLibrary\steamapps\common\Escape from Duckov\Duckov_Data\Mods\$(MSBuildProjectName)\</OutputPath>
-
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    
-    <IsMac Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX)))'">true</IsMac>
-    
-    <DuckovPath>G:\SteamLibrary\steamapps\common\Escape from Duckov</DuckovPath>
-    
-    <DuckovPath Condition="'$(IsMac)'">/Users/Somebody/Library/Application Support/Steam/steamapps/common/Escape from Duckov</DuckovPath>
-
-    <SubPath>\Duckov_Data\Managed\</SubPath>
-    <SubPath Condition="'$(IsMac)'">/Duckov.app/Contents/Resources/Data/Managed/</SubPath>
     <LangVersion>latest</LangVersion>
-
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Product>Escape from Duckov Ultra-Wide</Product>
+    <AssemblyName>DuckovUltraWide</AssemblyName>
+    <Version>0.1.0</Version>
+    <Authors>p1xel8ted</Authors>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <ManagedPath Condition="'$(ManagedPath)' == ''">$(GamePath)/Duckov_Data/Managed</ManagedPath>
+    <ManagedPath Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(GamePath)/Duckov.app/Contents/Resources/Data/Managed</ManagedPath>
+    <OutputPath Condition="'$(GamePath)' != ''">$(GamePath)/BepInEx/plugins/DuckovUltraWide/</OutputPath>
+    <RestoreAdditionalProjectSources>https://api.nuget.org/v3/index.json;https://nuget.bepinex.dev/v3/index.json</RestoreAdditionalProjectSources>
+    <IsPackable>false</IsPackable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
   </PropertyGroup>
-  
-
+  <Target Name="PackageDuckov" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <Stage>$(IntermediateOutputPath)duckov-mod/</Stage>
+      <ReleasesDir Condition="'$(ReleasesDir)' == ''">$(MSBuildProjectDirectory)/AAA_Releases</ReleasesDir>
+    </PropertyGroup>
+    <MSBuild Projects="../QuackstrainSplash/QuackstrainSplash.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="SplashAssembly"/>
+    </MSBuild>
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(Stage)BepInEx/plugins/$(AssemblyName)"/>
+    <Copy SourceFiles="@(SplashAssembly)" DestinationFolder="$(Stage)BepInEx/patchers"/>
+    <MakeDir Directories="$(ReleasesDir)"/>
+    <!-- Duckov maps F1 to Quack, which can alert nearby AI. -->
+    <MakeDir Directories="$(Stage)BepInEx/config"/>
+    <WriteLinesToFile File="$(Stage)BepInEx/config/com.bepis.bepinex.configurationmanager.cfg" Lines="[General]%0AShow config manager = F5" Overwrite="true"/>
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(ReleasesDir)/$(AssemblyName)_v$(Version)_BepInEx.zip" Overwrite="true"/>
+  </Target>
   <ItemGroup>
-    <Reference Include="$(DuckovPath)$(SubPath)TeamSoda.*">
-      <Private>False</Private>
-      <copylocal>False</copylocal>
-    </Reference>
-    <Reference Include="$(DuckovPath)$(SubPath)ItemStatsSystem.dll">
-      <Private>False</Private>
-      <copylocal>False</copylocal>
-    </Reference>
-    <Reference Include="$(DuckovPath)$(SubPath)Unity*">
-      <Private>False</Private>
-      <copylocal>False</copylocal>
-    </Reference>
-    <Reference Include="0Harmony">
-      <HintPath>G:\SteamLibrary\steamapps\workshop\content\3167020\3589088839\0Harmony.dll</HintPath>
-      <copylocal>False</copylocal>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="$(DuckovPath)$(SubPath)LeTai.*">
-      <Private>False</Private>
-      <copylocal>False</copylocal>
-    </Reference>
+    <ProjectReference Include="../QuackstrainSplash/QuackstrainSplash.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" Private="false"/>
+    <Reference Include="../libs/TeamSoda.*.dll;../libs/Unity*.dll;../libs/ItemStatsSystem.dll;../libs/Cinemachine.dll;../libs/UniTask.dll" Private="false"/>
   </ItemGroup>
-
 </Project>
