@@ -223,6 +223,17 @@ static int* g_vw;
 static int* g_vh;
 static int g_inMenus;
 static int* g_mouseXId;
+static int* g_mouseYId;
+static int* g_viewHeight;
+static int* g_roomHeightId;
+static BuiltinFn g_setYport;
+static BuiltinFn g_getPortHeight;
+static bool g_menuYReady;
+
+struct GameSize { double width, height; };
+static constexpr GameSize NativeSize{ 480, 270 };
+static GameSize g_expected = NativeSize;
+static bool TallerView() { return g_expected.height > NativeSize.height; }
 
 // A script such as HLD_view_set.
 typedef RValue* (*ScriptFn)(void* self, void* other, RValue* result, int argc, RValue** args);
@@ -266,11 +277,31 @@ static ScriptFn g_viewSet;
 static double g_centredX = NAN;
 static bool g_inVideo;
 
+// Leave the game's vertical clamp alone in levels that are taller than the view.
+static double ShortRoomY(void* self, double height)
+{
+    double room = BuiltinReal(self, g_roomHeightId);
+    return room > 0 && room < height ? std::floor((room - height) / 2) : NAN;
+}
+
 // The game keeps the camera inside the room, which pins a room narrower than the view to one
 // side. Those rooms (logos, title, cutscenes) get the camera centred on them.
 static RValue* CentredViewSet(void* self, void* other, RValue* result, int argc, RValue** args)
 {
-    if (argc >= 3 && *(int*)&args[0]->real == 0 && (args[0]->kind & 0xFFFFFF) != KindReal)
+    if (argc < 3 || (args[0]->kind & 0xFFFFFF) == KindReal)
+        return g_viewSet(self, other, result, argc, args);
+    int property;
+    memcpy(&property, &args[0]->real, sizeof(property));
+    if (property == 1 && TallerView() && args[1]->real == 0 && (args[2]->kind & 0xFFFFFF) == KindReal)
+    {
+        RValue y = { ShortRoomY(self, GlobalReal(g_viewHeight)) };
+        if (std::isfinite(y.real))
+        {
+            RValue* centred[] = { args[0], args[1], &y };
+            return g_viewSet(self, other, result, 3, centred);
+        }
+    }
+    if (property == 0)
     {
         double roomWidth = BuiltinReal(self, g_roomWidthId);
         double viewWidth = GlobalReal(g_vw);
@@ -298,16 +329,14 @@ static RValue* CentredViewSet(void* self, void* other, RValue* result, int argc,
         }
     }
 
-    // The intro video asks for a 480 wide view, which the game would take as a zoom when the
-    // picture is wider. The view keeps its width and the video is drawn in its middle.
-    if (g_inVideo && argc >= 3 && *(int*)&args[0]->real == 2 && (args[0]->kind & 0xFFFFFF) != KindReal)
+    // Keep the whole view while the intro video is drawn at its original aspect.
+    if (g_inVideo && (property == 2 || (property == 3 && TallerView())))
     {
-        double viewWidth = GlobalReal(g_vw);
-        if (viewWidth > 480.0)
+        double dimension = GlobalReal(property == 2 ? g_vw : g_vh);
+        if (dimension > (property == 2 ? 480.0 : 270.0))
         {
-            RValue width = {};
-            width.real = viewWidth;
-            RValue* wide[3] = { args[0], args[1], &width };
+            RValue value = { dimension };
+            RValue* wide[3] = { args[0], args[1], &value };
             return g_viewSet(self, other, result, 3, wide);
         }
     }
@@ -331,21 +360,25 @@ static BuiltinFn g_drawSurfaceStretched;
 static void LogDraw(const char* name, void* self, void* other, int argc, RValue* args);
 #endif
 
-// The video is stretched over the whole view, measured from the picture's left edge.
-// It is kept 480 wide, in the middle.
+// Center the video at its original aspect on either axis.
 static void DrawSurfaceStretchedHook(RValue* result, void* self, void* other, int argc, RValue* args)
 {
 #ifdef PROBE
     LogDraw("draw_surface_stretched", self, other, argc, args);
 #endif
-    double viewWidth = GlobalReal(g_vw);
-    if (g_inVideo && argc == 5 && viewWidth > 480.0 && (args[3].kind & 0xFFFFFF) == KindReal && (args[1].kind & 0xFFFFFF) == KindReal)
+    if (g_inVideo && argc == 5)
     {
-        RValue centred[5] = { args[0], args[1], args[2], args[3], args[4] };
-        centred[1].real = std::floor((viewWidth - 480.0) / 2);
-        centred[3].real = 480.0;
-        g_drawSurfaceStretched(result, self, other, 5, centred);
-        return;
+        int axis = TallerView() ? 2 : 1;
+        double extent = GlobalReal(TallerView() ? g_vh : g_vw);
+        double native = TallerView() ? 270 : 480;
+        if (extent > native && (args[axis].kind & 0xFFFFFF) == KindReal && (args[axis+2].kind & 0xFFFFFF) == KindReal)
+        {
+            RValue centred[5] = { args[0], args[1], args[2], args[3], args[4] };
+            centred[axis].real = std::floor((extent - native) / 2);
+            centred[axis+2].real = native;
+            g_drawSurfaceStretched(result, self, other, 5, centred);
+            return;
+        }
     }
 
     g_drawSurfaceStretched(result, self, other, argc, args);
@@ -359,18 +392,18 @@ static EventFn g_screenEndStep;
 #include "probe.inl"
 #endif
 
-// The menus are laid out for a 480 wide picture. While they draw, everything is moved across
-// so they sit in the middle of the wide one.
+// Keep the original 480x270 menus centered inside the enlarged picture.
 static BuiltinFn g_matrixBuild;
 static BuiltinFn g_matrixSet;
 static EventFn g_menusDraw;
 static EventFn g_menusEndStep;
 // The game clears away arrays nothing of its own points at, so a new one is made each time.
-static void MoveDrawing(void* self, void* other, double x)
+static void MoveDrawing(void* self, void* other, double x, double y)
 {
     RValue matrix = {};
     RValue args[9] = {};
     args[0].real = x;
+    args[1].real = y;
     args[6].real = args[7].real = args[8].real = 1;
     g_matrixBuild(&matrix, self, other, 9, args);
 
@@ -385,6 +418,11 @@ static double MenuShift()
 {
     double wide = GlobalReal(g_vw);
     return std::isnan(wide) || wide <= 480.0 ? 0 : std::floor((wide - 480.0) / 2);
+}
+
+static double MenuShiftY()
+{
+    return g_menuYReady ? std::floor((g_expected.height - NativeSize.height) / 2) : 0;
 }
 
 #ifdef PROBE
@@ -420,6 +458,11 @@ static void MenuRectangleHook(float x1, float y1, float x2, float y2, bool outli
         x1 -= (float)across;
         x2 += (float)across;
     }
+    if (g_inMenus == 1 && TallerView() && y1 <= 0 && y2 >= 269 && x1 <= 0 && x2 >= 479)
+    {
+        y1 -= (float)MenuShiftY();
+        y2 += (float)(g_expected.height - NativeSize.height - MenuShiftY());
+    }
 
     g_drawRectangle(x1, y1, x2, y2, outline);
 }
@@ -447,11 +490,12 @@ typedef void (*DrawSpriteFn)(void* self, int sprite, float image, float x, float
 static DrawSpriteExtFn g_drawSpriteExtDirect;
 static DrawSpriteFn g_drawSpriteDirect;
 static BuiltinFn g_spriteGetWidth;
+static BuiltinFn g_spriteGetHeight;
 static BuiltinFn g_drawGetAlpha;
 
-static bool IsMenuBackdrop(void* self, int sprite, float x)
+static bool IsMenuBackdrop(void* self, int sprite, float x, float y)
 {
-    if (g_inMenus != 1 || MenuShift() == 0 || x > 0 || g_spriteGetWidth == nullptr) return false;
+    if (g_inMenus != 1 || (!TallerView() && MenuShift() == 0) || x > 0 || !g_spriteGetWidth) return false;
     RValue width = {};
     RValue id = {};
     id.real = sprite;
@@ -459,15 +503,22 @@ static bool IsMenuBackdrop(void* self, int sprite, float x)
 #ifdef PROBE
     if (ProbeMenuLog()) Log("menu sprite %d, %g wide, at x %g", sprite, width.real, x);
 #endif
-    return width.real == 480.0;
+    if (width.real != 480) return false;
+    if (!TallerView()) return true;
+    if (y > 0 || !g_spriteGetHeight) return false;
+    RValue height = {};
+    g_spriteGetHeight(&height, self, nullptr, 1, &id);
+    return height.real == 270;
 }
 
 static void MenuSpriteExtHook(void* self, int sprite, float image, float x, float y, float xscale, float yscale, float angle, int colour, float alpha)
 {
-    if (IsMenuBackdrop(self, sprite, x))
+    if (IsMenuBackdrop(self, sprite, x, y))
     {
         x -= (float)MenuShift();
+        y -= (float)MenuShiftY();
         xscale *= (float)(GlobalReal(g_vw) / 480.0);
+        yscale *= (float)(g_expected.height / 270.0);
     }
 
     g_drawSpriteExtDirect(self, sprite, image, x, y, xscale, yscale, angle, colour, alpha);
@@ -475,31 +526,36 @@ static void MenuSpriteExtHook(void* self, int sprite, float image, float x, floa
 
 static void MenuSpriteHook(void* self, int sprite, float image, float x, float y)
 {
-    if (IsMenuBackdrop(self, sprite, x) && g_drawSpriteExtDirect != nullptr && g_drawGetAlpha != nullptr)
+    if (IsMenuBackdrop(self, sprite, x, y) && g_drawSpriteExtDirect != nullptr && g_drawGetAlpha != nullptr)
     {
         RValue alpha = {};
         g_drawGetAlpha(&alpha, self, nullptr, 0, nullptr);
-        g_drawSpriteExtDirect(self, sprite, image, x - (float)MenuShift(), y, (float)(GlobalReal(g_vw) / 480.0), 1, 0, 0xFFFFFF, (float)alpha.real);
+        g_drawSpriteExtDirect(self, sprite, image, x - (float)MenuShift(), y - (float)MenuShiftY(),
+            (float)(GlobalReal(g_vw) / 480.0), (float)(g_expected.height / 270.0), 0, 0xFFFFFF, (float)alpha.real);
         return;
     }
 
     g_drawSpriteDirect(self, sprite, image, x, y);
 }
 
-// The text the menus place from the picture's right edge lands past the 480 they are laid
-// out for. It is brought back by the extra width.
+// Menu text anchored to the far edge (including the build date) already uses
+// the expanded picture. Move it back into the menu before applying its matrix.
 static BuiltinFn g_drawText;
 
 static void MenuTextHook(RValue* result, void* self, void* other, int argc, RValue* args)
 {
-    double across = g_inMenus == 1 ? MenuShift() : 0;
-    if (across > 0 && argc >= 3 && (args[0].kind & 0xFFFFFF) == KindReal && args[0].real > 480.0)
+    if (g_inMenus == 1 && argc >= 3 && argc <= 8)
     {
-        RValue moved[8];
-        for (int i = 0; i < argc && i < 8; i++) moved[i] = args[i];
-        moved[0].real -= across * 2;
-        g_drawText(result, self, other, argc, moved);
-        return;
+        double x = (args[0].kind & 0xFFFFFF) == KindReal && args[0].real > 480 ? MenuShift() * 2 : 0;
+        double y = (args[1].kind & 0xFFFFFF) == KindReal && args[1].real > 270 ? g_expected.height - 270 : 0;
+        if (x || y)
+        {
+            RValue moved[8];
+            memcpy(moved, args, argc * sizeof(RValue));
+            if (x) moved[0].real -= x;
+            if (y) moved[1].real -= y;
+            return g_drawText(result, self, other, argc, moved);
+        }
     }
 
     g_drawText(result, self, other, argc, args);
@@ -536,24 +592,24 @@ static void* FindDrawSpriteExt()
 static void MenusDrawHook(void* self, void* other)
 {
     double across = MenuShift();
-    if (across == 0 || g_matrixBuild == nullptr || g_matrixSet == nullptr)
+    double down = MenuShiftY();
+    if ((across == 0 && down == 0) || g_matrixBuild == nullptr || g_matrixSet == nullptr)
     {
         g_menusDraw(self, other);
         return;
     }
 
-    // A few things are placed from the right edge of the view, so the menus are also told
-    // the view is 480 wide while they draw.
-    RValue* viewWidth = Global(g_viewWidth);
-    double realWidth = viewWidth != nullptr ? viewWidth->real : 0;
-    bool narrow = viewWidth != nullptr && (viewWidth->kind & 0xFFFFFF) == KindReal;
-    if (narrow) viewWidth->real = 480.0;
-    MoveDrawing(self, other, across);
+    // Edge-anchored items also need the original view extent during this draw.
+    RValue* extent = Global(TallerView() ? g_viewHeight : g_viewWidth);
+    bool adjust = extent && (extent->kind & 0xFFFFFF) == KindReal;
+    double saved = adjust ? extent->real : 0;
+    if (adjust) extent->real = TallerView() ? NativeSize.height : NativeSize.width;
+    MoveDrawing(self, other, across, down);
     g_inMenus = 1;
     g_menusDraw(self, other);
     g_inMenus = 0;
-    MoveDrawing(self, other, 0);
-    if (narrow) viewWidth->real = realWidth;
+    MoveDrawing(self, other, 0, 0);
+    if (adjust) extent->real = saved;
 }
 
 // The menus work out where the mouse is in their End Step. They are told a position moved
@@ -562,7 +618,11 @@ static void MenusDrawHook(void* self, void* other)
 static bool MenuMouseRead(void* self, int id, int index, RValue* out)
 {
     bool read = g_readBuiltin(self, id, index, out);
-    if (g_inMenus == 2 && g_mouseXId != nullptr && id == *g_mouseXId && (out->kind & 0xFFFFFF) == KindReal) out->real -= MenuShift();
+    if (read && g_inMenus == 2 && (out->kind & 0xFFFFFF) == KindReal)
+    {
+        if (g_mouseXId && id == *g_mouseXId) out->real -= MenuShift();
+        if (g_mouseYId && id == *g_mouseYId) out->real -= MenuShiftY();
+    }
 #ifdef PROBE
     // Test runs can park the mouse the menus see, so key presses pick the items.
     static int* mouseY = FindVariable("mouse_y");
@@ -579,11 +639,59 @@ static void MenusEndStepHook(void* self, void* other)
     g_inMenus = 0;
 }
 
-// Runs after the game has moved the camera each frame. A room or cutscene narrower than the
-// wide view is put in the middle of the screen, not at its left edge.
+// Camera zoom changes the view height independently of the output viewport.
+// Center only a genuinely smaller viewport, then release our offset on recovery.
+static void CentrePortY(void* self, void* other)
+{
+    static bool shifted = false;
+    if (!g_getPortHeight || !g_setYport || (!TallerView() && !shifted)) return;
+    RValue result = {}, port[2] = {};
+    if (TallerView())
+    {
+        RValue height = {};
+        g_getPortHeight(&height, self, other, 1, port);
+        double pixels;
+        if ((height.kind & 0xFFFFFF) == KindReal) pixels = height.real;
+        else if ((height.kind & 0xFFFFFF) == 7)
+        {
+            int value;
+            memcpy(&value, &height.real, sizeof(value));
+            pixels = value;
+        }
+        else return;
+        if (!std::isfinite(pixels) || pixels <= 0) return;
+        if (pixels < g_expected.height) port[1].real = std::floor((g_expected.height - pixels) / 2);
+    }
+    if (port[1].real == 0 && !shifted) return;
+    g_setYport(&result, self, other, 2, port);
+    shifted = port[1].real > 0;
+}
+
+// Run after the game has moved the camera each frame.
 static void ScreenEndStepHook(void* self, void* other)
 {
     g_screenEndStep(self, other);
+
+    CentrePortY(self, other);
+    if (TallerView())
+    {
+        double height = GlobalReal(g_viewHeight);
+        if (std::isfinite(height) && height > 0)
+        {
+            RValue result = {};
+            // Some title rooms reset Y after the camera setter.
+            RValue y = { ShortRoomY(self, height) };
+            if (g_viewSet && std::isfinite(y.real))
+            {
+                RValue property = {}, index = {};
+                int yProperty = 1;
+                property.kind = 7;
+                memcpy(&property.real, &yProperty, sizeof(yProperty));
+                RValue* args[] = { &property, &index, &y };
+                g_viewSet(self, other, &result, 3, args);
+            }
+        }
+    }
 
     double wide = GlobalReal(g_vw);
     double view = GlobalReal(g_viewWidth);
@@ -616,13 +724,13 @@ static void ScreenEndStepHook(void* self, void* other)
 
 // The game draws everything at 480x270 and scales that to the window. SCREEN's Create sets
 // those two numbers, then sizes its drawing surfaces from them.
-static const double GameHeight = 270.0;
-
-// The width the game should draw at for the shape of the given screen.
-static double WidthFor(int width, int height)
+// Keep the game's pixel scale on the shorter axis. Never crop the original view.
+static GameSize SizeFor(int width, int height)
 {
-    double result = std::round(GameHeight * width / height);
-    return result < 480.0 ? 480.0 : result;
+    if (width <= 0 || height <= 0) return NativeSize;
+    if (width * NativeSize.height >= height * NativeSize.width)
+        return { std::round(NativeSize.height * width / height), NativeSize.height };
+    return { NativeSize.width, std::round(NativeSize.width * height / width) };
 }
 
 static int g_screenWidth;
@@ -642,23 +750,21 @@ static void ScreenSize(int* width, int* height)
 
 #include "CreateWidth.h"
 
-static WidthTarget ResolveWidth(void*& create)
+static DimensionTarget ResolveWidth(void*& create)
 {
     g_vw = FindVariable("vw", true);
     auto pair = FindPair("gml_Object_SCREEN_Create_0", [](uint64_t value) { return g_text.Contains(value); }, true);
     if (!pair) return { nullptr, "missing or ambiguous SCREEN Create event" };
     create = (void*)pair[1];
-    return SelectWidth(create);
+    return SelectDimension(create, false);
 }
 
 static uint8_t* g_createWidth;
+static uint8_t* g_createHeight;
 
 // The game scales its picture up into a second, bigger buffer before it reaches the window,
 // and never lets that one go past 1920x1080. The two limits sit side by side in its data.
 static RValue* g_bufferLimit;
-static double g_expectedWidth = 480;
-static double g_expectedBuffer = 1920;
-
 static bool BufferWritable()
 {
     MEMORY_BASIC_INFORMATION page;
@@ -667,35 +773,61 @@ static bool BufferWritable()
         (BYTE*)(g_bufferLimit + 2) <= (BYTE*)page.BaseAddress + page.RegionSize;
 }
 
-// Change both dimensions only after the width target and buffer are known.
-static bool SetCreateWidth(double width)
+// Validate the last values we own and obtain all write permissions before
+// changing a single byte. A missing height target must not disable wide screens.
+static bool SetCreateSize(GameSize size)
 {
-    if (!g_createWidth || !g_bufferLimit || !std::isfinite(width) || width < 480) return false;
-    double current;
-    memcpy(&current, g_createWidth, sizeof(current));
-    if (current != g_expectedWidth || !BufferWritable() ||
-        g_bufferLimit[0].real != g_expectedBuffer || g_bufferLimit[1].real != 1080 ||
+    if (!g_createWidth || !g_bufferLimit || !std::isfinite(size.width) || !std::isfinite(size.height) ||
+        size.width < 480 || size.height < 270 || (size.width != 480 && size.height != 270)) return false;
+    bool changeWidth = size.width != g_expected.width;
+    bool changeHeight = size.height != g_expected.height;
+    if (changeHeight && !g_createHeight)
+    {
+        Log("Cannot verify SCREEN Create height. Keeping the original view.");
+        return false;
+    }
+    if (memcmp(g_createWidth, &g_expected.width, sizeof(double)) ||
+        (g_createHeight && memcmp(g_createHeight, &g_expected.height, sizeof(double))) || !BufferWritable() ||
+        g_bufferLimit[0].real != g_expected.width * 4 || g_bufferLimit[1].real != g_expected.height * 4 ||
         g_bufferLimit[0].kind != KindReal || g_bufferLimit[1].kind != KindReal ||
         g_bufferLimit[0].flags || g_bufferLimit[1].flags)
     {
-        Log("SCREEN Create width or buffer has changed. Skipping both writes.");
+        Log("SCREEN Create size or buffer has changed. Skipping all writes.");
         return false;
     }
-    DWORD old;
-    if (!VirtualProtect(g_createWidth, sizeof(double), PAGE_EXECUTE_READWRITE, &old))
+    DWORD oldWidth = 0, oldHeight = 0;
+    auto restore = [](BYTE* address, DWORD old)
     {
-        Log("Cannot change SCREEN Create width (error %lu). Buffer unchanged.", GetLastError());
+        DWORD ignored;
+        if (!VirtualProtect(address, sizeof(double), old, &ignored))
+            Log("Cannot restore SCREEN Create protection (error %lu).", GetLastError());
+        FlushInstructionCache(GetCurrentProcess(), address, sizeof(double));
+    };
+    if (changeWidth && !VirtualProtect(g_createWidth, sizeof(double), PAGE_EXECUTE_READWRITE, &oldWidth))
+    {
+        Log("Cannot change SCREEN Create width (error %lu).", GetLastError());
         return false;
     }
-    memcpy(g_createWidth, &width, sizeof(width));
-    if (!VirtualProtect(g_createWidth, sizeof(double), old, &old))
+    if (changeHeight && !VirtualProtect(g_createHeight, sizeof(double), PAGE_EXECUTE_READWRITE, &oldHeight))
     {
-        Log("Cannot restore SCREEN Create protection (error %lu).", GetLastError());
+        Log("Cannot change SCREEN Create height (error %lu).", GetLastError());
+        if (changeWidth) restore(g_createWidth, oldWidth);
+        return false;
     }
-    FlushInstructionCache(GetCurrentProcess(), g_createWidth, sizeof(double));
-    g_expectedWidth = width;
-    g_expectedBuffer = std::round(g_bufferLimit[1].real * width / GameHeight);
-    g_bufferLimit[0].real = g_expectedBuffer;
+    // Restore in reverse order because the two literals can share a page.
+    if (changeHeight)
+    {
+        memcpy(g_createHeight, &size.height, sizeof(double));
+        restore(g_createHeight, oldHeight);
+        g_bufferLimit[1].real = size.height * 4;
+    }
+    if (changeWidth)
+    {
+        memcpy(g_createWidth, &size.width, sizeof(double));
+        restore(g_createWidth, oldWidth);
+        g_bufferLimit[0].real = size.width * 4;
+    }
+    g_expected = size;
     return true;
 }
 
@@ -730,7 +862,7 @@ static void ScreenCreateHook(void* self, void* other)
         LogWhatIsLoaded();
     }
     ScreenSize(&g_screenWidth, &g_screenHeight);
-    double width = WidthFor(g_screenWidth, g_screenHeight);
+    GameSize size = SizeFor(g_screenWidth, g_screenHeight);
 
     // Aspect=21:9 and the like in the ini sets the shape by hand. Auto uses the monitor's.
     char aspect[32];
@@ -739,14 +871,15 @@ static void ScreenCreateHook(void* self, void* other)
     if (sscanf_s(aspect, "%d:%d", &across, &down) == 2 && across > 0 && down > 0)
     {
         Log("Display Aspect=%d:%d", across, down);
-        width = WidthFor(across, down);
+        size = SizeFor(across, down);
     }
     else Log("Display Aspect=Auto");
 #ifdef PROBE
-    if (!ProbeWiden()) width = 480.0;
+    if (!ProbeWiden()) size = NativeSize;
 #endif
-    if (!SetCreateWidth(width)) return g_screenCreate(self, other);
-    Log("Screen %dx%d, game drawn at %.0fx%.0f", g_screenWidth, g_screenHeight, width, GameHeight);
+    if (!SetCreateSize(size)) return g_screenCreate(self, other);
+    Log("Screen %dx%d, game drawn at %.0fx%.0f, buffer limit %.0fx%.0f", g_screenWidth, g_screenHeight,
+        size.width, size.height, g_bufferLimit[0].real, g_bufferLimit[1].real);
     g_screenCreate(self, other);
 }
 
@@ -770,10 +903,10 @@ static void Install(HMODULE self)
         return;
     }
 
-    g_vh = FindVariable("vh");
+    g_vh = FindVariable("vh", true);
 
     void* create = nullptr;
-    WidthTarget width = ResolveWidth(create);
+    DimensionTarget width = ResolveWidth(create);
     g_createWidth = width.immediate;
     if (width.error)
     {
@@ -781,6 +914,10 @@ static void Install(HMODULE self)
     }
     else
     {
+        DimensionTarget height = SelectDimension(create, true);
+        g_createHeight = height.immediate;
+        if (height.error) Log("Taller view disabled: %s.", height.error);
+        else Log("Verified SCREEN Create vh immediate at RVA 0x%tx.", g_createHeight - g_base);
         Target screen = { "SCREEN Create", nullptr, false, (BYTE*)create, 1 };
         if (InstallFeature("Wide view", { Require("1920x1080 buffer limit", FindBufferLimit()),
             Detour(screen, &ScreenCreateHook, &g_screenCreate) }))
@@ -788,28 +925,38 @@ static void Install(HMODULE self)
     }
 
     g_viewWidth = FindVariable("WView_0");
+    g_viewHeight = FindVariable("HView_0");
     g_setXport = FindBuiltin("view_set_xport");
+    g_setYport = FindBuiltin("view_set_yport");
+    g_getPortHeight = FindBuiltin("view_get_hport");
     if (!Hook(FindGml("gml_Object_SCREEN_Step_2"), &ScreenEndStepHook, &g_screenEndStep)) Log("SCREEN's End Step not hooked");
     g_matrixBuild = FindBuiltin("matrix_build");
     g_matrixSet = FindBuiltin("matrix_set");
     g_mouseXId = FindVariable("mouse_x");
+    g_mouseYId = FindVariable("mouse_y");
     if (!Hook(FindDrawRectangle(), &MenuRectangleHook, &g_drawRectangle)) Log("The menus' dimming box not hooked");
     g_spriteGetWidth = FindBuiltin("sprite_get_width");
+    g_spriteGetHeight = FindBuiltin("sprite_get_height");
     g_drawGetAlpha = FindBuiltin("draw_get_alpha");
     if (!Hook(FindDrawSpriteExt(), &MenuSpriteExtHook, &g_drawSpriteExtDirect)) Log("The menus' backdrop (scaled) not hooked");
     if (!Hook(FindDrawSprite(), &MenuSpriteHook, &g_drawSpriteDirect)) Log("The menus' backdrop not hooked");
     if (!Hook(FindBuiltin("draw_text"), &MenuTextHook, &g_drawText)) Log("The menus' text not hooked");
     if (!Hook(FindGml("gml_Script_hld_video_draw"), &VideoDrawHook, &g_videoDraw)) Log("The intro video's drawing not hooked");
     if (!Hook(FindBuiltin("draw_surface_stretched"), &DrawSurfaceStretchedHook, &g_drawSurfaceStretched)) Log("draw_surface_stretched not hooked");
-    if (!Hook(FindGml("gml_Object_Menus_Draw_64"), &MenusDrawHook, &g_menusDraw)) Log("The menus' drawing not hooked");
-    if (!Hook(FindGml("gml_Object_Menus_Step_2"), &MenusEndStepHook, &g_menusEndStep)) Log("The menus' End Step not hooked");
+    bool draw = Hook(FindGml("gml_Object_Menus_Draw_64"), &MenusDrawHook, &g_menusDraw);
+    bool step = Hook(FindGml("gml_Object_Menus_Step_2"), &MenusEndStepHook, &g_menusEndStep);
+    if (!draw) Log("The menus' drawing not hooked");
+    if (!step) Log("The menus' End Step not hooked");
     g_roomId = FindVariable("room");
     g_roomWidthId = FindVariable("room_width");
+    g_roomHeightId = FindVariable("room_height");
     if (FindBuiltinReader())
     {
         ReadBuiltinFn reader = g_readBuiltin;
         if (!Hook(reader, &MenuMouseRead, &g_readBuiltin)) g_readBuiltin = reader;
+        else g_menuYReady = draw && step && g_matrixBuild && g_matrixSet && g_mouseYId && g_viewHeight;
     }
+    if (!g_menuYReady) Log("Vertical menu and input adjustment unavailable.");
 #ifdef PROBE
     if (!Hook(FindGml("gml_Script_HLD_view_set"), &ViewSetHook, &g_viewSet)) Log("HLD_view_set not hooked");
     InstallProbe();
