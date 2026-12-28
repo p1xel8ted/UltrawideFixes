@@ -11,9 +11,9 @@ static Section CreateBody(void* create)
     for (size_t i = 0; i < count; ++i)
     {
         const auto& entry = entries[i];
-        if ((uintptr_t)g_image + entry.BeginAddress != (uintptr_t)create) continue;
+        if ((uintptr_t)g_base + entry.BeginAddress != (uintptr_t)create) continue;
         if (match || entry.EndAddress <= entry.BeginAddress ||
-            !g_text.Contains((uintptr_t)g_image + entry.EndAddress - 1)) return {};
+            !g_text.Contains((uintptr_t)g_base + entry.EndAddress - 1)) return {};
         match = &entry;
     }
     if (!match) return {};
@@ -53,12 +53,19 @@ static int* SlotVariable(uint8_t* begin, uint8_t* load)
     for (uint8_t* p = begin; p < load; p += op.len)
     {
         if (!Decode(p, load, op)) return nullptr;
+        // The startup bindings are unconditional. A branch could skip the getter.
+        if (!id && (((op.flags & F_RELATIVE) && op.opcode != 0xE8) ||
+            (op.opcode == 0xFF && (op.modrm_reg == 4 || op.modrm_reg == 5)) ||
+            op.opcode == 0xC2 || op.opcode == 0xC3)) return nullptr;
         if (op.len == 7 && !memcmp(p, "\x48\x8B\x0D", 3)) getterStart = p;
         // A second save or partial overwrite would invalidate the cached pointer.
-        if ((op.modrm_mod == 1 || op.modrm_mod == 2) && op.modrm_rm == 5 && !op.rex_b && op.opcode != 0x8B)
+        bool frame = op.modrm_rm == 5 || ((op.flags & F_SIB) && op.sib_base == 5);
+        if ((op.modrm_mod == 1 || op.modrm_mod == 2) && frame && !op.rex_b && op.opcode != 0x8B)
         {
+            if ((op.flags & F_SIB) && (op.sib_index != 4 || op.rex_x)) return nullptr;
             int64_t offset = op.modrm_mod == 1 ? (int8_t)op.disp.disp8 : (int32_t)op.disp.disp32;
-            if (offset <= (int64_t)slot - 8 || offset >= (int64_t)slot + 8) continue;
+            int size = op.opcode == 0x0F ? 16 : 8;
+            if (offset + size <= slot || offset >= (int64_t)slot + 8) continue;
             if (offset != slot) return nullptr;
             // mov rcx,[rip+globals]; mov edx,[rip+id]; mov rax,[rcx]; call [rax+8]; mov [rbp+slot],rax
             const uint8_t getter[] = { 0x48,0x8B,0x01, 0xFF,0x50,0x08, 0x48,0x89,0x85 };

@@ -1,10 +1,10 @@
 #include <windows.h>
 #include <cmath>
-#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include "minhook/include/MinHook.h"
+#include "../Native/NativeFix.h"
 
 // Hyper Light Drifter ultrawide fix.
 // The game is GameMaker compiled to native code. Its scripts, GameMaker's own functions and its
@@ -12,27 +12,6 @@
 // around does not break this.
 
 static char g_iniPath[MAX_PATH];
-static char g_logPath[MAX_PATH];
-
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%5.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
 
 // One GameMaker value: a number, or a pointer to a string or array, with its kind after it.
 struct RValue
@@ -62,14 +41,13 @@ struct Section
 };
 
 static Section g_text, g_rdata, g_data, g_functions;
-static uint8_t* g_image;
 
 static bool ReadSections(uint8_t* base = (uint8_t*)GetModuleHandleA(nullptr))
 {
-    g_image = base;
+    g_base = base;
     IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
     const auto& functions = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
-    g_functions = {};
+    g_text = g_rdata = g_data = g_functions = {};
     IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, section++)
     {
@@ -81,7 +59,7 @@ static bool ReadSections(uint8_t* base = (uint8_t*)GetModuleHandleA(nullptr))
         }
         if (strncmp((char*)section->Name, ".text", 8) == 0 && (section->Characteristics & IMAGE_SCN_MEM_EXECUTE)) g_text = s;
         if (strncmp((char*)section->Name, ".rdata", 8) == 0) g_rdata = s;
-        if (strncmp((char*)section->Name, ".data", 8) == 0) g_data = s;
+        if (strncmp((char*)section->Name, ".data", 8) == 0 && (section->Characteristics & IMAGE_SCN_MEM_WRITE)) g_data = s;
     }
 
     return g_text.start && g_rdata.start && g_data.start;
@@ -111,8 +89,9 @@ static uint64_t* FindPair(const char* name, Test test, bool unique = false)
     uint64_t strings[9];
     int count = FindStrings(name, strings, unique ? 9 : 8);
     if (unique && count == 9) return nullptr;
-    for (uint64_t* p = (uint64_t*)g_data.start; p + 1 < (uint64_t*)(g_data.start + g_data.size); p++)
+    for (size_t off = 0; off + 2 * sizeof(uint64_t) <= g_data.size; off += sizeof(uint64_t))
     {
+        auto p = (uint64_t*)(g_data.start + off);
         for (int i = 0; i < count; i++)
         {
             if (*p == strings[i] && test(p[1]))
@@ -639,7 +618,6 @@ static void ScreenEndStepHook(void* self, void* other)
 // those two numbers, then sizes its drawing surfaces from them.
 static const double GameHeight = 270.0;
 
-
 // The width the game should draw at for the shape of the given screen.
 static double WidthFor(int width, int height)
 {
@@ -678,11 +656,31 @@ static uint8_t* g_createWidth;
 // The game scales its picture up into a second, bigger buffer before it reaches the window,
 // and never lets that one go past 1920x1080. The two limits sit side by side in its data.
 static RValue* g_bufferLimit;
+static double g_expectedWidth = 480;
+static double g_expectedBuffer = 1920;
+
+static bool BufferWritable()
+{
+    MEMORY_BASIC_INFORMATION page;
+    return VirtualQuery(g_bufferLimit, &page, sizeof(page)) && page.State == MEM_COMMIT &&
+        !(page.Protect & PAGE_GUARD) && (page.Protect & (PAGE_READWRITE | PAGE_WRITECOPY)) &&
+        (BYTE*)(g_bufferLimit + 2) <= (BYTE*)page.BaseAddress + page.RegionSize;
+}
 
 // Change both dimensions only after the width target and buffer are known.
 static bool SetCreateWidth(double width)
 {
-    if (!g_createWidth || !g_bufferLimit) return false;
+    if (!g_createWidth || !g_bufferLimit || !std::isfinite(width) || width < 480) return false;
+    double current;
+    memcpy(&current, g_createWidth, sizeof(current));
+    if (current != g_expectedWidth || !BufferWritable() ||
+        g_bufferLimit[0].real != g_expectedBuffer || g_bufferLimit[1].real != 1080 ||
+        g_bufferLimit[0].kind != KindReal || g_bufferLimit[1].kind != KindReal ||
+        g_bufferLimit[0].flags || g_bufferLimit[1].flags)
+    {
+        Log("SCREEN Create width or buffer has changed. Skipping both writes.");
+        return false;
+    }
     DWORD old;
     if (!VirtualProtect(g_createWidth, sizeof(double), PAGE_EXECUTE_READWRITE, &old))
     {
@@ -695,29 +693,42 @@ static bool SetCreateWidth(double width)
         Log("Cannot restore SCREEN Create protection (error %lu).", GetLastError());
     }
     FlushInstructionCache(GetCurrentProcess(), g_createWidth, sizeof(double));
-    g_bufferLimit[0].real = std::round(g_bufferLimit[1].real * width / GameHeight);
+    g_expectedWidth = width;
+    g_expectedBuffer = std::round(g_bufferLimit[1].real * width / GameHeight);
+    g_bufferLimit[0].real = g_expectedBuffer;
     return true;
 }
 
 static bool FindBufferLimit()
 {
-    for (RValue* p = (RValue*)g_data.start; p + 1 < (RValue*)(g_data.start + g_data.size); p++)
-    {
-        if (p[0].real == 1920.0 && p[0].kind == KindReal && p[1].real == 1080.0 && p[1].kind == KindReal)
-        {
-            g_bufferLimit = p;
-            return true;
-        }
-    }
-
-    Log("The game's 1920x1080 buffer limit was not found");
-    return false;
+    // Two adjacent, unflagged GameMaker reals, including their type tags.
+    static_assert(sizeof(RValue) == 16 && KindReal == 0);
+    Target buffer = { "1920x1080 buffer limit",
+        "00 00 00 00 00 00 9E 40 00 00 00 00 00 00 00 00 "
+        "00 00 00 00 00 E0 90 40 00 00 00 00 00 00 00 00", true };
+    Target* targets[] = { &buffer };
+    FindTargets(targets, 1);
+    LogTargets(targets, 1);
+    g_bufferLimit = nullptr;
+    uintptr_t address = (uintptr_t)buffer.at;
+    if (!Found(buffer) || address % alignof(RValue) || !g_data.Contains(address) ||
+        !g_data.Contains(address + 2 * sizeof(RValue) - 1)) return false;
+    g_bufferLimit = (RValue*)buffer.at;
+    return true;
 }
 
 static EventFn g_screenCreate;
 
 static void ScreenCreateHook(void* self, void* other)
 {
+    // Collect system and loader information once, outside the loader lock.
+    static bool logged = false;
+    if (!logged)
+    {
+        logged = true;
+        LogGameAndSystem();
+        LogWhatIsLoaded();
+    }
     ScreenSize(&g_screenWidth, &g_screenHeight);
     double width = WidthFor(g_screenWidth, g_screenHeight);
 
@@ -725,7 +736,12 @@ static void ScreenCreateHook(void* self, void* other)
     char aspect[32];
     int across, down;
     GetPrivateProfileStringA("Display", "Aspect", "Auto", aspect, sizeof(aspect), g_iniPath);
-    if (sscanf_s(aspect, "%d:%d", &across, &down) == 2 && across > 0 && down > 0) width = WidthFor(across, down);
+    if (sscanf_s(aspect, "%d:%d", &across, &down) == 2 && across > 0 && down > 0)
+    {
+        Log("Display Aspect=%d:%d", across, down);
+        width = WidthFor(across, down);
+    }
+    else Log("Display Aspect=Auto");
 #ifdef PROBE
     if (!ProbeWiden()) width = 480.0;
 #endif
@@ -736,12 +752,17 @@ static void ScreenCreateHook(void* self, void* other)
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
+#ifdef PROBE
+    Log("Hyper Light Drifter Ultrawide 0.1.0 probe " __DATE__);
+#else
+    Log("Hyper Light Drifter Ultrawide 0.1.0 " __DATE__);
+#endif
     char folder[MAX_PATH];
-    GetModuleFileNameA(self, folder, MAX_PATH);
+    DWORD length = GetModuleFileNameA(self, folder, MAX_PATH);
+    if (!length || length >= MAX_PATH || !strrchr(folder, '\\')) return;
     *strrchr(folder, '\\') = '\0';
-    sprintf_s(g_iniPath, "%s\\HyperLightDrifter.Ultrawide.ini", folder);
-    sprintf_s(g_logPath, "%s\\HyperLightDrifter.Ultrawide.log", folder);
-    DeleteFileA(g_logPath);
+    if (_snprintf_s(g_iniPath, MAX_PATH, _TRUNCATE, "%s\\HyperLightDrifter.Ultrawide.ini", folder) < 0) return;
 
     if (MH_Initialize() != MH_OK || !ReadSections() || !FindGlobals())
     {
@@ -758,9 +779,12 @@ static void Install(HMODULE self)
     {
         Log("Wide view disabled: %s. Width and buffer unchanged.", width.error);
     }
-    else if (FindBufferLimit() && Hook(create, &ScreenCreateHook, &g_screenCreate))
+    else
     {
-        Log("Wide view ready. Verified SCREEN Create vw immediate at RVA 0x%tx.", g_createWidth - g_image);
+        Target screen = { "SCREEN Create", nullptr, false, (BYTE*)create, 1 };
+        if (InstallFeature("Wide view", { Require("1920x1080 buffer limit", FindBufferLimit()),
+            Detour(screen, &ScreenCreateHook, &g_screenCreate) }))
+            Log("Wide view ready. Verified SCREEN Create vw immediate at RVA 0x%tx.", g_createWidth - g_base);
     }
 
     g_viewWidth = FindVariable("WView_0");
@@ -799,8 +823,8 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
     if (reason == DLL_PROCESS_ATTACH)
     {
         char exe[MAX_PATH];
-        GetModuleFileNameA(nullptr, exe, MAX_PATH);
-        if (_stricmp(strrchr(exe, '\\') + 1, "HyperLightDrifter.exe") != 0) return FALSE;
+        DWORD length = GetModuleFileNameA(nullptr, exe, MAX_PATH);
+        if (!length || length >= MAX_PATH || _stricmp(FileName(exe), "HyperLightDrifter.exe") != 0) return FALSE;
 
         DisableThreadLibraryCalls(module);
         Install(module);

@@ -83,15 +83,25 @@ static void CheckSelection()
 {
     auto page = (uint8_t*)VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     CHECK(page);
-    g_image = page;
-    auto code = page + 256;
+    g_base = page;
+    // One initialized section for the same FindTargets scan used in the game.
+    ((IMAGE_DOS_HEADER*)page)->e_lfanew = 64;
+    auto nt = (IMAGE_NT_HEADERS*)(page + 64);
+    nt->FileHeader.NumberOfSections = 1;
+    nt->FileHeader.SizeOfOptionalHeader = sizeof(nt->OptionalHeader);
+    nt->OptionalHeader.SizeOfImage = 4096;
+    auto section = IMAGE_FIRST_SECTION(nt);
+    section->VirtualAddress = 1024;
+    section->Misc.VirtualSize = 256;
+    section->Characteristics = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
+    auto code = page + 512;
     g_text = { code, 512 };
     g_data = { page + 1024, 256 };
     g_rdata = { page + 1536, 128 };
-    auto entries = (RUNTIME_FUNCTION*)page;
-    g_functions = { page, 2 * sizeof(*entries) };
-    entries[0] = { 256, 512, 0 };
-    entries[1] = { 512, 768, 0 };
+    auto entries = (RUNTIME_FUNCTION*)(page + 2048);
+    g_functions = { (BYTE*)entries, 2 * sizeof(*entries) };
+    entries[0] = { 512, 768, 0 };
+    entries[1] = { 768, 1024, 0 };
     auto records = (uint64_t*)g_data.start;
     auto names = (char*)g_rdata.start;
     strcpy_s(names + 1, 32, "gml_Object_SCREEN_Create_0");
@@ -102,12 +112,14 @@ static void CheckSelection()
     records[2] = (uintptr_t)(names + 40);
     records[4] = (uintptr_t)(names + 48);
     g_globals = (void**)(records + 8);
-    g_bufferLimit = (RValue*)(records + 16);
-    g_bufferLimit[1].real = 1080;
+    auto buffer = (RValue*)(records + 16);
+    buffer[0].real = 1920;
+    buffer[1].real = 1080;
+    CHECK(FindBufferLimit() && g_bufferLimit == buffer);
 
     auto run = [&](const char* label, uint8_t* expected)
     {
-        g_bufferLimit[0].real = 1920;
+        CHECK(g_bufferLimit == buffer && buffer[0].real == 1920);
         uint8_t before[512];
         memcpy(before, code, sizeof(before));
         void* create = nullptr;
@@ -118,11 +130,12 @@ static void CheckSelection()
         if (expected)
         {
             CHECK(Number(expected) == 640);
-            memcpy(expected, before + (expected - code), 8);
+            CHECK(g_bufferLimit[0].real == 2560);
+            CHECK(SetCreateWidth(480));
         }
         CHECK(!memcmp(before, code, sizeof(before)));
-        CHECK(g_bufferLimit[0].real == (expected ? 2560 : 1920));
-        printf("PASS %s: %s, buffer %.0f\n", label, result.error ? result.error : "only vw changed to 640", g_bufferLimit[0].real);
+        CHECK(g_bufferLimit[0].real == 1920);
+        printf("PASS %s: %s, buffer %.0f\n", label, result.error ? result.error : "only vw changed to 640 and restored", g_bufferLimit[0].real);
     };
 
     memset(code, 0x90, 512);
@@ -133,6 +146,30 @@ static void CheckSelection()
     auto first = Store(code + 96, 128, 480);
     Store(code + 160, 160, 480);
     run("vw first", first);
+    auto extra = buffer + 2;
+    memcpy(extra, buffer, 2 * sizeof(RValue));
+    CHECK(!FindBufferLimit() && !g_bufferLimit && !SetCreateWidth(640));
+    CHECK(Number(first) == 480 && extra[0].real == 1920 && buffer[0].real == 1920);
+    memset(extra, 0, 2 * sizeof(RValue));
+    buffer[0].real = 1900;
+    CHECK(!FindBufferLimit() && !g_bufferLimit && !SetCreateWidth(640));
+    CHECK(Number(first) == 480 && buffer[0].real == 1900);
+    buffer[0].real = 1920;
+    section->Misc.VirtualSize = 159;
+    CHECK(!FindBufferLimit() && !g_bufferLimit);
+    section->Misc.VirtualSize = 256;
+    CHECK(FindBufferLimit() && g_bufferLimit == buffer);
+    buffer[1].kind = 1;
+    CHECK(!SetCreateWidth(640) && Number(first) == 480 && buffer[0].real == 1920);
+    buffer[1].kind = KindReal;
+    *first ^= 1;
+    CHECK(!SetCreateWidth(640) && *first == 1 && buffer[0].real == 1920);
+    *first ^= 1;
+    DWORD saved;
+    CHECK(VirtualProtect(page, 4096, PAGE_READONLY, &saved));
+    CHECK(!SetCreateWidth(640) && Number(first) == 480 && buffer[0].real == 1920);
+    CHECK(VirtualProtect(page, 4096, saved, &saved));
+    puts("PASS duplicate, missing, truncated, altered and read-only buffer, changed vw immediate");
     Store(code + 96, 160, 480);
     auto last = Store(code + 160, 128, 480);
     run("roomWid first", last);
@@ -159,17 +196,24 @@ static void CheckSelection()
     run("ambiguous event range", nullptr);
     entries[1].BeginAddress += 16;
     run("overlapping event ranges", nullptr);
-    entries[0].EndAddress = 256 + 160 + 25;
-    entries[1] = { entries[0].EndAddress, 768, 0 };
+    entries[0].EndAddress = 512 + 160 + 25;
+    entries[1] = { entries[0].EndAddress, 1024, 0 };
     run("store crosses event end", nullptr);
-    entries[0].EndAddress = 512;
-    entries[1] = { 512, 768, 0 };
+    entries[0].EndAddress = 768;
+    entries[1] = { 768, 1024, 0 };
     code[18] = 16;
     run("different getter", nullptr);
     code[18] = 8;
     Bind(code + 64, (int*)(records + 5), 132);
     run("partial slot overwrite", nullptr);
     memset(code + 64, 0x90, 26);
+    memcpy(code + 64, "\x48\x89\x84\x25\x80\0\0\0", 8);
+    run("alternate frame slot addressing", nullptr);
+    memset(code + 64, 0x90, 8);
+    code[26] = 0xEB;
+    code[27] = 26;
+    run("branch bypassing getter", nullptr);
+    code[26] = code[27] = 0x90;
     memset(code, 0x90, 26);
     run("missing binding", nullptr);
     Bind(code, (int*)(records + 3), 128);

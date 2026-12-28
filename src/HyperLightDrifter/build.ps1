@@ -39,7 +39,7 @@ $oldPath = $env:Path
 Push-Location $out.FullName
 try {
     $env:Path = "$installer;$oldPath"
-    cmd.exe /d /c "$setup && cl /nologo /EHsc /O2 /UNDEBUG $flags /I..\..\..\Native ..\..\tests.cpp ..\..\minhook\src\*.c ..\..\minhook\src\hde\hde64.c user32.lib /Fetests.exe"
+    cmd.exe /d /c "$setup && cl /nologo /EHsc /O2 /UNDEBUG $flags /I..\..\..\Native ..\..\tests.cpp ..\..\minhook\src\*.c ..\..\minhook\src\hde\hde64.c user32.lib version.lib /Fetests.exe"
     if ($LASTEXITCODE) { throw 'Could not compile Hyper Light Drifter tests' }
     & .\tests.exe $GameExe
     if ($LASTEXITCODE) { throw 'Hyper Light Drifter checks failed' }
@@ -47,4 +47,4 @@ try {
     $env:Path = $oldPath
     Pop-Location
 }
-& "$PSScriptRoot\..\Native\Build-Native.ps1" -Project $PSScriptRoot -Probe:$Probe -Libraries @()
+& "$PSScriptRoot\..\Native\Build-Native.ps1" -Project $PSScriptRoot -Probe:$Probe
