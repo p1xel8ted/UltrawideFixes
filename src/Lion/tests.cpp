@@ -1,4 +1,5 @@
 #include "Projection.h"
+#include "Hud.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -59,6 +60,45 @@ static void CheckExpansion(int width, int height, Rect box)
     CheckUnchanged(data);
 }
 
+static void CheckHud()
+{
+    Anchors current{};
+    auto resize = [&](double width, double height, double x, double y)
+    {
+        const auto previous = current;
+        CHECK(MeterAnchors({ 0, 0, width, height }, current));
+        CHECK(std::abs(current.left - x) < 1e-12 && std::abs(current.right - (1 - x)) < 1e-12);
+        CHECK(std::abs(current.top - y) < 1e-12 && std::abs(current.bottom - (1 - y)) < 1e-12);
+        CHECK(!Same(current, previous));
+        CHECK(CanAdjust(previous, previous));
+        CHECK(CanAdjust(Anchors{}, previous));
+    };
+    resize(3200, 600, 1.0 / 3, 0);
+    const auto wide = current;
+    resize(3200, 900, 0.25, 0);
+    CHECK(!CanAdjust(wide, current));
+    resize(3440, 1440, 440.0 / 3440, 0);
+    resize(1920, 1200, 0, 0.05);
+    resize(1920, 1080, 0, 0);
+    CHECK(Same(current, Anchors{}));
+    resize(3200, 600, 1.0 / 3, 0);
+    CHECK(Same(current, wide));
+
+    // A game or another mod may have changed a single edge since the last resize.
+    for (auto edge : { &Anchors::left, &Anchors::top, &Anchors::right, &Anchors::bottom })
+    {
+        auto foreign = wide;
+        foreign.*edge = std::nextafter(foreign.*edge, 0.5);
+        CHECK(!Same(foreign, wide) && !CanAdjust(foreign, wide));
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK(!CanAdjust({ nan, 0, 1, 1 }, wide));
+    CHECK(!MeterAnchors({}, current));
+    CHECK(!MeterAnchors({ 0, 0, 3200, 0 }, current));
+    CHECK(!MeterAnchors({ 0, 0, -1, 600 }, current));
+    CHECK(!MeterAnchors({ 0, 0, nan, 600 }, current));
+}
+
 int main()
 {
     CheckUnchanged(Stock(1920, 1080, { 0, 0, 1920, 1080 }));
@@ -79,5 +119,6 @@ int main()
     CheckExpansion(3440, 1440, { 440, 0, 3000, 1440 });
     CheckExpansion(1920, 1200, { 0, 60, 1920, 1140 });
     CheckExpansion(1920, 1201, { 0, 61, 1920, 1141 });
-    std::puts("Lion perspective and orthographic projection tests passed.");
+    CheckHud();
+    std::puts("Lion projection and HUD tests passed.");
 }
