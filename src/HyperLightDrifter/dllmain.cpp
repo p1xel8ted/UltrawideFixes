@@ -863,7 +863,7 @@ static bool FindBufferLimit()
     return true;
 }
 
-static int *g_modeId, *g_lastScale, *g_surface;
+static int *g_modeId, *g_surface, *g_character, *g_application, *g_surfaceScale;
 static BuiltinFn g_portX, g_portY, g_guiW, g_guiH, g_surfaceW, g_surfaceH;
 static BuiltinFn g_setPortW, g_setPortH, g_resize, g_exists;
 static unsigned g_generation;
@@ -929,6 +929,14 @@ static void RoomStartHook(void* self, void* other)
     g_roomStart(self, other);
 }
 
+// SCREEN may skip its surface updates at fractional zoom. Follow the
+// game's current application scale without changing its camera scale.
+static GameSize ApplicationSize(GameSize canvas, double scale)
+{
+    if (scale != 1 && scale != 2) return {};
+    return { canvas.width * scale, canvas.height * scale };
+}
+
 static void UpdateDisplay(void* self, void* other)
 {
     HWND window = GameWindow();
@@ -940,11 +948,14 @@ static void UpdateDisplay(void* self, void* other)
     {
         RValue* width = Global(g_vw);
         RValue* height = Global(g_vh);
-        RValue* lastScale = Global(g_lastScale);
         double surface = GlobalReal(g_surface);
-        if (!width || !height || !lastScale || width->kind || height->kind || lastScale->kind ||
+        double character = GlobalReal(g_character);
+        double application = BuiltinReal(self, g_application);
+        GameSize output = ApplicationSize(size, GlobalReal(g_surfaceScale));
+        if (!width || !height || width->kind || height->kind || output.width == 0 ||
             width->real != g_expected.width || height->real != g_expected.height ||
-            Measure(g_exists, self, other, 1, surface) != 1) return;
+            application == surface || Measure(g_exists, self, other, 1, surface) != 1 ||
+            Measure(g_exists, self, other, 1, application) != 1) return;
         if (!SetCreateSize(size))
         {
             // Retry only after another resize. An unavailable target will not change between frames.
@@ -956,10 +967,19 @@ static void UpdateDisplay(void* self, void* other)
             width->real, height->real, size.width, size.height);
         width->real = size.width;
         height->real = size.height;
-        // SCREEN End Step resizes the application and character surfaces when the scale changes.
-        lastScale->real = -1;
-        RValue result{}, args[] = { { surface }, { size.width }, { size.height } };
-        g_resize(&result, self, other, 3, args);
+        auto resize = [&](double id, GameSize extent)
+        {
+            if (Measure(g_surfaceW, self, other, 1, id) == extent.width &&
+                Measure(g_surfaceH, self, other, 1, id) == extent.height) return;
+            RValue result{}, args[] = { { id }, { extent.width }, { extent.height } };
+            g_resize(&result, self, other, 3, args);
+        };
+        resize(surface, size);
+        // The character surface may not exist until the next room.
+        if (character != surface && character != application && Measure(g_exists, self, other, 1, character) == 1)
+            resize(character, size);
+        resize(application, output);
+        Log("Application surface requested %gx%g.", output.width, output.height);
         ResizeCamera(self, other, size);
         ++g_generation;
     }
@@ -997,9 +1017,12 @@ static void ReportDisplay(void* self, void* other)
     double surface = GlobalReal(g_surface);
     if (Measure(g_exists, self, other, 1, surface) == 1)
         frame.render = { 0, 0, Measure(g_surfaceW, self, other, 1, surface), Measure(g_surfaceH, self, other, 1, surface) };
-    Rect gui{ 0, 0, Measure(g_guiW, self, other), Measure(g_guiH, self, other) };
-    // GameMaker reports the previous GUI for one frame after a surface resize.
-    if (gui.valid() && gui.width == GlobalReal(g_vw) && gui.height == GlobalReal(g_vh))
+    Rect gui{ 0, 0, GlobalReal(g_vw), GlobalReal(g_vh) };
+    // The runner reports the previous GUI for one frame after a resize.
+    // The viewport and panels use game pixels at either application scale.
+    GameSize app = ApplicationSize({ gui.width, gui.height }, GlobalReal(g_surfaceScale));
+    if (gui.valid() && app.width && Measure(g_guiW, self, other) == app.width &&
+        Measure(g_guiH, self, other) == app.height)
     {
         auto output = fitted(frame.client, gui);
         auto pixels = [&](Rect area)
@@ -1103,7 +1126,8 @@ static void ScreenCreateHook(void* self, void* other)
     }
     else
     {
-        g_auto = g_portW && g_getPortHeight && g_setPortW && g_setPortH && g_exists && g_surface && g_resize && g_lastScale && g_vh;
+        g_auto = g_portW && g_getPortHeight && g_setPortW && g_setPortH && g_exists && g_surface && g_resize && g_application && g_surfaceScale &&
+            g_character && g_surfaceW && g_surfaceH && g_vh;
         Log("Display Aspect=Auto. Live resizing %s.", g_auto ? "available" : "unavailable");
     }
 #ifdef PROBE
@@ -1185,7 +1209,9 @@ static void Install(HMODULE self)
     g_spriteGetWidth = FindBuiltin("sprite_get_width");
     g_spriteGetHeight = FindBuiltin("sprite_get_height");
     g_drawGetAlpha = FindBuiltin("draw_get_alpha");
-    g_lastScale = FindVariable("lastvscale");
+    g_application = FindVariable("application_surface");
+    g_surfaceScale = FindVariable("appSurfaceScale");
+    g_character = FindVariable("charSurface");
     g_surface = FindVariable("app_game_surface");
     g_portW = FindBuiltin("view_get_wport");
     g_portX = FindBuiltin("view_get_xport");

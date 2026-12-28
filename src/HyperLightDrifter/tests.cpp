@@ -51,7 +51,7 @@ static void CheckInstalled(const wchar_t* path)
     CHECK(FindGlobals());
     int32_t xDisp = 0;
     CHECK(ResolveHudAnchor(xDisp) && xDisp > 0);
-    CHECK(ResolveBindings());
+    CHECK(ResolveBindings() && FindVariable("appSurfaceScale") && FindVariable("application_surface") && FindVariable("charSurface"));
     CHECK(FindGml("gml_Script_DrawInvCancelSelect") && FindVariable("appW"));
     CHECK(FindVariable("state") && FindVariable("S_NAME") && FindVariable("S_SETNEWCONTROL"));
     void* create = nullptr;
@@ -488,6 +488,10 @@ static void CheckRooms()
 
 static void CheckPanels()
 {
+    auto tall = ApplicationSize(SizeFor(1920, 1200), 1);
+    auto wideZoom = ApplicationSize(SizeFor(3200, 600), 2);
+    CHECK(tall.width == 480 && tall.height == 300 && wideZoom.width == 2880 && wideZoom.height == 540);
+    CHECK(!ApplicationSize(tall, 1.25).width && !ApplicationSize(tall, NAN).height);
     Panel panel{ "test" };
     const GameSize wide{ 1440,270 };
     CHECK(panel.Next(NativeSize, 16./9) == 0 && panel.Next({480,300}, 1.6) == 0);
