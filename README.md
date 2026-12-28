@@ -260,7 +260,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="H"/>
-<details><summary>H (7)</summary>
+<details><summary>H (8)</summary>
 
 ## [HASTE](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Haste)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Haste/total?label=downloads&style=for-the-badge)
@@ -296,6 +296,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![Static Badge](https://img.shields.io/badge/Pre--Cleanup-318-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/HollowKnightSilkSong/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/31622bf3-7abd-4273-9344-2706d090732c) ![main_game_32-9](https://github.com/user-attachments/assets/3b013322-626e-4d09-9dba-ccffb70ff466)
+
+## [Hyper Light Drifter](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/HyperLightDrifter)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/HyperLightDrifter/total?label=downloads&style=for-the-badge)
 
 </details>
 <div id="I"/>
