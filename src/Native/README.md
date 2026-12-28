@@ -1,0 +1,35 @@
+# Native ASI fixes
+
+Use PowerShell 7, Visual Studio C++ x86/x64 tools and a Windows SDK. From the repo root, create a project for the verified process architecture (substitute `x86` for 32-bit games).
+
+```powershell
+.\src\new-fix.ps1 -Name ExampleGame -Native x64
+.\src\ExampleGame\build.ps1
+```
+
+For updates, keep running the project's own script, for example `.\src\MVCI\build.ps1`. Builds stay in the project's `bin`. No game files are installed. The Unity command still takes `-Name`, `-Title` and `-GamePath`.
+
+## What runs on each build
+
+- `Build-Native.ps1` preprocesses the configured translation units and their active includes, including probe guards. List additional units in the project wrapper with `-Sources dllmain.cpp,Other.cpp`. Use unique file stems. The build uses the project's MinHook copy or MVCI's copy, preserving architecture, libraries, probe modes and assembly inputs.
+- An active `#include <NativeMidHook.h>` selects [pinned SafetyHook](MidHook/README.md). Only those builds need CMake and first-use downloads. Use a persistent owner and a live `NativeMidChange` descriptor with `adjust.Change()` in the same transaction as its prerequisites.
+- An active `#include <UnrealSlot.h>` selects the [isolated widget reader](Unreal/README.md). Supply `UnrealSlot.json` beside the project script. Missing or rejected capture evidence disables the reader with a build diagnostic. Gate its feature on `Reader::bind` and verify live object lifetime. Ordinary Unreal entry hooks require no SDK. Never copy generated headers into source.
+- The build runs synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A failing test blocks output. Migration warnings flag missing API calls in active project code. They cannot establish coverage of individual features. Review each affected path, including direct hooks and local layout calculations, even if other features already use shared helpers.
+- Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
+
+## Adding game behaviour
+
+The starter logs and stops with no verified targets. Set up the actual process guard and unpack timing before enabling it. In `Game.h` define named `Target` objects and list their addresses in `Targets`. Check unique matches, instruction semantics, data widths, bounds and ownership against the current game. Use `AddressIn` for checked references. After the shared scan, call `InstallEntry` or group `Require` and `Detour` steps in one `InstallFeature` per independent change. See [MVCI](../MVCI/dllmain.cpp) for grouping and menu exceptions. Its existing startup timing is game-specific.
+
+Call `View::Update` after layout per view with measured viewport, original canvas units and available observations. Use valid mappings for the appropriate layer and [check input, markers and clipping](NativeDisplay.md). Unknown measurements stay unset. The starter installs no callbacks. Live framing, resizing, widget recreation, input and loader behaviour still need in-game verification.
+
+## Offline fixtures
+
+```powershell
+.\src\Native\tests\Targets.ps1
+.\src\Native\tests\MidHook.ps1
+python -B src/Native/Unreal/test_slot.py -v
+python -B src/Native/tests/workflow.py
+```
+
+The last command also requires 64-bit Python 3.12+ and a .NET SDK supporting `dotnet new sln --format sln`. It creates temporary Unity and native projects, loads the inactive starter in a test process, then rebuilds with synthetic dependencies and failures. Append `--packager <path-to-package-release.py>` to test archive contents and missing notices. No game is launched.

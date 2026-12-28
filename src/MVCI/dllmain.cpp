@@ -3,6 +3,7 @@
 #include <cwchar>
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
+#include "../Native/NativeDisplay.h"
 
 #define FIX_VERSION "0.1.2"
 
@@ -299,6 +300,12 @@ static void LogMenuArea()
     LONG width = g_windowWidth;
     LONG height = g_windowHeight;
     float side = MenuInset(width, height);
+    // Report the requested menu area only. Widget exceptions and actual draw bounds vary.
+    static NativeDisplay::Diagnostics display;
+    NativeDisplay::Frame frame{};
+    frame.client = { 0, 0, double(width), double(height) };
+    frame.menu.pixels = { side * width, 0, (1 - 2 * side) * width, double(height) };
+    display.report(frame, Log);
     Log("Menus: centred 16:9 layout on %ldx%ld, horizontal bounds %.0f to %.0f pixels", width, height,
         side * width, (1 - side) * width);
 }

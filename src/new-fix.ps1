@@ -8,19 +8,29 @@
 
 param(
     [Parameter(Mandatory)][string]$Name,
-    [Parameter(Mandatory)][string]$Title,
-    [Parameter(Mandatory)][string]$GamePath
+    [Parameter(Mandatory,ParameterSetName='Unity')][string]$Title,
+    [Parameter(Mandatory,ParameterSetName='Unity')][string]$GamePath,
+    [Parameter(Mandatory,ParameterSetName='Native')][ValidateSet('x86','x64')][string]$Native
 )
 
 $ErrorActionPreference = 'Stop'
 
 if ($Name -notmatch '^[A-Za-z][A-Za-z0-9]*$') { throw "-Name must be letters and digits only, starting with a letter." }
-$GamePath = $GamePath.TrimEnd('\', '/')
-if (-not (Test-Path -LiteralPath $GamePath -PathType Container)) { throw "Game folder not found at $GamePath" }
-
 $dest = Join-Path $PSScriptRoot $Name
 if (Test-Path -LiteralPath $dest) { throw "$dest already exists." }
 
+if ($Native) {
+    New-Item -ItemType Directory -Path $dest | Out-Null
+    foreach ($file in Get-ChildItem "$PSScriptRoot\_Template\Native" -File) {
+        $text = [IO.File]::ReadAllText($file.FullName).Replace('__Name__', $Name).Replace('__Arch__', $Native)
+        [IO.File]::WriteAllText((Join-Path $dest $file.Name), $text)
+    }
+    Write-Host "Created $Native starter in $dest. Verify game targets before deployment."
+    return
+}
+
+$GamePath = $GamePath.TrimEnd('\', '/')
+if (-not (Test-Path -LiteralPath $GamePath -PathType Container)) { throw "Game folder not found at $GamePath" }
 $il2cpp = Test-Path -LiteralPath (Join-Path $GamePath 'GameAssembly.dll')
 $kind = if ($il2cpp) { 'IL2CPP' } else { 'Mono' }
 $template = Join-Path $PSScriptRoot "_Template\$kind"
