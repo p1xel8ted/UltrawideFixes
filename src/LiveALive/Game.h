@@ -22,8 +22,19 @@ static Target fieldMode = { "field camera mode", "88 91 48 02 00 00 84 D2 75 ? 3
 static Target followActor = { "field camera follow target", "48 83 EC 18 48 89 91 40 02 00 00 48 85 D2 74 ? 48 8B 82 30 01 00 00 48 85 C0 74 ? 0F 10 88 D0 01 00 00" };
 static Target visibility = { "widget visibility", "48 89 5C 24 08 57 48 83 EC 30 48 8D 54 24 20 48 8B D9 E8 ? ? ? ? 48 8B 7C 24 20 48 85 FF 0F 84 ? ? ? ? 33 DB 39 9F C8 01 00 00 74 ? 48 8B 8F C0 01 00 00" };
 static Target inViewport = { "widget in viewport", "48 83 B9 38 02 00 00 00 74 ? 48 8B 81 40 02 00 00 48 85 C0 74 ? 83 78 08 00 7E ? B0 01 C3 32 C0 C3" };
-static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate, &fieldMode, &followActor, &visibility, &inViewport };
+// The renderer checks r.DepthOfFieldQuality, the view's show flag and lens settings.
+static Target depthOfField = { "depth of field pass",
+    "48 89 5C 24 08 57 48 83 EC 20 65 48 8B 04 25 58 00 00 00 48 8B D9 "
+    "8B 15 ? ? ? ? B9 ? ? ? ? 48 8B 14 D0 8B 04 11 39 05 ? ? ? ? 7F ? "
+    "48 8B 05 ? ? ? ? 48 8B CB 8B 78 04 E8 ? ? ? ? 8B C8 E8 ? ? ? ? 84 C0 74 ? "
+    "48 8B 03 F7 40 28 00 40 00 00 74 ? 85 FF 7E ? 0F 57 C0 0F 2F 83 ? ? ? ? 73 ? 0F 2F 83 ? ? ? ? 73 ? B0 01" };
+static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate, &fieldMode, &followActor, &visibility, &inViewport, &depthOfField };
 #include "Controls.h"
+static bool (*useDepthOfField)(const void*);
+static bool ShouldUseDepthOfField(const void* view)
+{
+    return !disableDepthOfField.load() && useDepthOfField(view);
+}
 static BYTE* currentWorld;
 static BYTE* names;
 static void (*processEvent)(BYTE*, BYTE*, void*);
@@ -303,7 +314,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
                 Log("Shortcuts unavailable. Windows error %lu.", GetLastError());
                 if (focus) UnhookWindowsHookEx(focus);
             }
-            else { Log("Ctrl+U HUD, Ctrl+I prompts, Ctrl+Plus/Minus/0 gameplay FOV."); }
+            else { Log("Ctrl+U HUD, Ctrl+I prompts, Ctrl+O depth of field, Ctrl+Plus/Minus/0 gameplay FOV."); }
         }
         settings.Read();
     }
@@ -380,6 +391,7 @@ static void InstallGameFeatures(HMODULE module)
     if (!length || length >= MAX_PATH || length < 4) return;
     wcscpy_s(ini + length - 4, 5, L".ini");
     settings.Read(true);
+    InstallFeature("Depth of field", { Detour(depthOfField, &ShouldUseDepthOfField, &useDepthOfField) });
     InstallFeature("Camera", { Require(bounds), Require(matrix), Require(scene),
         Require("world and name table", currentWorld && names && names == AddressIn(pool, 12, 16)),
         Require("projection layout", Found(projection) && projection.at + 0x55 == bounds.at && projection.at + 0x260 == matrix.at),

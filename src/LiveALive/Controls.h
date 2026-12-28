@@ -1,6 +1,10 @@
 #pragma once
 
 #include <cwchar>
+#include <atomic>
+
+// The game thread reads the INI. The renderer checks this for each view.
+static std::atomic<bool> disableDepthOfField{false};
 
 static wchar_t ini[MAX_PATH]{};
 static constexpr wchar_t displaySection[] = L"01. Display";
@@ -33,6 +37,12 @@ struct Settings
         double value = wcstod(text, &end);
         int percent = !*end && value >= .5 && value <= 2 ? int(value * 100 + .5) : 100;
         int h = ReadAspect(L"HUDAspect"), u = ReadAspect(L"UIAspect");
+        bool disabled = GetPrivateProfileIntW(cameraSection, L"DisableDepthOfField", 0, ini) == 1;
+        if (force || disabled != disableDepthOfField.load())
+        {
+            disableDepthOfField.store(disabled);
+            Log("Depth of field override: %s.", disabled ? "disabled" : "game default");
+        }
         if (force || h != hud || u != ui || percent != fov)
         {
             hud = h;
@@ -101,11 +111,16 @@ static LRESULT CALLBACK Controls(int code, WPARAM operation, LPARAM data)
             if (down && ctrl && !repeat &&
                 !(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
                 !(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
-                (key == 'U' || key == 'I' || plus || minus || reset))
+                (key == 'U' || key == 'I' || key == 'O' || plus || minus || reset))
             {
                 settings.Read();
                 BOOL saved;
-                if (plus || minus || reset)
+                if (key == 'O')
+                {
+                    saved = WritePrivateProfileStringW(cameraSection, L"DisableDepthOfField",
+                        disableDepthOfField.load() ? L"0" : L"1", ini);
+                }
+                else if (plus || minus || reset)
                 {
                     int value = reset ? 100 : max(50, min(200, settings.fov + (plus ? 5 : -5)));
                     wchar_t text[16];

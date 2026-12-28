@@ -20,8 +20,9 @@ Pre-rendered chapter movies and the ending credits keep their original 16:9 pict
 | Ctrl+I | UIAspect | Width of the Present Day fighter selection and tutorial prompts |
 | Ctrl+Plus / Ctrl+Minus | FOVMultiplier | Free-roam and main battle field of view in 0.05 steps from 0.50 to 2.00 |
 | Ctrl+0 | FOVMultiplier | Restore the game's field of view at 1.00 |
+| Ctrl+O | DisableDepthOfField | Toggle depth of field. 0 keeps the game's effect and 1 disables it |
 
-The shortcuts save to the INI. You can also edit these three settings while playing. The number pad works for Plus, Minus and 0.
+The shortcuts save to the INI. You can also edit these settings while playing. The number pad works for Plus, Minus and 0.
 
 Auto uses the available width. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. The main menu stays centred.
 
