@@ -65,6 +65,7 @@ static void CheckInstalled(const wchar_t* path)
     CHECK(assets.distortion >= 0 && FindBuiltin("draw_line_color"));
     CHECK(FindGml("gml_Object_Menus_Other_11") && FindBuiltin("keyboard_check_pressed"));
     CHECK(FindVariable("S_QUITTOTITLE") && FindVariable("S_REPLACE") && FindBuiltin("mouse_check_button_pressed"));
+    CHECK(FindVariable("selectedSave"));
     void* create = nullptr;
     DimensionTarget width = ResolveWidth(create);
     if (width.error) fprintf(stderr, "Installed image: %s\n", width.error);
@@ -467,6 +468,10 @@ static void CheckRooms()
     CHECK(!OutsideRows(128, 35, 200, false) && OutsideRows(127, 35, 200, false));
     CHECK(OutsideRows(352, 90, 200, false) && !OutsideRows(352, 90, 200, true));
     CHECK(OutsideRows(401, 90, 200, true) && OutsideRows(240, 34, 200, false));
+    CHECK(OnLoadSelect(128, 236, 0) && OnLoadSelect(184, 254, 3) && OnLoadSelect(154, 245, 1));
+    CHECK(!OnLoadSelect(127, 245, 1) && !OnLoadSelect(185, 245, 1) && !OnLoadSelect(240, 245, 1));
+    CHECK(!OnLoadSelect(154, 235, 1) && !OnLoadSelect(154, 255, 1));
+    CHECK(!OnLoadSelect(154, 245, -999999) && !OnLoadSelect(154, 245, 4) && !OnLoadSelect(154, 245, 1.5));
     EndStep("room 480", -80, NAN);
     roomWidth.real = 960;
     SetCamera(30, 30);

@@ -26,7 +26,7 @@ static bool g_panelReady;
 static EventFn g_menuSelect;
 static BuiltinFn g_checkPressed;
 static BuiltinFn g_mousePressed;
-static int *g_quitTitle, *g_replace;
+static int *g_quitTitle, *g_replace, *g_selectedSave;
 static void *g_pendingName, *g_confirmName;
 static void* g_rowMenu;
 static bool g_isLoad;
@@ -83,6 +83,22 @@ static bool OutsideRows(double x, double y, double height, bool load)
     return x < 128 || (load ? x > 400 : x >= 352) || y < 35 || y >= bottom;
 }
 
+// The load menu keeps the chosen save separately from the hovered row.
+// DrawMenuSelectButton uses this rectangle just below the four rows.
+static bool OnLoadSelect(double x, double y, double slot)
+{
+    return x >= 128 && x <= 184 && y >= 236 && y <= 254 &&
+           slot >= 0 && slot < 4 && slot == std::floor(slot);
+}
+
+static bool LeftPressed(void* self, void* other)
+{
+    if (!g_mousePressed) return false;
+    RValue pressed{}, left{ 1 };
+    g_mousePressed(&pressed, self, other, 1, &left);
+    return (pressed.kind == KindReal || pressed.kind == 13) && pressed.real == 1;
+}
+
 static void CheckPanelPointer(double mouseY)
 {
     if (!g_rowMenu) return;
@@ -95,6 +111,12 @@ static void CheckPanelPointer(double mouseY)
     if (!mouse || (mouse->kind != KindReal && mouse->kind != 13) || mouse->real != 1 ||
         !selected || selected->kind != KindReal || !height || height->kind != KindReal) return;
     selected->real = -999999;
+    if (g_isLoad)
+    {
+        auto slot = MenuField(g_rowMenu, g_selectedSave);
+        if (slot && slot->kind == KindReal && OnLoadSelect(x->real, y, slot->real) && LeftPressed(g_rowMenu, g_rowMenu))
+            selected->real = slot->real;
+    }
     // The game skips row selection when my > smallMenuY + smallMenuBGHei.
     g_hitHeight = height->real = y - 36;
 }
@@ -111,12 +133,8 @@ static void MenuSelectHook(void* self, void* other)
 {
     // A confirmation has no rows. End Step treats a click anywhere as Yes.
     // The drawn button dispatches its own event after checking the hitbox.
-    if (g_inMenus == 2 && g_mousePressed && (MenuActive(self, g_quitTitle) || MenuActive(self, g_replace)))
-    {
-        RValue pressed{}, left{ 1 };
-        g_mousePressed(&pressed, self, other, 1, &left);
-        if ((pressed.kind == KindReal || pressed.kind == 13) && pressed.real == 1) return;
-    }
+    if (g_inMenus == 2 && (MenuActive(self, g_quitTitle) || MenuActive(self, g_replace)) && LeftPressed(self, other))
+        return;
     // Name entry ignores this event and checks Enter in the next Step.
     if (MenuActive(self, g_nameEntry)) g_pendingName = self;
     g_menuSelect(self, other);

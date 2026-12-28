@@ -1369,8 +1369,9 @@ static void Install(HMODULE self)
     if (!g_panelReady) Log("Menu row correction unavailable. Using the game's row positions.");
     g_quitTitle = FindVariable("S_QUITTOTITLE");
     g_replace = FindVariable("S_REPLACE");
+    g_selectedSave = FindVariable("selectedSave");
     g_mousePressed = FindBuiltin("mouse_check_button_pressed");
-    if (!g_quitTitle || !g_replace || !g_mousePressed) Log("Confirmation click targets incomplete.");
+    if (!g_quitTitle || !g_replace || !g_selectedSave || !g_mousePressed) Log("Confirmation click targets incomplete.");
     InstallFeature("Menu confirmation", {
         Require("name screen", g_menuState && g_nameEntry),
         Detour(event("gml_Object_Menus_Other_11"), &MenuSelectHook, &g_menuSelect),
