@@ -319,6 +319,24 @@ static bool HasClass(BYTE* object, const char* expected)
     return strcmp(name, expected) == 0;
 }
 
+// The setter lives in the main executable. If its lookup is lost after a fit,
+// only use the original, unchanged entry to undo that fit.
+struct TrainingSetter
+{
+    BYTE* at;
+    BYTE entry[44]; // Full SetSlotAnchors signature, including the build-specific bytes.
+
+    BYTE* ForRestore() const
+    {
+        MEMORY_BASIC_INFORMATION page{};
+        if (!at || !VirtualQuery(at, &page, sizeof(page)) || page.AllocationBase != GetModuleHandleW(nullptr) ||
+            page.State != MEM_COMMIT || (page.Protect & PAGE_GUARD) ||
+            !(page.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) ||
+            (uintptr_t)at - (uintptr_t)page.BaseAddress + sizeof(entry) > page.RegionSize) return nullptr;
+        return memcmp(at, entry, sizeof(entry)) == 0 ? at : nullptr;
+    }
+};
+
 // Only compare identities. Never use an address from a previous layout to access a UObject.
 struct TrainingInset
 {
@@ -336,7 +354,15 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
 {
     // Steam 18789511, UE 4.15. LayoutData (0x38) + FAnchorData::Anchors (0x10).
     constexpr unsigned offset = 0x48;
-    if (!Found(SetSlotAnchors) || SetSlotAnchors.at[31] != offset) return false;
+    static TrainingSetter restore{};
+    const bool canPlace = Found(SetSlotAnchors);
+    BYTE* setter = SetSlotAnchors.at;
+    if (!canPlace)
+    {
+        if (setter || SetSlotAnchors.matches || SetSlotAnchors.error) return false;
+        setter = restore.ForRestore();
+    }
+    if (!setter || setter[31] != offset) return false;
     BYTE* tree = *(BYTE**)(widget + 0x190);
     if (!tree) return false;
     BYTE* root = *(BYTE**)(tree + 0x28);
@@ -360,8 +386,9 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
             break;
         }
     }
+    if (!canPlace && !previous) return false;
     BYTE* controls[3]{};
-    bool complete = true;
+    bool complete = canPlace;
     for (int i = 0; i < count; ++i)
     {
         BYTE* slot = slots[i];
@@ -394,6 +421,11 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
         previous->root = (uintptr_t)root;
     }
 
+    if (complete && side != 0 && !restore.at)
+    {
+        restore.at = setter;
+        memcpy(restore.entry, setter, sizeof(restore.entry));
+    }
     float target = complete ? side : 0;
     float bounds[] = { target, 0, target, 0 };
     using SetAnchorsFn = void (*)(BYTE*, const float*);
@@ -403,7 +435,7 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
         if (!slot) continue;
         previous->controls[j] = { (uintptr_t)slot, (uintptr_t)*(BYTE**)(slot + 0x30), target };
         if (*(const float*)(slot + offset) == target) continue;
-        ((SetAnchorsFn)SetSlotAnchors.at)(slot, bounds);
+        ((SetAnchorsFn)setter)(slot, bounds);
     }
     return complete;
 }

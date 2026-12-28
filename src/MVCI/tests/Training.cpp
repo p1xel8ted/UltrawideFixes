@@ -103,9 +103,9 @@ static Layout Place(Group& group, int width, int missing, bool setter)
         RequireTest(Near(a.left, a.right) && a.top == 0 && a.bottom == 0, "child extent");
         if (i == missing || i == 3) RequireTest(!slot.writes, "absent control or footer written");
         if (i < 3) result.inset[i] = a.left;
-        if (missing >= 0 && i != missing && i < 3 && before[i] != 0)
+        if ((missing >= 0 || !setter) && i != missing && i < 3 && before[i] != 0)
         {
-            RequireTest(setter && slot.writes == 1 && a.left == 0, "retained inset not restored exactly once");
+            RequireTest(slot.writes == 1 && a.left == 0, "retained inset not restored exactly once");
             ++result.restores;
         }
         else result.writes += slot.writes;
@@ -196,21 +196,37 @@ static void Adverse()
     puts("PASS ambiguous/invalid setter, detached child, parent, later writes, duplicate, single, recovery and unrelated menu");
 }
 
-static void SetterLossControl()
+static void RestoreChecks()
 {
-    // Keep the original impossible mid-hook target mutation as a negative control.
-    // There is no safe setter for rollback after this deliberate corruption.
-    Group retained;
-    Place(retained, 5760, -1, true);
-    for (int width : { 5760, 3840, 1920, 5760 })
-    {
-        Group fresh;
-        Layout actual = Place(retained, width, -1, false);
-        Layout clean = Place(fresh, width, -1, false);
-        RequireTest(Detect(actual, clean, -1) == Residue && !clean.writes &&
-            Near(actual.left, clean.left) && Near(actual.right, clean.right), "injected setter loss missed");
-    }
-    puts("PASS detector caught all four injected mid-hook setter losses (unreachable after discovery)");
+    TrainingSetter saved{ (BYTE*)&MockSetter };
+    NativePattern pattern;
+    RequireTest(!ParsePattern(SetSlotAnchors, pattern) && pattern.length == sizeof(saved.entry), "setter signature length");
+    memcpy(saved.entry, saved.at, sizeof(saved.entry));
+    RequireTest(saved.ForRestore() == saved.at, "unchanged setter rejected");
+    saved.entry[0] ^= 1;
+    RequireTest(!saved.ForRestore(), "changed setter accepted");
+    static BYTE data[sizeof(saved.entry)];
+    memcpy(data, saved.entry, sizeof(data));
+    saved.at = data;
+    RequireTest(!saved.ForRestore(), "data accepted as a setter");
+
+    Group group;
+    Place(group, 5760, -1, true);
+    for (Slot& slot : group.slots) slot.writes = 0;
+    SetSlotAnchors.at = nullptr;
+    SetSlotAnchors.matches = 2;
+    RequireTest(!PlaceTrainingControls(group.widget, .25f), "ambiguous lookup after placement");
+    for (const Slot& slot : group.slots) RequireTest(!slot.writes, "ambiguous lookup wrote");
+
+    // Only the first panel is still attached and holds our original inset.
+    group.slots[1].anchors = group.live[1].anchors = { .1f, 0, .1f, 0 };
+    group.children[2].slot = nullptr;
+    SetSlotAnchors.matches = 0;
+    RequireTest(!PlaceTrainingControls(group.widget, .25f), "lookup loss kept full root");
+    RequireTest(group.slots[0].writes == 1 && !group.slots[0].anchors.left && !group.live[0].anchors.left &&
+        !group.slots[1].writes && Near(group.slots[1].anchors.left, .1f) &&
+        !group.slots[2].writes && Near(group.slots[2].anchors.left, 1.f / 3), "restored unowned control");
+    puts("PASS setter validation and rollback with changed and detached controls");
 }
 
 static int differences;
@@ -272,15 +288,20 @@ int main(int argc, char** argv)
     RequireTest(((BYTE*)&MockSetter)[31] == offsetof(Slot, anchors), "mock setter offset");
 
     puts("Anchor geometry only. Values are reused/fresh. No rendering or hit testing.");
+    puts("Setter unavailable from startup");
+    Group unavailable;
+    for (int width : { 5760, 3840, 1920, 5760 }) Check(unavailable, width, -1, false);
     Adverse();
-    if (selfTest) SetterLossControl();
+    RestoreChecks();
     Group normal;
     for (int width : { 1920, 5760, 1920 }) Check(normal, width);
     puts("PASS complete resize and fresh controls");
-    // FindGameCode finishes discovery before installing the hook. A failed lookup
-    // lasts for the process and cannot inherit slots from a successful installation.
-    Group unavailable;
-    for (int width : { 5760, 3840, 1920, 5760 }) Check(unavailable, width, -1, false);
+    // Losing the discovery result after a wide fit must also undo the old inset.
+    puts("Setter lookup lost after successful placement");
+    Group retained;
+    Check(retained, 5760);
+    for (int width : { 5760, 3840, 1920, 5760 }) Check(retained, width, -1, false);
+    for (int width : { 5760, 1920, 5760 }) Check(retained, width);
     for (int missing : { 0, 1, 2 })
     {
         Group group;
