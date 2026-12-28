@@ -5,7 +5,8 @@ static Target bounds = { "constrained bounds", "F3 0F 10 51 2C 48 8D 55 ? 49 8B 
 static Target matrix = { "projection matrix", "44 0F 11 4F 50 0F 11 67 60 0F 11 5F 70 0F 11 AF 80 00 00 00" };
 static Target mode = { "fullscreen setter", "39 91 98 00 00 00 74 ? 85 D2 74 ? 83 FA 01 74 ? C7 81 98 00 00 00 02 00 00 00 E9 ? ? ? ? C7 81 98 00 00 00 01 00 00 00" };
 static Target scene = { "scene view caller", "84 C0 0F 84 ? ? ? ? 8B 8F A0 00 00 00 85 C9 0F 88 ? ? ? ? 8B 97 A4 00 00 00 85 D2 0F 88 ? ? ? ? 8B 87 A8 00 00 00" };
-static Target logo = { "next startup logo", "83 81 D0 02 00 00 01 8B 81 D0 02 00 00 78 ? 3B 81 10 03 00 00 0F 8C ? ? ? ? C7 81 D0 02 00 00 00 00 00 00 E9" };
+static Target logo = { "next startup logo", "83 81 D0 02 00 00 01 8B 81 D0 02 00 00 78 ? 3B 81 10 03 00 00 0F 8C ? ? ? ? C7 81 D0 02 00 00 00 00 00 00 E9 ? ? ? ?" };
+static void (*finishLogos)(BYTE*);
 static Target world = { "current world", "48 8B 05 ? ? ? ? 48 85 C0 74 ? 48 8B C8 E8 ? ? ? ? FF C8 83 F8 01 0F 96 C0 48 83 C4 20 5B C3" };
 static Target pool = { "map name lookup", "4C 8D 05 ? ? ? ? EB ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 4C 8B C0 C6 05 ? ? ? ? 01 48 8B 44 24 30 48 8B D3 48 C1 E8 20 8D 0C 00 49 03 4C F8 10 E8 ? ? ? ? 83 7E 04 00 74 ? 8B 53 08 48 89 6C 24 38" };
 static Target events = { "UI events", "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ? ? ? ? 48 8D 6C 24 30 48 89 9D ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C5 48 89 85 ? ? ? ? 8B 41 0C 45 33 F6 3B 05 ? ? ? ? 4D 8B F8 48 8B F2 4C 8B E1" };
@@ -77,8 +78,8 @@ static bool FollowingPlayer(BYTE* actor)
 }
 
 // Resolve again on the game thread. Unreal can destroy and replace a screen between layouts.
-template<size_t N>
-static BYTE* LivePanel(int index, const char (&expected)[N])
+template<size_t N, size_t M>
+static BYTE* LivePanel(int index, const char (&expected)[N], const char (&type)[M])
 {
     if (!chunks || !*chunks || !objectCount || index < 0 || index >= *objectCount || index >= 0x1000000) return nullptr;
     BYTE* chunk = (*chunks)[index >> 16];
@@ -88,8 +89,13 @@ static BYTE* LivePanel(int index, const char (&expected)[N])
     BYTE* obj = *reinterpret_cast<BYTE**>(item);
     if (!obj || *reinterpret_cast<int*>(obj + 12) != index ||
         (*reinterpret_cast<unsigned*>(obj + 8) & 0x18010) || !Named(obj, expected) ||
-        !Named(*reinterpret_cast<BYTE**>(obj + 16), expected)) return nullptr;
+        !Named(*reinterpret_cast<BYTE**>(obj + 16), type)) return nullptr;
     return obj;
+}
+template<size_t N>
+static BYTE* LivePanel(int index, const char (&expected)[N])
+{
+    return LivePanel(index, expected, expected);
 }
 static bool Visible(BYTE* panel)
 {
@@ -161,6 +167,23 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     else if (Named(fn, "OnOpeningWindow") || Named(fn, "OnClosingWindow"))
     {
         bool open = Named(fn, "OnOpeningWindow");
+        if (open && finishLogos && Named(obj, "WB_StartUp_C") &&
+            Named(*reinterpret_cast<BYTE**>(obj + 16), "WB_StartUp_C"))
+        {
+            // WB_StartUp owns the logo widget. Finish before opening starts the first fade.
+            BYTE* child = nullptr;
+            int index = -1;
+            HANDLE self = GetCurrentProcess();
+            if (ReadProcessMemory(self, obj + 0x2f8, &child, sizeof(child), nullptr) && child &&
+                ReadProcessMemory(self, child + 12, &index, sizeof(index), nullptr) &&
+                LivePanel(index, "SplushLogo", "WB_SplushLogo_C") == child)
+            {
+                Log("Skipping startup logos before the first fade.");
+                finishLogos(child);
+                return;
+            }
+            Log("Startup logo widget unavailable. Keeping the normal opening.");
+        }
         if (Named(obj, "WB_TutorialWindow_C"))
         {
             tutorial = open;
@@ -208,18 +231,6 @@ static bool KeepBounds(bool wider, bool menu)
         Log("World changed. Chapter selection framing %s.", selection ? "on" : "off");
     }
     return (wider && (selection || (finalChapter && menu))) || (watchingTitle && !titleVisible);
-}
-static void (*nextLogo)(BYTE*);
-static void NextLogo(BYTE* widget)
-{
-    auto& index = *reinterpret_cast<int*>(widget + 0x2d0);
-    const int count = *reinterpret_cast<int*>(widget + 0x310);
-    Log("Startup logo index %d, count %d.", index, count);
-    if (count > 0 && count <= 32 && index >= -1 && index < count)
-    {
-        index = count - 1;
-    }
-    nextLogo(widget);
 }
 
 static void (*setMode)(void*, BYTE);
@@ -391,13 +402,25 @@ static void InstallGameFeatures(HMODULE module)
     if (!length || length >= MAX_PATH || length < 4) return;
     wcscpy_s(ini + length - 4, 5, L".ini");
     settings.Read(true);
-    InstallFeature("Depth of field", { Detour(depthOfField, &ShouldUseDepthOfField, &useDepthOfField) });
-    InstallFeature("Camera", { Require(bounds), Require(matrix), Require(scene),
-        Require("world and name table", currentWorld && names && names == AddressIn(pool, 12, 16)),
-        Require("projection layout", Found(projection) && projection.at + 0x55 == bounds.at && projection.at + 0x260 == matrix.at),
-        Detour(events, &Event, &processEvent), Detour(projection, &Calculate, &calculate) });
-    InstallFeature("Borderless", { Detour(mode, &SetMode, &setMode) });
     const bool skip = GetPrivateProfileIntW(L"02. General", L"SkipIntro", 1, ini) != 0;
     Log("SkipIntro %s.", skip ? "on" : "off");
-    if (skip) { InstallFeature("Skip logos", { Detour(logo, &NextLogo, &nextLogo) }); }
+    // UpdateScreen tail-calls FinishedSplushLogo after the last logo.
+    if (skip)
+    {
+        // Both branches dispatch a widget event through the same Unreal wrapper.
+        BYTE* update = AddressIn(logo, 23, 10);
+        BYTE* finish = AddressIn(logo, 38, 10);
+        if (update && finish && update != finish && !memcmp(update, finish, 10) && chunks && objectCount)
+            finishLogos = reinterpret_cast<void(*)(BYTE*)>(finish);
+        else Log("Startup logo events unavailable. Keeping the normal opening.");
+    }
+    InstallFeature("Depth of field", { Detour(depthOfField, &ShouldUseDepthOfField, &useDepthOfField) });
+    const bool widgets = InstallFeature("Widget events", {
+        Require("name table", names && names == AddressIn(pool, 12, 16)),
+        Detour(events, &Event, &processEvent) });
+    InstallFeature("Camera", { Require(bounds), Require(matrix), Require(scene),
+        Require("world and widget events", currentWorld && widgets),
+        Require("projection layout", Found(projection) && projection.at + 0x55 == bounds.at && projection.at + 0x260 == matrix.at),
+        Detour(projection, &Calculate, &calculate) });
+    InstallFeature("Borderless", { Detour(mode, &SetMode, &setMode) });
 }

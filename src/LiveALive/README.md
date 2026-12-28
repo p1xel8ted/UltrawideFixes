@@ -30,7 +30,7 @@ The same FOV setting applies while the field camera follows the player and durin
 
 Requests for exclusive fullscreen through the game's mode setter use borderless. Windowed requests stay windowed.
 
-`SkipIntro=1` skips the remaining startup logos after Square Enix. Set it to `0` before launch to play all four. The autosave prompt remains.
+`SkipIntro=1` skips all four startup logos, including Square Enix. Set it to `0` before launch to play them. The autosave prompt remains.
 
 ## Diagnostics
 
