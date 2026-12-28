@@ -139,6 +139,56 @@ static void geometry()
     assert(!layout(c, {}, {585,50}, {0,0}, false).drawn.valid());
 }
 
+static void mapBounds()
+{
+    // The map scrolls to the visible edges of a centred 1920x1080 canvas.
+    // Only the cursor keeps a 30-unit inset. Menus still use the fitted area.
+    const Rect canvas{0,0,1920,1080};
+    const double inset = 30;
+    const struct { double width, height, left, right; } cases[] = {
+        {1920,1080,0,1920}, {1920,1200,0,1920}, {3440,1440,-330,2250},
+        {5120,1440,-960,2880}, {3200,600,-1920,3840}, {3200,0,0,0}, {1920,1080,0,1920}
+    };
+    for (const auto& test : cases)
+    {
+        const Rect client{37,11,test.width,test.height};
+        const Mapping map = fitted(client, canvas);
+        if (client.height == 0)
+        {
+            assert(!map.valid() && !map.toReference({37,11}, Outside::Allow).valid());
+            assert(!map.toPixels({960,540}).valid());
+            std::puts("Map scroll and cursor rejected at zero height");
+            continue;
+        }
+
+        const double midY = client.y + client.height / 2;
+        check(map.toPixels({960,540}), client.x + client.width / 2, midY);
+        const Point left = map.toReference({client.x,midY}, Outside::Allow);
+        const Point right = map.toReference({client.x + client.width,midY}, Outside::Allow);
+        check(left, test.left, 540);
+        check(right, test.right, 540);
+
+        const Rect cursor{left.x + inset, inset, right.x - left.x - 2 * inset, canvas.height - 2 * inset};
+        const Point first = cursor.clamp({left.x,0});
+        const Point last = cursor.clamp({right.x,1080});
+        check(first, test.left + inset, inset);
+        check(last, test.right - inset, canvas.height - inset);
+        const double scale = client.width / (test.right - test.left);
+        const double halfHeight = (canvas.height / 2 - inset) * scale;
+        check(map.toPixels(first), client.x + inset * scale, midY - halfHeight);
+        check(map.toPixels(last), client.x + client.width - inset * scale, midY + halfHeight);
+        for (const Point p : {first, last})
+        {
+            const Point pixel = map.toPixels(p);
+            check(map.toReference(pixel, Outside::Allow), p.x, p.y);
+            assert(map.toReference(pixel).valid() == (test.left == 0));
+        }
+        std::printf("Map %.0fx%.0f scroll %.0f..%.0f, cursor %.0f..%.0f, fitted menu %s\n",
+            client.width, client.height, left.x, right.x, first.x, last.x,
+            test.left == 0 ? "accepted" : "rejected");
+    }
+}
+
 static void diagnostics()
 {
     Diagnostics log;
@@ -225,6 +275,7 @@ int main()
 {
     geometry();
     resizeGeometry();
+    mapBounds();
     diagnostics();
     std::printf("NativeDisplay %zu-bit passed\n", sizeof(void*) * 8);
 }
