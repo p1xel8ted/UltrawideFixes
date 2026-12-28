@@ -1,0 +1,83 @@
+#include "Projection.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+
+using namespace Lion;
+#define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "Failed at line %d: %s\n", __LINE__, #expr); std::exit(1); } } while (0)
+
+static Projection Stock(int width, int height, Rect box)
+{
+    Projection data{};
+    data.full = { 0, 0, width, height };
+    data.constrained = box;
+    data.perspective[0][0] = 1.0 / std::tan(65.0 * std::acos(-1.0) / 360.0);
+    data.ortho[0][0] = 2.0 / 1200;
+    data.perspective[2][3] = data.ortho[3][3] = 1;
+    for (auto matrix : { data.perspective, data.ortho })
+    {
+        matrix[1][1] = matrix[0][0] * Aspect;
+        matrix[2][0] = 0.125;
+        matrix[2][1] = -0.25;
+        matrix[3][0] = -0.375;
+        matrix[3][1] = 0.5;
+        matrix[3][2] = 10;
+    }
+    return data;
+}
+
+static void CheckUnchanged(Projection data)
+{
+    const auto before = data;
+    CHECK(!Expand(data));
+    CHECK(std::memcmp(&before, &data, sizeof(data)) == 0);
+}
+
+static void CheckExpansion(int width, int height, Rect box)
+{
+    auto data = Stock(width, height, box);
+    const auto before = data;
+    CHECK(Expand(data));
+    CHECK(!data.constrained.left && !data.constrained.top);
+    CHECK(data.constrained.right == width && data.constrained.bottom == height);
+    const double ratio = double(width) / height;
+    const double sx = ratio > Aspect ? Aspect / ratio : 1;
+    const double sy = ratio < Aspect ? ratio / Aspect : 1;
+    for (bool perspective : { true, false })
+    {
+        const auto old = perspective ? before.perspective : before.ortho;
+        const auto now = perspective ? data.perspective : data.ortho;
+        CHECK(std::abs(now[0][0] * width - now[1][1] * height) < 1e-9);
+        for (int row = 0; row < 4; ++row)
+        {
+            CHECK(std::abs(now[row][0] - old[row][0] * sx) < 1e-12);
+            CHECK(std::abs(now[row][1] - old[row][1] * sy) < 1e-12);
+            CHECK(now[row][2] == old[row][2] && now[row][3] == old[row][3]);
+        }
+    }
+    CheckUnchanged(data);
+}
+
+int main()
+{
+    CheckUnchanged(Stock(1920, 1080, { 0, 0, 1920, 1080 }));
+    CheckUnchanged(Stock(3200, 600, { 0, 0, 3200, 600 }));
+    CheckUnchanged(Stock(0, 0, {}));
+    CheckUnchanged(Stock(3200, 900, { 0, 0, 1600, 900 }));
+    CheckUnchanged(Stock(3200, 900, { 1000, 0, 2200, 900 }));
+    CheckUnchanged(Stock(3200, 900, { 960, 90, 2240, 810 }));
+    auto bad = Stock(3200, 900, { 800, 0, 2400, 900 });
+    bad.perspective[0][0] = std::numeric_limits<double>::quiet_NaN();
+    CheckUnchanged(bad);
+    bad = Stock(3200, 900, { 800, 0, 2400, 900 });
+    bad.ortho[1][1] = 0;
+    CheckUnchanged(bad);
+
+    CheckExpansion(3200, 600, { 1066, 0, 2133, 600 });
+    CheckExpansion(3200, 900, { 800, 0, 2400, 900 });
+    CheckExpansion(3440, 1440, { 440, 0, 3000, 1440 });
+    CheckExpansion(1920, 1200, { 0, 60, 1920, 1140 });
+    CheckExpansion(1920, 1201, { 0, 61, 1920, 1141 });
+    std::puts("Lion perspective and orthographic projection tests passed.");
+}
