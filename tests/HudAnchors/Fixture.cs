@@ -151,6 +151,50 @@ public static class Fixture
             // Re-fire the subscribed delegate at the same ratio without another intervening fit.
             failures += Exercise("Haste", selfTest, root => Haste.Patches.GameplayUIManager_Start(new(root)),
                 aspect.Notify, () => { aspect.Value = "Auto"; aspect.Notify(); });
+
+            var rect = new RectTransform { anchorMin = new(0, 0), anchorMax = new(1, 1), sizeDelta = Original.Size };
+            void AssertBounds(string label, Vector2 min, Vector2 max)
+            {
+                var actual = new State(rect.anchorMin, rect.anchorMax, rect.sizeDelta);
+                var expected = new State(min, max, Original.Size);
+                var error = Check(actual, expected);
+                if (error != Error.None)
+                {
+                    failures++;
+                    Console.WriteLine($"FAIL Haste {label} {error}: got {actual}, expected {expected}");
+                    return;
+                }
+                Console.WriteLine($"PASS Haste {label}");
+            }
+
+            aspect.Value = "16:9";
+            Haste.Patches.GameplayUIManager_Start(new(new Transform { rect }));
+            AssertBounds("stretch", new(1f / 3, 0), new(2f / 3, 1));
+            rect.anchorMax = new(.8f, .9f);
+            for (int i = 0; i < 100; i++) { aspect.Notify(); }
+            AssertBounds("max only after 100 repeats", new(1f / 3, 0), new(.6f, .9f));
+
+            aspect.Value = "32:9";
+            aspect.Notify();
+            AssertBounds("ratio change", new(1f / 6, 0), new(.7f, .9f));
+            rect.anchorMin = new(.1f, .3f);
+            aspect.Value = "Auto";
+            aspect.Notify();
+            AssertBounds("min changed just before Auto", new(.1f, .3f), new(.8f, .9f));
+
+            rect.anchorMin = rect.anchorMax = new(.01f, .2f);
+            aspect.Notify();
+            if (rect.anchorMin.x != .01f || rect.anchorMax.x != .01f) { throw new Exception("Haste Auto rounded X"); }
+            aspect.Value = "16:9";
+            aspect.Notify();
+            AssertBounds("point anchor", new(.33666667f, .2f), new(.33666667f, .2f));
+            rect.anchorMin = rect.anchorMax = new(0, 1);
+            Haste.Patches.GameplayUIManager_Start(new(new Transform()));
+            AssertBounds("corner reset on another root registration", new(1f / 3, 1), new(1f / 3, 1));
+            aspect.Value = "Auto";
+            aspect.Notify();
+            aspect.Notify();
+            AssertBounds("repeat restore", new(0, 1), new(0, 1));
         }
         if (owner != "haste")
         {
