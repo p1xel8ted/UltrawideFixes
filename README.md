@@ -380,6 +380,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ## [LIVE A LIVE](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LiveALive)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LiveALive/total?label=downloads&style=for-the-badge)
 
+<img width="645" height="270" alt="main_menu" src="https://github.com/user-attachments/assets/421f161d-798b-4d81-a0fc-8f14fdec6faa" />
+<img width="645" height="270" alt="main_game" src="https://github.com/user-attachments/assets/437b9556-1ca9-4140-9f0b-fb4c32583984" />
+
 ## [Loco Motive](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/LocoMotive)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/LocoMotive/total?label=downloads&style=for-the-badge)
 
