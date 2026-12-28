@@ -10,9 +10,9 @@ Place these files beside `LIVEALIVE-Win64-Shipping.exe` in `LIVEALIVE/Binaries/W
 
 ## Behaviour
 
-The fix extends centred 16:9 perspective cameras horizontally on wide screens and vertically on taller screens. The title background expands after the logo reveal. Chapter selection keeps its original width because the sets end just outside the frame.
+The fix extends centred 16:9 perspective cameras horizontally on wide screens and vertically on taller screens. The title background expands after the logo reveal. Chapter selection and the final chapter’s pause menu keep their original width because the sets end just outside the frame.
 
-Pre-rendered chapter movies keep their original 16:9 picture. The wider view returns when the movie ends.
+Pre-rendered chapter movies and the ending credits keep their original 16:9 picture so the clips line up with the scenery between them. The wider view returns in gameplay.
 
 | Shortcut | INI setting | What changes |
 | --- | --- | --- |
