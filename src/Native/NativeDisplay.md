@@ -20,3 +20,13 @@ Read fresh bounds on resize and widget creation, whichever comes last. Increment
 Use original canvas units for each layer. Keep existing menu exceptions. Use `Mapping{canvas, client}` for spanning layers such as fades. For a chosen aspect independent of the canvas use `Mapping{canvas, client.fit(ratio)}`. Both edges count in continuous coordinates. Rejected input returns an invalid point. Use `Outside::Clamp` only for intentional edge snapping.
 
 Project visible targets from camera NDC with `project(viewport, ndc)`, or take existing client pixels unchanged. Only convert to HUD units if the parent will transform them back, with `frame.hud.toReference(frame.projected, Outside::Allow)`. Compare matching anchors in projected and drawn pixels. Record actual icon bounds and parent clipping separately. A crossing logs once, as does entering or leaving a discrepancy over one pixel.
+
+## Projected effects
+
+For an effect tied to a world position, choose one unobstructed source such as a light with a flare. Record the scene, camera cue, active viewport, expected effect position and edge behaviour. Use matched frames at 16:9, 16:10 and 48:9. Keep exposure, occlusion and animation comparable. Some flares have a deliberate offset from their source.
+
+1. Pan from the centre through the former 16:9 boundary to the active edge. Compare position, fade and disappearance separately. A spanning effect should survive crossing a fitted HUD boundary.
+2. Repeat with an off-centre camera and a cinematic crop where available. Check for a second application of the viewport offset or a fade tied to the old rectangle.
+3. Resize back and repeat the gameplay cue. Check for stale offsets or an early cut. Save the matching frames and record any unobserved transitions as unverified.
+
+`DisplayTests.cpp` exercises the shared projection and mapping on each native build. Its synthetic pan uses a 32-pixel fade band solely to test edge distances. Use the game's own rules for live checks.

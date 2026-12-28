@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <climits>
+#include <atomic>
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
 
@@ -141,6 +142,11 @@ static char g_iniPath[MAX_PATH];
 static unsigned int g_nativeWidth;
 static unsigned int g_nativeHeight;
 static bool g_nativeOn;
+
+// MinHook enables entries one at a time. Until the entire group succeeds,
+// including when rollback leaves a hook behind, forward to the game.
+static std::atomic<bool> g_resolutionReady{false};
+static std::atomic<bool> g_layoutReady{false};
 
 // Every place in the game's code that holds the 2560, and the width now written there.
 static DWORD* g_sheetSites[512];
@@ -546,14 +552,15 @@ extern "C" unsigned int SlotHeightHook(unsigned int slot);
 
 extern "C" unsigned int ReadSlotWidth(unsigned int slot)
 {
-    FitSheet();
+    if (!g_resolutionReady) return g_slotWidth(slot);
+    if (g_layoutReady) FitSheet();
     if (g_nativeOn && slot == NativeSlot) return g_nativeWidth;
     return g_slotWidth(slot);
 }
 
 extern "C" unsigned int ReadSlotHeight(unsigned int slot)
 {
-    if (g_nativeOn && slot == NativeSlot) return g_nativeHeight;
+    if (g_resolutionReady && g_nativeOn && slot == NativeSlot) return g_nativeHeight;
     return g_slotHeight(slot);
 }
 
@@ -622,12 +629,13 @@ static void AfterPlace(void* piece, unsigned int anchor)
 // text that follows hangs from.
 static float* EdgeOffsetHook(unsigned int anchor)
 {
-    g_lastAnchor = anchor;
+    if (g_layoutReady) g_lastAnchor = anchor;
     return g_edgeOffset(anchor);
 }
 
 static __int64 TextRoomHook(__int64 count, void** text, float* pen, float* a, float* b, int letters)
 {
+    if (!g_layoutReady) return g_textRoom(count, text, pen, a, b, letters);
     // The right-aligned button glyphs and their labels share one pen.
     // Adjust its origin before the game calculates the first letter.
     if (g_wideChosen && g_sheetWidth < NarrowSheet && g_lastAnchor == MiddleAnchor &&
@@ -663,6 +671,7 @@ static __int64 TextRoomHook(__int64 count, void** text, float* pen, float* a, fl
 template <int N>
 static __int64 PlaceAnyHook(void* piece, void* a, void* b, void* c, void* d, void* e, void* f)
 {
+    if (!g_layoutReady) return g_placeAny[N](piece, a, b, c, d, e, f);
     __int64 result = g_placeAny[N](piece, a, b, c, d, e, f);
     void* values[] = { a, b, c, d, e, f };
     int which = OtherPlaces[N].anchorValue;
@@ -675,6 +684,7 @@ static __int64 PlaceAnyHook(void* piece, void* a, void* b, void* c, void* d, voi
 
 static float* PlaceHook(float* corners, float* position, float* size, char flag, unsigned int anchor)
 {
+    if (!g_layoutReady) return g_place(corners, position, size, flag, anchor);
     if (g_wideChosen && g_fadeDepth > 0 && size == g_narrowSheet && anchor == MiddleAnchor)
     {
         static float lastWidth;
@@ -694,6 +704,7 @@ static float* PlaceHook(float* corners, float* position, float* size, char flag,
 
 static void PictureFadeHook(void* fade, unsigned int frames)
 {
+    if (!g_layoutReady) return g_pictureFade(fade, frames);
     g_fadeDepth++;
     g_pictureFade(fade, frames);
     g_fadeDepth--;
@@ -701,6 +712,7 @@ static void PictureFadeHook(void* fade, unsigned int frames)
 
 static __int64 StartFadeHook(void* fader, float seconds, char a, char b, int kind)
 {
+    if (!g_layoutReady) return g_startFade(fader, seconds, a, b, kind);
     g_fadeDepth++;
     __int64 result = g_startFade(fader, seconds, a, b, kind);
     g_fadeDepth--;
@@ -778,6 +790,7 @@ static void ChooseNativeOnce()
 // read the way the game reads it.
 static bool IsUltrawideHook(void* windows, int display)
 {
+    if (!g_resolutionReady) return g_isUltrawide(windows, display);
     unsigned int width = 0;
     unsigned int height = 0;
     DEVMODEA mode = {};
@@ -1043,6 +1056,41 @@ static bool LayoutFields()
         && pen == PenPosition.at[18];
 }
 
+static bool InstallResolution(bool displayFields, unsigned int width, unsigned int height)
+{
+    if (!InstallFeature("Resolution", {
+        Require("display fields", displayFields),
+        Detour(SlotWidth, &SlotWidthHook, &g_slotWidth),
+        Detour(SlotHeight, &SlotHeightHook, &g_slotHeight),
+        Detour(IsUltrawide, &IsUltrawideHook, &g_isUltrawide)
+    })) return false;
+
+    SetNativeSize(width, height);
+    g_resolutionReady = true;
+    return true;
+}
+
+static void InstallLayout(bool layoutFields)
+{
+    g_layoutReady = InstallFeature("HUD and fades", {
+        Require("resolution", g_resolutionReady),
+        Require("layout fields", layoutFields),
+        Require("sheet sites", g_sheetSiteCount > 0),
+        Require("anchor tables", g_anchorTableCount > 0),
+        Detour(Place, &PlaceHook, &g_place),
+        Detour(PictureFade, &PictureFadeHook, &g_pictureFade),
+        Detour(StartFade, &StartFadeHook, &g_startFade),
+        Detour(OtherPlaces[0].target, &PlaceAnyHook<0>, &g_placeAny[0]),
+        Detour(OtherPlaces[1].target, &PlaceAnyHook<1>, &g_placeAny[1]),
+        Detour(OtherPlaces[2].target, &PlaceAnyHook<2>, &g_placeAny[2]),
+        Detour(OtherPlaces[3].target, &PlaceAnyHook<3>, &g_placeAny[3]),
+        Detour(OtherPlaces[4].target, &PlaceAnyHook<4>, &g_placeAny[4]),
+        Detour(EdgeOffset, &EdgeOffsetHook, &g_edgeOffset),
+        Detour(TextRoom, &TextRoomHook, &g_textRoom)
+    });
+    if (!g_layoutReady) g_sheetSiteCount = 0;
+}
+
 static bool FindGameCode()
 {
     FindTargets(Targets, _countof(Targets));
@@ -1057,31 +1105,15 @@ static bool FindGameCode()
         Log("Intro skip: %s", skip ? "on" : "off, logo code or fields could not be verified");
     }
     WatchForGlow();
-    if (!Found(SlotWidth) || !Found(SlotHeight) || !DisplayFields()
-        || !Hook(SlotWidth, &SlotWidthHook, &g_slotWidth) || !Hook(SlotHeight, &SlotHeightHook, &g_slotHeight)
-        || !Hook(IsUltrawide, &IsUltrawideHook, &g_isUltrawide))
+    if (!InstallResolution(DisplayFields(), GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)))
     {
-        Log("Resolution and interface unchanged: could not verify or hook the display code");
+        Log("Skipping interface and resolution options because resolution setup failed");
         return true;
     }
 
-    SetNativeSize(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-    if (LayoutFields()) FindSheetSites();
-    if (g_sheetSiteCount && g_anchorTableCount)
-    {
-        bool hooked = Hook(Place, &PlaceHook, &g_place) && Hook(PictureFade, &PictureFadeHook, &g_pictureFade) && Hook(StartFade, &StartFadeHook, &g_startFade)
-            && Hook(OtherPlaces[0].target, &PlaceAnyHook<0>, &g_placeAny[0]) && Hook(OtherPlaces[1].target, &PlaceAnyHook<1>, &g_placeAny[1])
-            && Hook(OtherPlaces[2].target, &PlaceAnyHook<2>, &g_placeAny[2]) && Hook(OtherPlaces[3].target, &PlaceAnyHook<3>, &g_placeAny[3])
-            && Hook(OtherPlaces[4].target, &PlaceAnyHook<4>, &g_placeAny[4])
-            && Hook(EdgeOffset, &EdgeOffsetHook, &g_edgeOffset) && Hook(TextRoom, &TextRoomHook, &g_textRoom);
-        if (!hooked) g_sheetSiteCount = 0;
-        Log("Full-width fades and HUD placement: %s", hooked ? "on" : "off, hook failed");
-    }
-    else
-    {
-        g_sheetSiteCount = 0;
-        Log("Interface and fades unchanged: layout code, fields or tables could not be verified");
-    }
+    bool layoutFields = LayoutFields();
+    if (layoutFields) FindSheetSites();
+    InstallLayout(layoutFields);
 
     if (Found(OptionText) && Found(ListEntry) && Found(WriteText) && ResolutionOrder() && Hook(OptionText, &OptionTextHook, &g_optionText))
     {

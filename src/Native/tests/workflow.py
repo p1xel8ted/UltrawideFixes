@@ -78,6 +78,7 @@ def guarded_mvci(root):
 
 
 def exercise(fixture, packager):
+    run(sys.executable, "-I", "-B", SRC / "Native/tests/test_loader_inventory.py", "-v")
     guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
     for folder in ("Native", "_Template", "MVCI/minhook"):

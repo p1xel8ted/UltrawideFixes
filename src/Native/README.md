@@ -29,6 +29,18 @@ The starter logs and stops with no verified targets. Set up the actual process g
 
 Call `View::Update` after layout per view with measured viewport, original canvas units and available observations. Use valid mappings for the appropriate layer and [check input, markers and clipping](NativeDisplay.md). Unknown measurements stay unset. The starter installs no callbacks. Live framing, resizing, widget recreation, input and loader behaviour still need in-game verification.
 
+## Before testing an installation
+
+Check the directory of the actual game executable on a new install and after updates. Use Python 3.11+ and the loader names and SHA-256 values from the reviewed distribution for that game and store. For a reviewed file use `@file` in place of the digest. Repeat `--loader` for each intentional proxy.
+
+```powershell
+python -I -B src/Native/tests/loader_inventory.py "$exe" --loader "winmm.dll=$sha256"
+```
+
+The check reads known proxy names beside the executable. `EXTRA` means the same bytes appear under another name. `DIFFERENT` and `MISSING` concern expected files. Unidentified wrappers, links and unreadable files stay `UNKNOWN`. These findings are advisory. Leave the files alone and compare with the actual module log after launch.
+
+For camera changes, include [projected effects](NativeDisplay.md#projected-effects) when the scene uses them.
+
 ## Offline fixtures
 
 ```powershell
@@ -36,6 +48,7 @@ Call `View::Update` after layout per view with measured viewport, original canva
 .\src\Native\tests\MidHook.ps1
 python -B src/Native/tests/Logging.py
 python -B src/Native/Unreal/test_slot.py -v
+python -I -B src/Native/tests/test_loader_inventory.py -v
 python -B src/Native/tests/workflow.py
 ```
 

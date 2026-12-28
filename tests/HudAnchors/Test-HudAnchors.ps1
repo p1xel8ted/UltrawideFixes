@@ -4,8 +4,8 @@
 # and deliberately bad samples, then runs production with stale writes as warnings.
 [CmdletBinding()]
 param(
-    [ValidateSet('Both', 'Haste', 'Voidwrought')]
-    [string] $Owner = 'Both',
+    [ValidateSet('All', 'Both', 'Haste', 'Voidwrought', 'Kaze')]
+    [string] $Owner = 'All',
     [switch] $SelfTest
 )
 $ErrorActionPreference = 'Stop'
@@ -34,6 +34,27 @@ function Read-Members($Path, [string[]] $Names, $Subscription) {
     }
 }
 
+# "Both" keeps the original Haste and Voidwrought pair for existing callers.
+$kazeResult = 0
+if ($Owner -in 'All', 'Kaze') {
+    $canvas = Get-Content -LiteralPath "$PSScriptRoot/../../src/KazeWildMasks/KazeWildMasks/CanvasFit.cs" -Raw
+    $kaze = Get-Content -LiteralPath "$PSScriptRoot/KazeFixture.cs" -Raw
+    Add-Type -TypeDefinition @"
+$kaze
+public static class Plugin {
+    public static Setting UiAspect = new();
+    public static Log Logger = new();
+    $(Read-Members KazeWildMasks/KazeWildMasks/Plugin.cs @() @{Method='Load'; Event='UiAspect.SettingChanged'})
+}
+public static class Patches {
+    $(Read-Members KazeWildMasks/KazeWildMasks/Patches.cs Native,HudAspect,AspectOf,UiAspectChanged)
+}
+$($canvas.Replace('namespace KazeWildMasks;', ''))
+"@
+    $kazeResult = [KazeWildMasks.KazeFixture]::Run($SelfTest.IsPresent)
+    if ($Owner -eq 'Kaze') { exit $kazeResult }
+}
+
 $fixture = Get-Content -LiteralPath "$PSScriptRoot/Fixture.cs" -Raw
 $layout = Get-Content -LiteralPath "$PSScriptRoot/../../src/Haste/Haste/HudLayout.cs" -Raw
 $production = @"
@@ -60,4 +81,5 @@ namespace Voidwrought {
 }
 "@
 Add-Type -TypeDefinition "$fixture`n$production`nnamespace Haste { $($layout.Replace('namespace Haste;', '')) }"
-exit [Fixture]::Run($Owner.ToLowerInvariant(), $SelfTest.IsPresent)
+$pairResult = [Fixture]::Run($Owner.ToLowerInvariant(), $SelfTest.IsPresent)
+exit ($kazeResult -bor $pairResult)
