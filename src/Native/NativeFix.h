@@ -1,37 +1,15 @@
 // Shared by the native (.asi) fixes: the log, finding game code by its bytes, hooks, and the lines
-// every log starts with. Include it after MinHook.h. A fix sets g_base and g_logPath first.
+// every log starts with. Include it after MinHook.h. Set g_base and call StartLog first.
 #pragma once
 #include <windows.h>
 #include <psapi.h>
-#include <cstdarg>
+#include "NativeLog.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 static BYTE* g_base;
 static DWORD g_imageSize;
-static char g_logPath[MAX_PATH];
-
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%6.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
-
 static const char* FileName(const char* path)
 {
     const char* slash = strrchr(path, '\\');

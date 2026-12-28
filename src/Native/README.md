@@ -17,6 +17,12 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 - The build runs synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A failing test blocks output. Migration warnings flag missing API calls in active project code. They cannot establish coverage of individual features. Review each affected path, including direct hooks and local layout calculations, even if other features already use shared helpers.
 - Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
 
+## Startup logs
+
+Call `if (!StartLog(module)) return 0;` once on the startup thread with the ASI's `HMODULE`, before the first `Log`. Replace the old log path setup and deletion. Standalone fixes can include `../Native/NativeLog.h` and remove their local `Log` and `g_logPath`. Keep any game guards, privacy filters and INI setup.
+
+An invalid module stops startup. A busy log or failed rotation only disables logging for this launch. Keep both `<stem>.log` and `<stem>.log.bak` (the previous session) out of packages.
+
 ## Adding game behaviour
 
 The starter logs and stops with no verified targets. Set up the actual process guard and unpack timing before enabling it. In `Game.h` define named `Target` objects and list their addresses in `Targets`. Check unique matches, instruction semantics, data widths, bounds and ownership against the current game. Use `AddressIn` for checked references. After the shared scan, call `InstallEntry` or group `Require` and `Detour` steps in one `InstallFeature` per independent change. See [MVCI](../MVCI/dllmain.cpp) for grouping and menu exceptions. Its existing startup timing is game-specific.
@@ -28,6 +34,7 @@ Call `View::Update` after layout per view with measured viewport, original canva
 ```powershell
 .\src\Native\tests\Targets.ps1
 .\src\Native\tests\MidHook.ps1
+python -B src/Native/tests/Logging.py
 python -B src/Native/Unreal/test_slot.py -v
 python -B src/Native/tests/workflow.py
 ```
