@@ -27,7 +27,7 @@ static const std::initializer_list<Target*> Targets = { &projection, &bounds, &m
 static BYTE* currentWorld;
 static BYTE* names;
 static void (*processEvent)(BYTE*, BYTE*, void*);
-static thread_local bool watchingTitle, titleVisible, selection = true;
+static thread_local bool watchingTitle, titleVisible, finalChapter, selection = true;
 
 template<size_t N>
 static bool Named(const BYTE* obj, const char (&text)[N])
@@ -48,7 +48,8 @@ static thread_local int battleIndex = -1, fieldIndex = -1;
 static thread_local int tutorialIndex = -1, fighterIndex = -1;
 static thread_local bool tutorial, opponents;
 static thread_local int nameIndex = -1, normalIndex = -1, shoutIndex = -1, thinkIndex = -1;
-static thread_local int movieIndex = -1;
+static thread_local int movieIndex = -1, armageddonIndex = -1, bestEndIndex = -1, burikiIndex = -1;
+static thread_local int creditsIndex = -1;
 
 static bool FollowingPlayer(BYTE* actor)
 {
@@ -138,6 +139,10 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     if (Named(obj, "WB_BattleMain_C")) { battleIndex = *reinterpret_cast<int*>(obj + 12); }
     else if (Named(obj, "WB_FieldMainWidget_C")) { fieldIndex = *reinterpret_cast<int*>(obj + 12); }
     else if (Named(obj, "WB_EventMovie_C")) movieIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_HarmagedonMovie_C")) armageddonIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_BestEndMovie_C")) bestEndIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_GoGoBurikiMovie_C")) burikiIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_RICCredit_Root_C")) creditsIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EnterName_PC_C")) nameIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Normal_C")) normalIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Shout_C")) shoutIndex = *reinterpret_cast<int*>(obj + 12);
@@ -172,8 +177,8 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     processEvent(obj, fn, args);
 }
 
-// Chapter selection uses small dioramas. The sides of the sets end just outside the frame.
-static bool KeepBounds(bool wider)
+// Chapter selection and the final chapter's menu camera show the edges of their sets on wide screens.
+static bool KeepBounds(bool wider, bool menu)
 {
     uintptr_t object{};
     unsigned id{};
@@ -185,12 +190,13 @@ static bool KeepBounds(bool wider)
     {
         const BYTE* level = reinterpret_cast<const BYTE*>(object);
         selection = Named(level, "ChapterSelect_P");
+        finalChapter = Named(level, "InGame08Last_P");
         watchingTitle = Named(level, "Title_P");
         titleVisible = false;
         previous = id;
         Log("World changed. Chapter selection framing %s.", selection ? "on" : "off");
     }
-    return (wider && selection) || (watchingTitle && !titleVisible);
+    return (wider && (selection || (finalChapter && menu))) || (watchingTitle && !titleVisible);
 }
 static void (*nextLogo)(BYTE*);
 static void NextLogo(BYTE* widget)
@@ -240,9 +246,16 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     {
         // Chapter videos fill their parent. The game keeps the widget alive and
         // marked visible even after removing it from the viewport.
-        BYTE* panel = LivePanel(movieIndex, "WB_EventMovie_C");
-        bool playing = panel && Found(inViewport) &&
-            reinterpret_cast<bool(*)(BYTE*)>(inViewport.at)(panel) && Visible(panel);
+        auto playingIn = [](BYTE* panel) {
+            return panel && Found(inViewport) &&
+                reinterpret_cast<bool(*)(BYTE*)>(inViewport.at)(panel) && Visible(panel);
+        };
+        // The credits alternate between clips and a small live set in the same frame.
+        bool playing = playingIn(LivePanel(creditsIndex, "WB_RICCredit_Root_C")) ||
+            playingIn(LivePanel(movieIndex, "WB_EventMovie_C")) ||
+            playingIn(LivePanel(armageddonIndex, "WB_HarmagedonMovie_C")) ||
+            playingIn(LivePanel(bestEndIndex, "WB_BestEndMovie_C")) ||
+            playingIn(LivePanel(burikiIndex, "WB_GoGoBurikiMovie_C"));
         if (movie != playing)
         {
             movie = playing;
@@ -322,7 +335,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     }
     if (caller != scene.at) return;
     // Extend the short dimension of a centred 16:9 camera. Leave deliberate crops alone.
-    if (!movie && (w == full.right || h == full.bottom) && !KeepBounds(w < full.right) &&
+    if (!movie && (w == full.right || h == full.bottom) && !KeepBounds(w < full.right, menu) &&
         abs(w * 9 - h * 16) <= 32 && abs(fit.left + fit.right - full.right) <= 1 &&
         abs(fit.top + fit.bottom - full.bottom) <= 1 && m[11] == 1 && m[15] == 0 &&
         m[0] > 0 && m[5] > 0 && fabsf(m[5] / m[0] - aspect) <= 2.f / h)
