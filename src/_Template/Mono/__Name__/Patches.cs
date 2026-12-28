@@ -3,59 +3,32 @@ namespace __Name__;
 [HarmonyPatch]
 public static class Patches
 {
-    private static readonly Dictionary<int, (CanvasScaler.ScaleMode Scale, CanvasScaler.ScreenMatchMode Mode, float Match)> OriginalSettings = new();
-
-    // Apply the match before Unity calculates the scale, including after a resize.
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.Handle))]
-    public static void MatchHeight(CanvasScaler __instance)
+    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize))]
+    public static bool MatchHeight(CanvasScaler __instance)
     {
-        var width = Screen.width;
-        var height = Screen.height;
-        var reference = __instance.referenceResolution;
-        if (width <= 0 || height <= 0 || reference.x <= 0f || reference.y <= 0f) return;
-
+        if (__instance.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize) return true;
         var canvas = __instance.m_Canvas;
-        if (width * reference.y <= height * reference.x ||
-            !canvas || !canvas.isRootCanvas || canvas.renderMode == RenderMode.WorldSpace ||
-            __instance.uiScaleMode == CanvasScaler.ScaleMode.ConstantPhysicalSize)
+        if (!canvas || !canvas.isRootCanvas || canvas.renderMode == RenderMode.WorldSpace) return true;
+
+        var size = new Vector2(Screen.width, Screen.height);
+        var target = canvas.targetDisplay;
+        if (target > 0 && target < Display.displays.Length)
         {
-            RestoreScaler(__instance);
-            return;
+            var display = Display.displays[target];
+            size = new Vector2(display.renderingWidth, display.renderingHeight);
         }
 
-        if (__instance.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
-            __instance.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight &&
-            __instance.matchWidthOrHeight == 1f) return;
+        var reference = __instance.referenceResolution;
+        if (size.x <= 0f || size.y <= 0f || reference.x <= 0f || reference.y <= 0f) return true;
+        if (size.x * reference.y <= size.y * reference.x) return true;
 
-        // The game can change individual settings while the window is still wide.
-        RestoreScaler(__instance);
         if (canvas.name.IndexOf("sinai", StringComparison.OrdinalIgnoreCase) >= 0 ||
-            canvas.transform.root.name.StartsWith("UniverseLib", StringComparison.Ordinal)) return;
+            canvas.transform.root.name.StartsWith("UniverseLib", StringComparison.Ordinal)) return true;
 
-        OriginalSettings[__instance.GetInstanceID()] = (__instance.uiScaleMode, __instance.screenMatchMode, __instance.matchWidthOrHeight);
-        __instance.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        __instance.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        __instance.matchWidthOrHeight = 1f;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnDisable))]
-    public static void RestoreScaler(CanvasScaler __instance)
-    {
-        if (!OriginalSettings.Remove(__instance.GetInstanceID(), out var original)) return;
-
-        if (__instance.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
-        {
-            __instance.uiScaleMode = original.Scale;
-        }
-        if (__instance.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight)
-        {
-            __instance.screenMatchMode = original.Mode;
-        }
-        if (__instance.matchWidthOrHeight == 1f)
-        {
-            __instance.matchWidthOrHeight = original.Match;
-        }
+        // Same scale as matchWidthOrHeight = 1f, without overwriting the game's settings.
+        __instance.SetScaleFactor(size.y / reference.y);
+        __instance.SetReferencePixelsPerUnit(__instance.referencePixelsPerUnit);
+        return false;
     }
 }
