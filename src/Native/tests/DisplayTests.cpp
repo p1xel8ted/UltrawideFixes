@@ -189,6 +189,41 @@ static void mapBounds()
     }
 }
 
+static void projectedEffects()
+{
+    // A light pans right at a fixed camera height. The test scene fades it
+    // over the last 32 pixels. Real games supply their own fade and cull rules.
+    const Rect normal{0,0,1920,1080}, tall{0,0,1920,1200}, wide{0,0,3200,600};
+    const Rect cinema{0,60,3200,480};
+    auto sample = [](Rect client, Rect viewport, double x, Point expected, bool visible, double fade)
+    {
+        const Frame f = layout(client, viewport, {}, {x, 0.5}, false);
+        check(f.projected, expected.x, expected.y);
+        check(f.drawn, expected.x, expected.y);
+        assert(viewport.contains(f.drawn) == visible);
+        const double distance = viewport.x + viewport.width - f.drawn.x;
+        const double intensity = distance > 32 ? 1 : distance < 0 ? 0 : distance / 32;
+        assert(std::abs(intensity - fade) < 1e-8);
+    };
+
+    for (const Rect c : {normal, tall, wide})
+    {
+        sample(c, c, 0, {c.width / 2, c.height / 4}, true, 1);
+        sample(c, c, 1 - 32 / c.width, {c.width - 16, c.height / 4}, true, 0.5);
+        sample(c, c, 1 + 2 / c.width, {c.width + 1, c.height / 4}, false, 0);
+    }
+    std::puts("Projected effect pan, fade and cull passed at 16:9, 16:10 and 48:9");
+
+    // Cross the fitted HUD edge (x = 2133.33) without clipping the light.
+    sample(wide, cinema, 0.325, {2120,180}, true, 1);
+    sample(wide, cinema, 0.35, {2160,180}, true, 1);
+    sample(wide, cinema, 0.99, {3184,180}, true, 0.5);
+    sample(wide, cinema, 1.01, {3216,180}, false, 0);
+    sample(wide, wide, 0.35, {2160,150}, true, 1);
+    sample(normal, normal, 0.35, {1296,270}, true, 1);
+    std::puts("Projected effect crossed the old HUD edge and restored after cinema and resize");
+}
+
 static void diagnostics()
 {
     Diagnostics log;
@@ -276,6 +311,7 @@ int main()
     geometry();
     resizeGeometry();
     mapBounds();
+    projectedEffects();
     diagnostics();
     std::printf("NativeDisplay %zu-bit passed\n", sizeof(void*) * 8);
 }
