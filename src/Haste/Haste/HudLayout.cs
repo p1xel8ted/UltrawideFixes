@@ -6,7 +6,7 @@ namespace Haste;
 public static class HudLayout
 {
     private static readonly List<Transform> Roots = [];
-    private static readonly Dictionary<RectTransform, (Vector2 min, Vector2 max)> OriginalAnchors = [];
+    private static readonly Dictionary<RectTransform, (float min, float max, float appliedMin, float appliedMax)> Anchors = [];
 
     internal static void Register(Transform root)
     {
@@ -26,14 +26,24 @@ public static class HudLayout
             {
                 if (child is not RectTransform rect) continue;
 
-                if (!OriginalAnchors.TryGetValue(rect, out var original))
+                var min = rect.anchorMin;
+                var max = rect.anchorMax;
+                var left = min.x;
+                var right = max.x;
+
+                // Only undo our own horizontal changes. Either edge can move independently.
+                if (Anchors.TryGetValue(rect, out var previous))
                 {
-                    original = (rect.anchorMin, rect.anchorMax);
-                    OriginalAnchors[rect] = original;
+                    if (left == previous.appliedMin) { left = previous.min; }
+                    if (right == previous.appliedMax) { right = previous.max; }
                 }
 
-                rect.anchorMin = original.min with { x = 0.5f + (original.min.x - 0.5f) * share };
-                rect.anchorMax = original.max with { x = 0.5f + (original.max.x - 0.5f) * share };
+                var appliedLeft = share == 1f ? left : 0.5f + (left - 0.5f) * share;
+                var appliedRight = share == 1f ? right : 0.5f + (right - 0.5f) * share;
+                Anchors[rect] = (left, right, appliedLeft, appliedRight);
+
+                if (min.x != appliedLeft) { rect.anchorMin = min with { x = appliedLeft }; }
+                if (max.x != appliedRight) { rect.anchorMax = max with { x = appliedRight }; }
             }
         }
     }

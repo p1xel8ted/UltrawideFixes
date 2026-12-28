@@ -159,6 +159,28 @@ static void diagnostics()
     assert(log.report(f, Log));
     f.capture = {0,0,640,360};
     assert(log.report(f, Log));
+
+    auto resizeTarget = [&](double& dimension, double value, const char* expected)
+    {
+        dimension = value;
+        output.clear();
+        assert(log.report(f, Log));
+        assert(output.find("Display change,") == 0);
+        assert(output.find("Display change,", 1) == std::string::npos);
+        assert(output.find(expected) != std::string::npos);
+        assert(output.find(expected) == output.rfind(expected));
+        output.clear();
+        assert(!log.report(f, Log) && output.empty());
+    };
+    resizeTarget(f.render.width, 1920, "Render target xywh=(0.000 0.000 1920.000 1080.000)\n");
+    resizeTarget(f.render.width, 2560, "Render target xywh=(0.000 0.000 2560.000 1080.000)\n");
+    resizeTarget(f.render.height, 900, "Render target xywh=(0.000 0.000 2560.000 900.000)\n");
+    resizeTarget(f.render.height, 1080, "Render target xywh=(0.000 0.000 2560.000 1080.000)\n");
+    resizeTarget(f.capture.width, 800, "Capture target xywh=(0.000 0.000 800.000 360.000)\n");
+    resizeTarget(f.capture.width, 640, "Capture target xywh=(0.000 0.000 640.000 360.000)\n");
+    resizeTarget(f.capture.height, 480, "Capture target xywh=(0.000 0.000 640.000 480.000)\n");
+    resizeTarget(f.capture.height, 360, "Capture target xywh=(0.000 0.000 640.000 360.000)\n");
+
     f.clip = {200,0,2160,1080};
     assert(log.report(f, Log));
     f.scissor = {100,0,2360,1080};
