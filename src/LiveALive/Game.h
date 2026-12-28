@@ -18,7 +18,10 @@ static Target setWidth = { "size box width", "48 83 EC 48 80 89 50 01 00 00 01 F
 static Target objects = { "live object lookup", "8B 40 0C 3B 05 ? ? ? ? 7D ? 99 0F B7 D2 03 C2 8B C8 0F B7 C0 2B C2 4C 63 C0 48 8B 05 ? ? ? ? C1 F9 10 48 63 C9 48 8B 14 C8 4B 8D 0C 40 4C 8D 04 CA EB ? 4C 8B C6 41 8B 40 08 0F BA E0 1E" };
 static Target childAt = { "panel child by index", "85 D2 78 ? 3B 91 10 01 00 00 7D ? 48 8B 81 08 01 00 00 48 63 D2 48 8B 04 D0 48 85 C0 74 ? 48 8B 40 30 C3 33 C0 C3" };
 static Target translate = { "widget translation", "48 89 91 90 00 00 00 E9 ? ? ? ? CC CC CC CC 89 91 24 01 00 00 44 89 81 28 01 00 00" };
-static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate };
+static Target fieldMode = { "field camera mode", "88 91 48 02 00 00 84 D2 75 ? 33 C0 88 91 48 03 00 00 48 89 81 D4 02 00 00 C3" };
+static Target followActor = { "field camera follow target", "48 83 EC 18 48 89 91 40 02 00 00 48 85 D2 74 ? 48 8B 82 30 01 00 00 48 85 C0 74 ? 0F 10 88 D0 01 00 00" };
+static Target visibility = { "widget visibility", "48 89 5C 24 08 57 48 83 EC 30 48 8D 54 24 20 48 8B D9 E8 ? ? ? ? 48 8B 7C 24 20 48 85 FF 0F 84 ? ? ? ? 33 DB 39 9F C8 01 00 00 74 ? 48 8B 8F C0 01 00 00" };
+static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate, &fieldMode, &followActor, &visibility };
 #include "Controls.h"
 static BYTE* currentWorld;
 static BYTE* names;
@@ -43,6 +46,18 @@ static int* objectCount;
 static thread_local int battleIndex = -1, fieldIndex = -1;
 static thread_local int tutorialIndex = -1, fighterIndex = -1;
 static thread_local bool tutorial, opponents;
+static thread_local int nameIndex = -1, normalIndex = -1, shoutIndex = -1, thinkIndex = -1;
+
+static bool FollowingPlayer(BYTE* actor)
+{
+    // Story shots also use this camera. Check SetCameraMode and SetFollowActor
+    // before reading either field and require the player's live follow target.
+    if (!Found(fieldMode) || !Found(followActor) || !Named(actor, "BP_FieldCamera_C") ||
+        !Named(*reinterpret_cast<BYTE**>(actor + 16), "BP_FieldCamera_C") || actor[0x248] != 0)
+        return false;
+    BYTE* player = *reinterpret_cast<BYTE**>(actor + 0x240);
+    return Named(player, "BP_FieldPlayer_C") && Named(*reinterpret_cast<BYTE**>(player + 16), "BP_FieldPlayer_C");
+}
 
 // Resolve again on the game thread. Unreal can destroy and replace a screen between layouts.
 template<size_t N>
@@ -59,6 +74,13 @@ static BYTE* LivePanel(int index, const char (&expected)[N])
         !Named(*reinterpret_cast<BYTE**>(obj + 16), expected)) return nullptr;
     return obj;
 }
+static bool Visible(BYTE* panel)
+{
+    if (!panel || !Found(visibility)) return false;
+    const BYTE state = reinterpret_cast<BYTE(*)(BYTE*)>(visibility.at)(panel);
+    return state == 0 || state == 3 || state == 4;
+}
+
 static void Layout(BYTE* obj, int width, const char* label)
 {
     if (!obj || !Found(rootWidget) || !Found(content) || !Found(setWidth)) return;
@@ -110,6 +132,10 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
 {
     if (Named(obj, "WB_BattleMain_C")) { battleIndex = *reinterpret_cast<int*>(obj + 12); }
     else if (Named(obj, "WB_FieldMainWidget_C")) { fieldIndex = *reinterpret_cast<int*>(obj + 12); }
+    else if (Named(obj, "WB_EnterName_PC_C")) nameIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Normal_C")) normalIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Shout_C")) shoutIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Think_C")) thinkIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(fn, "OnOpeningWindow") || Named(fn, "OnClosingWindow"))
     {
         bool open = Named(fn, "OnOpeningWindow");
@@ -203,7 +229,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     const float aspect = float(w) / h;
     const bool constrained = (view[0x30] & 1) != 0;
     if (!constrained) return;
-    static thread_local bool battle, picker, menu, field;
+    static thread_local bool battle, picker, menu, field, fittedUI;
     if (caller == scene.at)
     {
         available = min(5760, max(1920, int(1080.f * full.right / full.bottom + .5f)));
@@ -215,7 +241,18 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         bool active = stable && Named(actor,"BP_BattleMainCamera");
         bool selecting = Named(actor,"CharacterSelect_MainCamera");
         bool main = Named(actor,"BP_MainMenuCamera");
-        bool roaming = stable && Named(actor,"BP_FieldCamera_C");
+        bool roaming = stable && FollowingPlayer(actor);
+        // Name entry is preloaded even on a direct load. Bubbles use coordinates
+        // relative to the original camera rectangle while they are on screen.
+        bool fixed = Visible(LivePanel(nameIndex, "WB_EnterName_PC_C")) ||
+            Visible(LivePanel(normalIndex, "WB_SpeechBubble_Normal_C")) ||
+            Visible(LivePanel(shoutIndex, "WB_SpeechBubble_Shout_C")) ||
+            Visible(LivePanel(thinkIndex, "WB_SpeechBubble_Think_C"));
+        if (fixed != fittedUI)
+        {
+            fittedUI = fixed;
+            Log("Name or dialogue framing %s.", fixed ? "on" : "off");
+        }
         if (battle != active || picker != selecting || menu != main || field != roaming)
         {
             Log("Battle %d, fighter select %d, main menu %d, field %d.",active,selecting,main,roaming);
@@ -234,12 +271,12 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
                 Log("Shortcuts unavailable. Windows error %lu.", GetLastError());
                 if (focus) UnhookWindowsHookEx(focus);
             }
-            else { Log("Ctrl+U HUD, Ctrl+I prompts, Ctrl+Plus/Minus/0 battle FOV."); }
+            else { Log("Ctrl+U HUD, Ctrl+I prompts, Ctrl+Plus/Minus/0 gameplay FOV."); }
         }
         settings.Read();
     }
     // Use the same projection for world-space markers and the rendered scene.
-    const int fov = battle && !tutorial ? settings.fov : 100;
+    const int fov = (battle || field) && !tutorial && !fittedUI ? settings.fov : 100;
     if (fov != 100 && m[11] == 1 && m[15] == 0 && m[0] > 0 && m[5] > 0)
     {
         constexpr float maxHalfAngle = 1.52716f; // Keep the perspective below 175 degrees.
@@ -247,7 +284,8 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         m[0] *= adjusted / m[5];
         m[5] = adjusted;
     }
-    if (Found(layer) && caller == layer.at && !watchingTitle && !selection)
+    // The name entry parchment is anchored at the top left of a fixed 1920x1080 canvas.
+    if (Found(layer) && caller == layer.at && !watchingTitle && !selection && !fittedUI)
     {
         data->fitted = full;
         if (Found(rootWidget) && Found(childAt) && Found(translate))

@@ -38,7 +38,7 @@ struct Settings
             hud = h;
             ui = u;
             fov = percent;
-            Log("HUD %ls, UI %ls, battle FOV %d%%.", aspects[hud], aspects[ui], fov);
+            Log("HUD %ls, UI %ls, gameplay FOV %d%%.", aspects[hud], aspects[ui], fov);
         }
     }
 
@@ -50,6 +50,7 @@ struct Settings
 static Settings settings;
 static int available = 1920;
 static thread_local unsigned ctrl;
+static thread_local bool shortcutHeld[256]{};
 
 // Focus notifications are sent directly, outside the keyboard message queue.
 static LRESULT CALLBACK FocusChanged(int code, WPARAM operation, LPARAM data)
@@ -58,7 +59,10 @@ static LRESULT CALLBACK FocusChanged(int code, WPARAM operation, LPARAM data)
     {
         const auto& msg = *reinterpret_cast<const CWPSTRUCT*>(data);
         if (msg.message == WM_KILLFOCUS || (msg.message == WM_ACTIVATEAPP && !msg.wParam))
+        {
             ctrl = 0;
+            ZeroMemory(shortcutHeld, sizeof(shortcutHeld));
+        }
     }
     return CallNextHookEx(nullptr, code, operation, data);
 }
@@ -71,8 +75,19 @@ static LRESULT CALLBACK Controls(int code, WPARAM operation, LPARAM data)
         const WPARAM key = msg.wParam;
         const bool down = msg.message == WM_KEYDOWN;
         const bool up = msg.message == WM_KEYUP;
-        if ((down || up) && msg.hwnd && msg.hwnd == GetFocus() && msg.hwnd == GetActiveWindow())
+        if ((down || up) && key < _countof(shortcutHeld) && msg.hwnd &&
+            msg.hwnd == GetFocus() && msg.hwnd == GetActiveWindow() && !IsIconic(msg.hwnd))
         {
+            // Keep a remapped movement key out of the game for this entire press,
+            // even if Ctrl is released before the repeating key.
+            const bool repeat = down && (msg.lParam & (1L << 30));
+            if (shortcutHeld[key] && (up || repeat))
+            {
+                if (up) shortcutHeld[key] = false;
+                msg.message = WM_NULL;
+                return CallNextHookEx(nullptr, code, operation, data);
+            }
+            if (down && !repeat) shortcutHeld[key] = false;
             if (key == VK_CONTROL)
             {
                 unsigned side = msg.lParam & (1 << 24) ? 2 : 1;
@@ -83,7 +98,7 @@ static LRESULT CALLBACK Controls(int code, WPARAM operation, LPARAM data)
             const bool minus = key == VK_OEM_MINUS || key == VK_SUBTRACT;
             const bool reset = key == '0' || key == VK_NUMPAD0 ||
                 (key == VK_INSERT && ((msg.lParam >> 16) & 0x1ff) == 0x52);
-            if (down && ctrl && !(msg.lParam & (1L << 30)) &&
+            if (down && ctrl && !repeat &&
                 !(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
                 !(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
                 (key == 'U' || key == 'I' || plus || minus || reset))
@@ -106,6 +121,7 @@ static LRESULT CALLBACK Controls(int code, WPARAM operation, LPARAM data)
                 }
                 if (!saved) { Log("Could not save setting (Windows error %lu).", GetLastError()); }
                 settings.Read(true);
+                shortcutHeld[key] = true;
                 msg.message = WM_NULL;
             }
         }
