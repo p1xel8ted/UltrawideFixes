@@ -7,10 +7,16 @@ public class CanvasFit : MonoBehaviour
     private const string Hud = "InGameHud";
     private static readonly Il2CppStructArray<Vector3> Corners = new(4);
 
-    private readonly Dictionary<int, Vector2> _anchors = new();
-    private readonly Dictionary<int, Vector3> _sizes = new();
+    // The game can replace any one of these values before the next resize.
+    private readonly record struct Change(float Original, float Applied)
+    {
+        public bool CanRestore(float current) => Original != Applied && current == Applied;
+    }
+
+    private readonly Dictionary<int, (Change Left, Change Right)> _anchors = new();
+    private readonly Dictionary<int, (Change Position, Change Width)> _sizes = new();
     private RectTransform _rect;
-    private float _width, _hudAspect, _next;
+    private float _width, _height, _hudAspect, _next;
 
     private void Awake()
     {
@@ -25,12 +31,14 @@ public class CanvasFit : MonoBehaviour
 
         var width = _rect.rect.width;
         var height = _rect.rect.height;
-        if (height <= 0f) return;
+        if (width <= 0f || height <= 0f) return;
 
-        if (!Mathf.Approximately(width, _width) || !Mathf.Approximately(Patches.HudAspect, _hudAspect))
+        if (!Mathf.Approximately(width, _width) || !Mathf.Approximately(height, _height) ||
+            !Mathf.Approximately(Patches.HudAspect, _hudAspect))
         {
             PutBack();
             _width = width;
+            _height = height;
             _hudAspect = Patches.HudAspect;
         }
 
@@ -55,12 +63,8 @@ public class CanvasFit : MonoBehaviour
     {
         if (!child || _anchors.ContainsKey(child.GetInstanceID())) return;
 
-        var min = child.anchorMin;
-        var max = child.anchorMax;
-        _anchors[child.GetInstanceID()] = new Vector2(min.x, max.x);
-
         // A picture stretched across the whole canvas is a backdrop, bar or fade. Those stay full width.
-        if (max.x - min.x > 0.99f && child.GetComponent<Graphic>()) return;
+        if (child.anchorMax.x - child.anchorMin.x > 0.99f && child.GetComponent<Graphic>()) return;
 
         if (child.name == Hud)
         {
@@ -77,11 +81,18 @@ public class CanvasFit : MonoBehaviour
             mask.enabled = box < width - 1f;
         }
 
-        var margin = (1f - box / width) / 2f;
-        min.x = margin + min.x * (1f - 2f * margin);
-        max.x = margin + max.x * (1f - 2f * margin);
-        child.anchorMin = min;
-        child.anchorMax = max;
+        FitAnchors(child, (1f - box / width) / 2f);
+    }
+
+    private void FitAnchors(RectTransform item, float margin)
+    {
+        var min = item.anchorMin;
+        var max = item.anchorMax;
+        var left = margin + min.x * (1f - 2f * margin);
+        var right = margin + max.x * (1f - 2f * margin);
+        _anchors[item.GetInstanceID()] = (new(min.x, left), new(max.x, right));
+        if (min.x != left) item.anchorMin = new Vector2(left, min.y);
+        if (max.x != right) item.anchorMax = new Vector2(right, max.y);
     }
 
     // The KAZE letters are placed half a 16:9 screen in from the HUD's left edge. Hang them from its middle instead.
@@ -97,17 +108,11 @@ public class CanvasFit : MonoBehaviour
         var id = letters.GetInstanceID();
         if (_anchors.ContainsKey(id)) return;
 
-        var min = letters.anchorMin;
-        var max = letters.anchorMax;
         var position = letters.anchoredPosition;
-        _anchors[id] = new Vector2(min.x, max.x);
-        _sizes[id] = new Vector3(letters.sizeDelta.x, position.x, 0f);
-
-        position.x -= (0.5f - min.x) * designWidth;
-        min.x = max.x = 0.5f;
-        letters.anchorMin = min;
-        letters.anchorMax = max;
-        letters.anchoredPosition = position;
+        var x = position.x - (0.5f - letters.anchorMin.x) * designWidth;
+        FitAnchors(letters, 0.5f);
+        _sizes[id] = (new(position.x, x), default);
+        if (position.x != x) letters.anchoredPosition = new Vector2(x, position.y);
     }
 
     private void Widen(RectTransform item, float width, float box)
@@ -125,13 +130,11 @@ public class CanvasFit : MonoBehaviour
 
         var size = item.sizeDelta;
         var position = item.anchoredPosition;
-        _sizes[id] = new Vector3(size.x, position.x, 0f);
-
         var extra = (width - box) * item.rect.width / span;
-        size.x += extra;
-        position.x += (item.pivot.x - 0.5f) * extra;
-        item.sizeDelta = size;
-        item.anchoredPosition = position;
+        var x = position.x + (item.pivot.x - 0.5f) * extra;
+        _sizes[id] = (new(position.x, x), new(size.x, size.x + extra));
+        item.sizeDelta = new Vector2(size.x + extra, size.y);
+        if (position.x != x) item.anchoredPosition = new Vector2(x, position.y);
     }
 
     private void PutBack()
@@ -141,14 +144,18 @@ public class CanvasFit : MonoBehaviour
             var id = item.GetInstanceID();
             if (_anchors.TryGetValue(id, out var anchors))
             {
-                item.anchorMin = new Vector2(anchors.x, item.anchorMin.y);
-                item.anchorMax = new Vector2(anchors.y, item.anchorMax.y);
+                var min = item.anchorMin;
+                var max = item.anchorMax;
+                if (anchors.Left.CanRestore(min.x)) item.anchorMin = new Vector2(anchors.Left.Original, min.y);
+                if (anchors.Right.CanRestore(max.x)) item.anchorMax = new Vector2(anchors.Right.Original, max.y);
             }
 
             if (_sizes.TryGetValue(id, out var size))
             {
-                item.sizeDelta = new Vector2(size.x, item.sizeDelta.y);
-                item.anchoredPosition = new Vector2(size.y, item.anchoredPosition.y);
+                var delta = item.sizeDelta;
+                var position = item.anchoredPosition;
+                if (size.Width.CanRestore(delta.x)) item.sizeDelta = new Vector2(size.Width.Original, delta.y);
+                if (size.Position.CanRestore(position.x)) item.anchoredPosition = new Vector2(size.Position.Original, position.y);
             }
         }
 
