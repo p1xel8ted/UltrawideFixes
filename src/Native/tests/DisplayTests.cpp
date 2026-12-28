@@ -49,6 +49,48 @@ static Frame layout(Rect client, Rect viewport, Point mouse, Point ndc, bool spa
     return f;
 }
 
+static void resizeGeometry()
+{
+    const Rect canvas{0,0,1920,1080};
+    // Expected pixel bounds from the exact 16:9 fractions, before any rounding.
+    const struct { Rect client, bounds; } cases[] = {
+        {{0,0,1919,1080}, {0,0.28125,1919,1079.4375}},
+        {{0,0,1920,1080}, {0,0,1920,1080}},
+        {{0,0,1921,1080}, {0.5,0,1920,1080}},
+        {{0,0,1337,0}, {}},
+        {{0,0,1337,777}, {0,12.46875,1337,752.0625}},
+        {{31,17,720,1281}, {31,455,720,405}}
+    };
+    for (const auto& test : cases)
+    {
+        const Rect c = test.client;
+        const Mapping fit = fitted(c, canvas);
+        const Mapping span{canvas, c};
+        if (c.height == 0)
+        {
+            for (const Mapping& m : {fit, span})
+            {
+                assert(!m.valid() && !m.toPixels({480,810}).valid());
+                assert(!m.toReference({0,0}, Outside::Allow).valid());
+            }
+            std::puts("Zero height rejected for fit and span");
+            continue;
+        }
+        auto verify = [](const Mapping& m, Rect bounds)
+        {
+            check(m.toPixels({0,0}), bounds.x, bounds.y);
+            check(m.toPixels({1920,1080}), bounds.x + bounds.width, bounds.y + bounds.height);
+            const Point p = m.toPixels({480,810});
+            check(p, bounds.x + bounds.width / 4, bounds.y + bounds.height * 0.75);
+            check(m.toReference(p), 480, 810);
+        };
+        verify(fit, test.bounds);
+        verify(span, c);
+        std::printf("Fit %.0fx%.0f at %.5f,%.5f, span and inverse passed\n",
+            c.width, c.height, fit.pixels.x, fit.pixels.y);
+    }
+}
+
 static void geometry()
 {
     const Rect canvas{ 0, 0, 1920, 1080 };
@@ -160,6 +202,7 @@ static void diagnostics()
 int main()
 {
     geometry();
+    resizeGeometry();
     diagnostics();
     std::printf("NativeDisplay %zu-bit passed\n", sizeof(void*) * 8);
 }

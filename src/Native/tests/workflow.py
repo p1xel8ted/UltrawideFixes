@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,8 +14,9 @@ sys.path.insert(0, str(SRC / "Native/Unreal"))
 from test_slot import Fixture
 
 
-def run(*args, fails=False):
-    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def run(*args, fails=False, cwd=None, timeout=None, env=None):
+    result = subprocess.run(args, cwd=cwd, timeout=timeout, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
     print(result.stdout, flush=True)
     assert bool(result.returncode) == fails, args
     return result.stdout
@@ -42,7 +44,41 @@ def package(script, project, asi, mid):
     assert missing in run(*command, "--check", fails=True)
 
 
+def guarded_mvci(root):
+    # Only MVCI has this guard. The empty starter has its own disabled-state check.
+    installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer"
+    vs = run(installer / "vswhere.exe", "-latest", "-products", "*", "-requires",
+             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath")
+    setup = Path(vs.strip()) / "VC/Auxiliary/Build/vcvars64.bat"
+    mh = SRC / "MVCI/minhook/src"
+    sources = [SRC / "Native/tests/MVCIHost.cpp", mh / "buffer.c", mh / "hook.c",
+               mh / "trampoline.c", mh / "hde/hde64.c"]
+    run("cmd.exe", "/d", "/c", "call", setup, "&&", "cl", "/nologo", "/EHsc",
+        *sources, "/FeHost.exe", "user32.lib", "version.lib", cwd=root,
+        env={**os.environ, "PATH": str(installer) + os.pathsep + os.environ["PATH"]})
+    for case, path, evidence, allowed, installs in (
+        ("accepted", "Binaries/Win64/MVCI.exe", 1, 1, 1),
+        ("launcher", "MVCI.exe", 1, 0, 0),
+        ("renamed", "Binaries/Win64/Other.exe", 1, 0, 0),
+        ("missing", "Binaries/Win64/MVCI.exe", 0, 1, 0),
+    ):
+        exe = root / case / path
+        exe.parent.mkdir(parents=True)
+        shutil.copyfile(root / "Host.exe", exe)
+        print(f"MVCI host {case}", flush=True)
+        output = run(exe, case, cwd=exe.parent, timeout=10)
+        expected = (f"completed evidence={evidence} allowed={allowed} "
+                    f"installed={installs} count={installs}")
+        if output.splitlines() != ["started", expected]:
+            raise AssertionError(f"{case} expected startup and {expected}")
+        if case == "missing":
+            diagnostic = (exe.parent / "preflight.log").read_text()
+            print(diagnostic, flush=True)
+            assert 'host fixture skipped: "fixture" unavailable' in diagnostic
+
+
 def exercise(fixture, packager):
+    guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
     for folder in ("Native", "_Template", "MVCI/minhook"):
         shutil.copytree(SRC / folder, root / folder, ignore=shutil.ignore_patterns("bin", "__pycache__"))

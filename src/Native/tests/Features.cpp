@@ -31,6 +31,7 @@ static MH_STATUS Remove(void* at)
 #undef MH_RemoveHook
 
 void TestTargets();
+void TestStorage(void (*attempt)(BYTE*, BYTE*, bool));
 using Fn = int (*)();
 static Fn first, second, timing;
 __declspec(noinline) static int One() { return 1; }
@@ -50,6 +51,29 @@ static bool Undo(void* context)
 {
     events += *(char*)context;
     return true;
+}
+
+static void AttemptStorage(BYTE* left, BYTE* right, bool expected)
+{
+    const int before = creates;
+    char write = 'w';
+    Target action = { "action", "01", false, (BYTE*)&One, 1 };
+    assert(InstallFeature("shared storage", {
+        Detour(action, &ReplaceOne, &first),
+        { "write", true, &write, Apply, Undo },
+        Require("readable operands", left && right),
+        Require("same object", left == right)
+    }) == expected);
+    assert(creates - before == int(expected) && events == (expected ? "w" : ""));
+    assert(One() == (expected ? 11 : 1) && Clock() == 13);
+    printf("Storage %s: creates=%d writes=%zu clock=%d\n",
+        !left ? "invalid" : expected ? "shared" : "equal copy", creates - before, events.size(), Clock());
+    if (expected)
+    {
+        assert(MH_RemoveHook(action.at) == MH_OK);
+        first = nullptr;
+        events.clear();
+    }
 }
 
 int main()
@@ -81,6 +105,7 @@ int main()
         Detour(a, &ReplaceOne, &first), Require("operand", AddressIn(a, 1) != nullptr)
     }));
     assert(creates == 1 && One() == 1);
+    TestStorage(AttemptStorage);
 
     // The second creation collides with another feature. Its trampoline must survive.
     char x = 'x', y = 'y';

@@ -31,6 +31,46 @@ static void Point(BYTE* operand, BYTE* dest)
     memcpy(operand, &value, 4);
 }
 
+void TestStorage(void (*attempt)(BYTE*, BYTE*, bool))
+{
+    // Each reader has a distinct signature even when both operands are invalid.
+    alignas(DWORD) BYTE image[32] = {
+        0x8B, 0x05, 0, 0, 0, 0, 0x85, 0xC0,
+        0x8B, 0x0D, 0, 0, 0, 0, 0x85, 0xC9
+    };
+    g_base = image;
+    g_imageSize = sizeof(image);
+    const DWORD value = 1234;
+    BYTE* object = image + 16;
+    BYTE* copy = image + 20;
+    BYTE* shortRead = image + sizeof(image) - 1;
+    memcpy(object, &value, sizeof(value));
+    memcpy(copy, &value, sizeof(value));
+    for (BYTE* destination : { object, copy, shortRead })
+    {
+        const bool invalid = destination == shortRead;
+        Point(image + 2, invalid ? shortRead : object);
+        Point(image + 10, destination);
+        Target a = { "reader A", "8B 05 ? ? ? ? 85 C0" };
+        Target b = { "reader B", "8B 0D ? ? ? ? 85 C9" };
+        CountMatches(a, image, image + 16);
+        CountMatches(b, image, image + 16);
+        assert(Found(a) && Found(b) && a.at == image && b.at == image + 8);
+        BYTE* left = AddressIn(a, 2, sizeof(value));
+        BYTE* right = AddressIn(b, 2, sizeof(value));
+        if (invalid)
+        {
+            assert(!left && !right);
+        }
+        else
+        {
+            assert(left == object && right == destination);
+            assert(!memcmp(left, &value, sizeof(value)) && !memcmp(right, &value, sizeof(value)));
+        }
+        attempt(left, right, destination == object);
+    }
+}
+
 void TestTargets()
 {
     Check("? A1", { 0, 161 }, 1, 0);

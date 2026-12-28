@@ -4,6 +4,7 @@
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
 #include "../Native/NativeDisplay.h"
+#include "Host.h"
 
 #define FIX_VERSION "0.1.2"
 
@@ -579,10 +580,7 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
     {
-        // The small MVCI.exe in the game's top folder only starts this one.
-        char exe[MAX_PATH];
-        GetModuleFileNameA(nullptr, exe, MAX_PATH);
-        if (strstr(exe, "\\Binaries\\Win64\\") == nullptr || _stricmp(strrchr(exe, '\\') + 1, "MVCI.exe") != 0) return FALSE;
+        if (!IsMVCIHost()) return FALSE;
 
         DisableThreadLibraryCalls(module);
         Install(module);
