@@ -5,6 +5,7 @@
 #include <wincrypt.h>
 #include <intrin.h>
 #include "Projection.h"
+#include "MeterLayout.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -32,6 +33,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     NativeDisplay::Frame frame{};
     frame.client = { 0, 0, double(client.right), double(client.bottom) };
     frame.viewport = { double(after.left), double(after.top), after.width(), after.height() };
+    Meters::Fit(static_cast<BYTE*>(player), frame);
     static thread_local bool expanded;
     if (display.report(frame, Log) || expanded != changed)
     {
@@ -105,7 +107,7 @@ static bool Offline()
     return offline;
 }
 
-static bool MatchingGame()
+static bool MatchingGame(char (&verifiedHash)[65])
 {
     wchar_t path[MAX_PATH];
     DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -133,10 +135,34 @@ static bool MatchingGame()
     };
     ok = ok && feof(file) && !ferror(file) && CryptGetHashParam(hash, HP_HASHVAL, digest, &size, 0)
          && size == sizeof(expected) && !memcmp(digest, expected, size);
+    if (ok)
+    {
+        for (size_t i = 0; i < sizeof(digest); ++i)
+            sprintf_s(verifiedHash + i * 2, 65 - i * 2, "%02x", unsigned(digest[i]));
+    }
     if (hash) CryptDestroyHash(hash);
     if (provider) CryptReleaseContext(provider, 0);
     fclose(file);
     return ok;
+}
+
+static bool ProjectionCode(BYTE* at)
+{
+    // The original .text section has the code flag only. Its live pages
+    // acquire execute permission as the game starts.
+    MEMORY_BASIC_INFORMATION page{};
+    if (!VirtualQuery(at, &page, sizeof(page)) || page.AllocationBase != g_base ||
+        !(page.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) ||
+        at + 32 > static_cast<BYTE*>(page.BaseAddress) + page.RegionSize) return false;
+    auto headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
+    auto section = IMAGE_FIRST_SECTION(headers);
+    for (int i = 0; i < headers->FileHeader.NumberOfSections; ++i, ++section)
+    {
+        auto start = g_base + section->VirtualAddress;
+        if ((section->Characteristics & IMAGE_SCN_CNT_CODE) && !memcmp(section->Name, ".text\0\0\0", 8) &&
+            at >= start && at + 32 <= start + section->Misc.VirtualSize) return true;
+    }
+    return false;
 }
 
 static BOOL CALLBACK FindWindowForGame(HWND candidate, LPARAM)
@@ -156,7 +182,8 @@ static DWORD WINAPI Start(void* module)
     g_base = (BYTE*)GetModuleHandleW(nullptr);
     Log("2XKO Offline 0.1.0 " __DATE__ " " __TIME__);
     LogGameAndSystem();
-    if (!MatchingGame())
+    char verifiedHash[65]{};
+    if (!MatchingGame(verifiedHash))
     {
         Log("Expected 2XKO 1.3.3. No changes made.");
         return 0;
@@ -187,9 +214,7 @@ static DWORD WINAPI Start(void* module)
         Sleep(100);
         if (!window) EnumWindows(FindWindowForGame, 0);
         if (!window || !ReadableImageRange(rva, 32)) continue;
-        MEMORY_BASIC_INFORMATION page{};
-        if (!VirtualQuery(g_base + rva, &page, sizeof(page)) || page.AllocationBase != g_base ||
-            !(page.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) continue;
+        if (!ProjectionCode(g_base + rva)) continue;
         CountMatches(entry, g_base + rva, g_base + rva + 32);
         break;
     }
@@ -209,6 +234,11 @@ static DWORD WINAPI Start(void* module)
     {
         memcpy(localTable, stock, sizeof(localTable));
         localTable[0x370/8] = (void*)Project;
+        Meters::enabled = Meters::slots.bind(entry, [&](BYTE* at, const char* moduleName, const char* hash) {
+            return !_stricmp(moduleName, "Lion-Win64-Shipping.exe") && !_stricmp(hash, verifiedHash) &&
+                at == g_base + 0x39C51E0 && at == stock[0x370/8] && ProjectionCode(at) &&
+                ReadableImageRange(0xAFA0800, 16);
+        }, Log);
     }
     if (!InstallFeature("Fighter and stage framing", {
         Require(unwind), Require(entry), Require(callback), Require("LocalPlayer layout", layout),
