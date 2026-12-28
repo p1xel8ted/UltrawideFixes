@@ -28,17 +28,51 @@ class Synthetic(unittest.TestCase):
             return report
 
 
+# Synthetic straight road. Each position sample covers one tick, including stops.
+# Observer records are separate from wagon telemetry. Keep repeated calls intact.
+ROUTES = {
+    "1920x1080": (90, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 12]),
+    "1920x1200": (94, [0, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+    "3200x600": (92, [0, 1, 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 10, 11, 12]),
+}
+OBSERVATIONS = {
+    "1920x1080": [(92, "load"), (93, "visible"), (96, "SetSpawned")],
+    "1920x1200": [(97, "load"), (98, "visible"), (104, "SetSpawned")],
+    "3200x600": [(92, "load"), (95, "visible"), (100, "SetSpawned")],
+}
+
+
+def replay(size, observations):
+    start, positions = ROUTES[size]
+    samples = list(enumerate(positions, start))
+    # Synthetic stock range and half-second interval at 8 ticks/s, phase zero.
+    camp, stock_range, interval = 10, 4, 4
+    cue = next(t for t, z in samples if abs(camp - z) <= stock_range and t % interval == 0)
+    oak = next(t for t, z in samples if z == 3)
+    bridge = next(t for t, z in samples if z == 12 and positions[t - start - 1] < z)
+    loaded = next(t for t, event in observations if event == "load")
+    print("SYNTHETIC", size, "start", start, "positions", positions, "observations", observations,
+          "load position", positions[loaded - start], "oak", oak, "stock cue", cue, "bridge", bridge)
+    return dict(kind="synthetic", build="test1", fix="candidate", route="seed7-left",
+                landmark="oak", camp="first", beyond="bridge", single_player=True, size=size,
+                source="synthetic-" + size, forced=False, complete=True,
+                scenery_tick=oak, visible=loaded <= oak and (oak, "visible") in observations,
+                cue_tick=cue, spawn_ticks=[t for t, event in observations if event == "SetSpawned"],
+                continued_tick=bridge)
+
+
 class RoadNormal(Synthetic):
     def setUp(self):
-        self.runs = [
-            dict(kind="synthetic", build="test1", fix="candidate", route="seed7-left",
-                 landmark="oak", camp="first", beyond="bridge", single_player=True, size=size,
-                 source="synthetic-" + size, forced=False, complete=True,
-                 scenery_tick=30, visible=True, cue_tick=t, spawn_ticks=[t], continued_tick=200)
-            for size, t in zip(("1920x1080", "1920x1200", "3200x600"), (100, 105, 103))
-        ]
+        self.runs = [replay(size, OBSERVATIONS[size]) for size in ROUTES]
 
     def test_matched_natural_sequence_model(self):
+        load_positions = []
+        for size, (start, positions) in ROUTES.items():
+            self.assertEqual(list(dict.fromkeys(positions)), list(range(13)))
+            self.assertEqual(positions, sorted(positions))
+            load = next(t for t, event in OBSERVATIONS[size] if event == "load")
+            load_positions.append(positions[load - start])
+        self.assertEqual(load_positions, [2, 2, 0])
         report = self.check(0, self.runs)
         self.assertEqual(report["comparison"], "match")
         self.assertEqual(set(report["runs"]), {"16:9", "16:10", "48:9"})
@@ -48,14 +82,26 @@ class RoadFailure(Synthetic):
     setUp = RoadNormal.setUp
 
     def test_early_repeated_missing_late_with_visible_scenery(self):
-        for events in ([99], [103, 104], [], [107]):
-            self.runs[2]["spawn_ticks"] = events
-            result = self.check(1, self.runs)["runs"]["48:9"]
-            self.assertEqual(result["scenery"], "pass")
-            self.assertEqual(result["progression"], "failed")
+        size = "3200x600"
+        *scenery, spawn = OBSERVATIONS[size]
+        t, event = spawn
+        for name, events in {
+            "early in range but off interval": [(t - 1, event)],
+            "early on interval but out of range": [(t - 4, event)],
+            "repeated": [spawn, (t + 1, event)],
+            "missing": [],
+            "late": [(t + 1, event)],
+        }.items():
+            with self.subTest(name=name):
+                changed = replay(size, scenery + events)
+                self.assertEqual(changed, {**self.runs[2], "spawn_ticks": [tick for tick, _ in events]})
+                result = self.check(1, [*self.runs[:2], changed])["runs"]["48:9"]
+                self.assertEqual(result["scenery"], "pass")
+                self.assertEqual(result["progression"], "failed")
 
     def test_invisible_reference(self):
-        self.runs[0]["visible"] = False
+        size = "1920x1080"
+        self.runs[0] = replay(size, [obs for obs in OBSERVATIONS[size] if obs[1] != "visible"])
         self.assertEqual(self.check(1, self.runs)["runs"]["16:9"]["scenery"], "failed")
 
     def test_ineligible(self):
@@ -64,7 +110,7 @@ class RoadFailure(Synthetic):
         for key, value in dict(forced=True, complete=False, single_player=False, route="other",
                                build="test2", fix="new", landmark="other", camp="second", beyond="fork",
                                size="3200x600", source="synthetic-3200x600", cue_tick=None,
-                               continued_tick=105, visible=1, spawn_ticks=[True]).items():
+                               continued_tick=self.runs[1]["cue_tick"], visible=1, spawn_ticks=[True]).items():
             with self.subTest(key=key):
                 self.check(2, [self.runs[0], {**self.runs[1], key: value}, self.runs[2]])
 
