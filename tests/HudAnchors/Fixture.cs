@@ -163,6 +163,38 @@ public static class Fixture
             Menu menu = null;
             failures += Exercise("Voidwrought", selfTest, root => Voidwrought.Patches.Menu_Start(menu = new(new(root))),
                 () => Voidwrought.Patches.Menu_Open(menu), () => { expand.Value = true; expand.Notify(); });
+
+            // The menu header stretches along the top of the canvas. Discover it on a later open.
+            var header = new RectTransform { name = "Header", anchorMin = new(0, 1), anchorMax = new(1, 1), sizeDelta = NewSize };
+            menu.canvas.transform.Add(header);
+            void VerifyHeader(string step, Vector2 min, Vector2 max)
+            {
+                var actual = new State(header.anchorMin, header.anchorMax, header.sizeDelta);
+                var expected = new State(min, max, NewSize);
+                var error = Check(actual, expected);
+                if (error != Error.None) { failures++; }
+                Console.WriteLine($"{(error == Error.None ? "PASS" : "FAIL")} Voidwrought {step} {actual}" +
+                    (error == Error.None ? "" : $" {error}, expected {expected}"));
+            }
+
+            Voidwrought.Patches.Menu_Open(menu);
+            VerifyHeader("expanded", new(0, 1), new(1, 1));
+            header.anchorMin.x = .2f;
+            expand.Value = false;
+            expand.Notify();
+            header.anchorMax = new(.8f, .9f);
+            for (int i = 0; i < 5; i++) { Voidwrought.Patches.Menu_Open(menu); }
+            VerifyHeader("right edge and repeated opens", new(.4f, 1), new(.6f, .9f));
+            Display.main = new(1920, 1080);
+            Voidwrought.Patches.Menu_Open(menu);
+            VerifyHeader("native aspect", new(.2f, 1), new(.8f, .9f));
+            Display.main = new(3200, 600);
+            Voidwrought.Patches.Menu_Open(menu);
+            VerifyHeader("wide again", new(.4f, 1), new(.6f, .9f));
+            header.anchorMax = new(.95f, 1);
+            expand.Value = true;
+            expand.Notify();
+            VerifyHeader("write just before restore", new(.2f, 1), new(.95f, 1));
         }
         Console.WriteLine($"{(selfTest ? "Detector self-test" : "Strict production check")}: {failures} failures");
         return failures == 0 ? 0 : 1;

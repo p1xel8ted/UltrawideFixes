@@ -13,7 +13,7 @@ public static class Patches
     private const string SettingsCanvas = "Settings";
     private static readonly List<Canvas> MenuCanvases = [];
     private static Canvas HudCanvas { get; set; }
-    private static readonly Dictionary<RectTransform, (Vector2 min, Vector2 max)> OriginalAnchors = [];
+    private static readonly Dictionary<RectTransform, (float min, float max, float fittedMin, float fittedMax)> OriginalAnchors = [];
 
     // The HUD canvas also holds the shop, excavation and teleport screens, so those follow the menu option.
     private static bool IsMenuPart(string name) => name.Contains("Menu") || name.Contains("Map") || name.Contains("Shop");
@@ -44,15 +44,31 @@ public static class Patches
     {
         if (child is not RectTransform rect) return;
 
-        if (!OriginalAnchors.TryGetValue(rect, out var original))
+        var min = rect.anchorMin.x;
+        var max = rect.anchorMax.x;
+        // Only undo an edge if it still has the value we wrote. The game can change either edge independently.
+        if (OriginalAnchors.TryGetValue(rect, out var previous))
         {
-            original = (rect.anchorMin, rect.anchorMax);
-            OriginalAnchors[rect] = original;
+            if (min == previous.fittedMin) { min = previous.min; }
+            if (max == previous.fittedMax) { max = previous.max; }
         }
 
-        var share = Mathf.Min(1f, 16f / 9f / ((float)Plugin.MainWidth / Plugin.MainHeight));
-        rect.anchorMin = constrain ? original.min with { x = 0.5f + (original.min.x - 0.5f) * share } : original.min;
-        rect.anchorMax = constrain ? original.max with { x = 0.5f + (original.max.x - 0.5f) * share } : original.max;
+        var share = constrain ? 16f / 9f / ((float)Plugin.MainWidth / Plugin.MainHeight) : 1f;
+        if (share < 1f)
+        {
+            var fittedMin = 0.5f + (min - 0.5f) * share;
+            var fittedMax = 0.5f + (max - 0.5f) * share;
+            OriginalAnchors[rect] = (min, max, fittedMin, fittedMax);
+            min = fittedMin;
+            max = fittedMax;
+        }
+        else
+        {
+            OriginalAnchors.Remove(rect);
+        }
+
+        if (rect.anchorMin.x != min) { rect.anchorMin = rect.anchorMin with { x = min }; }
+        if (rect.anchorMax.x != max) { rect.anchorMax = rect.anchorMax with { x = max }; }
     }
 
     private static void AddMenuCanvas(Canvas canvas)
