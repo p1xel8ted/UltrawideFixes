@@ -1,0 +1,165 @@
+// Synthetic native draw/input hook. Build in a temporary directory with either
+// x86 or x64 MSVC: cl /EHsc /W4 /WX /std:c++14 DisplayTests.cpp && .\DisplayTests.exe
+#include <windows.h>
+#include "../NativeDisplay.h"
+#include <cassert>
+#include <cstdarg>
+#include <cstdio>
+#include <string>
+
+using namespace NativeDisplay;
+
+static std::string output;
+static void Log(const char* format, ...)
+{
+    char line[2048];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    output += line;
+    output += '\n';
+}
+
+static void check(Point result, double x, double y)
+{
+    assert(result.valid() && std::abs(result.x - x) < 1e-8 && std::abs(result.y - y) < 1e-8);
+}
+
+// Pass current observations from the game. Keep its own per-widget choice of
+// fitted vs spanning menus, including fighting-game intros and backgrounds.
+// Only write valid results. Unknown observations stay empty each frame.
+static Frame layout(Rect client, Rect viewport, Point mouse, Point ndc, bool spanMenu)
+{
+    Frame f{};
+    f.client = client;
+    if (!client.valid()) return f;
+    f.viewport = viewport;
+    f.hud = fitted(client, { 0, 0, 1920, 1080 });
+    const Rect menuCanvas{ 10, 20, 1440, 1080 };
+    f.menu = spanMenu ? Mapping{ menuCanvas, client } : fitted(client, menuCanvas);
+    f.input = mouse;
+    f.inputReference = f.menu.toReference(mouse);
+    f.projected = project(viewport, ndc);
+    // Only for a marker drawn by the fitted HUD parent. Offset and scale
+    // are removed here once. Drawing directly in client pixels uses projected.
+    const Point local = f.hud.toReference(f.projected, Outside::Allow);
+    f.drawn = f.hud.toPixels(local);
+    if (f.drawn.valid()) { f.markerBounds = { f.drawn.x - 5, f.drawn.y - 5, 10, 10 }; }
+    return f;
+}
+
+static void geometry()
+{
+    const Rect canvas{ 0, 0, 1920, 1080 };
+    const Rect clients[] = {
+        { 0, 0, 1920, 1200 }, { 0, 0, 1920, 1080 }, { 0, 0, 2520, 1080 },
+        { 0, 0, 5120, 1440 }, { 0, 0, 5760, 1080 }, { 0, 0, 2560, 1080 },
+        { 0, 0, 5120, 2160 }, canvas
+    };
+    const Point offsets[] = { {0,60}, {0,0}, {300,0}, {1280,0}, {1920,0}, {320,0}, {640,0}, {0,0} };
+    for (int repeat = 0; repeat < 20; ++repeat)
+    {
+        for (size_t i = 0; i < _countof(clients); ++i)
+        {
+            const Rect c = clients[i];
+            const Mapping m = fitted(c, canvas);
+            check(m.toPixels({0,0}), offsets[i].x, offsets[i].y);
+            check(m.toPixels({1920,1080}), c.width - offsets[i].x, c.height - offsets[i].y);
+            check(m.toReference(m.toPixels({123.5,810})), 123.5, 810);
+            const Mapping fade{ canvas, c };
+            check(fade.toPixels({1920,1080}), c.width, c.height);
+        }
+    }
+    const Rect c{ 25, 50, 2560, 1080 };
+    const Rect v{ 125, 100, 2360, 980 };
+    const Frame f = layout(c, v, {585,50}, {-1,1}, false);
+    check(f.projected, 125, 100);
+    check(f.drawn, 125, 100);
+    check(f.inputReference, 10, 20);
+    check(f.menu.toPixels({730,560}), 1305, 590);
+    check(f.hud.toReference(f.projected, Outside::Allow), -220, 50);
+    assert(!f.menu.toReference({584,50}).valid());
+    check(f.menu.toReference({584,2000}, Outside::Clamp), 10, 1100);
+    check(layout(c, v, {25,50}, {1,-1}, true).inputReference, 10, 20);
+    check(project(v, {1,-1}), 2485, 1080);
+    const auto tall = fitted({0,0,1920,1200}, canvas);
+    assert(!tall.toReference({100,59}).valid());
+    check(tall.toReference({100,59}, Outside::Allow), 100, -1);
+    for (Rect bad : { Rect{}, Rect{0,0,0,100}, Rect{0,0,2,-1}, Rect{0,0,INFINITY,1}, Rect{0,0,1,NAN} })
+    {
+        assert(!fitted(bad, canvas).valid() && !fitted(c, bad).valid());
+        assert(!project(bad, {0,0}).valid());
+        assert(!layout(bad, v, {0,0}, {0,0}, true).drawn.valid());
+    }
+    assert(!c.fit(NAN).valid() && !c.fit(0).valid());
+    assert(!f.menu.toReference({}, Outside::Clamp).valid());
+    assert(!layout(c, {}, {585,50}, {0,0}, false).drawn.valid());
+}
+
+static void diagnostics()
+{
+    Diagnostics log;
+    Frame f{};
+    assert(log.report(f, Log) && !log.report(f, Log));
+    assert(output.find("Capture target unknown") != std::string::npos);
+    ++f.rebuild;
+    assert(log.report(f, Log));
+    f.client = {0,0,0,0};
+    assert(log.report(f, Log) && output.find("Client invalid") != std::string::npos);
+    const Rect client{0,0,2560,1080};
+    f = layout(client, client, {1280,540}, {0,0}, false);
+    f.rebuild = 1;
+    assert(log.report(f, Log));
+    ++f.rebuild;
+    assert(log.report(f, Log));
+    f.render = client;
+    assert(log.report(f, Log));
+    f.capture = {0,0,640,360};
+    assert(log.report(f, Log));
+    f.clip = {200,0,2160,1080};
+    assert(log.report(f, Log));
+    f.scissor = {100,0,2360,1080};
+    assert(log.report(f, Log));
+    output.clear();
+    auto move = [&](double x)
+    {
+        f.drawn.x = f.projected.x = x;
+        f.markerBounds.x = x - 5;
+        return log.report(f, Log);
+    };
+    for (int i = 1280; i > 325; --i) { assert(!move(i)); }
+    assert(output.empty());
+    assert(move(324) && !move(323)); // HUD cuts the icon before its centre crosses.
+    assert(move(319) && !move(310));
+    assert(move(204) && move(199)); // clip
+    assert(move(104) && move(99));  // scissor
+    assert(move(4) && move(-1));    // viewport
+    assert(move(1280));
+    assert(output.find("Projected pixels (324.000 540.000)") != std::string::npos);
+    f.drawn.x += 0.5;
+    assert(!log.report(f, Log));
+    f.drawn.x += 2;
+    assert(log.report(f, Log));
+    f.drawn.x += 10;
+    assert(!log.report(f, Log));
+    f.drawn = f.projected;
+    assert(log.report(f, Log));
+    f.input.x = 1200;
+    f.inputReference = f.menu.toReference(f.input);
+    assert(!log.report(f, Log));
+    f.input.x = 500;
+    f.inputReference = f.menu.toReference(f.input);
+    assert(log.report(f, Log) && !log.report(f, Log));
+    f.client = {0,0,5120,2160};
+    assert(log.report(f, Log));
+    f.client = client;
+    assert(log.report(f, Log));
+}
+
+int main()
+{
+    geometry();
+    diagnostics();
+    std::printf("NativeDisplay %zu-bit passed\n", sizeof(void*) * 8);
+}
