@@ -30,12 +30,7 @@ struct View
 
 static DWORD WINAPI Start(void* module)
 {
-    DWORD length = GetModuleFileNameA((HMODULE)module, g_logPath, MAX_PATH);
-    if (!length || length >= MAX_PATH) return 0;
-    char* ext = strrchr(g_logPath, '.');
-    if (!ext || _stricmp(ext, ".asi")) return 0;
-    strcpy_s(ext, MAX_PATH - (ext - g_logPath), ".log");
-    DeleteFileA(g_logPath);
+    if (!StartLog((HMODULE)module)) return 0;
     Log("__Name__ development build " __DATE__);
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     LogGameAndSystem();

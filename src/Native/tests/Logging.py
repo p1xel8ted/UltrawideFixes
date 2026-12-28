@@ -1,0 +1,120 @@
+"""Run the inactive ASI in disposable x86 and x64 host processes."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+SRC = Path(__file__).resolve().parents[2]
+
+
+def build(root, bits):
+    arch = "x86" if bits == 32 else "x64"
+    print(f"Building {arch} starter", flush=True)
+    installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer"
+    vs = subprocess.check_output([installer / "vswhere.exe", "-latest", "-products", "*", "-requires",
+                                  "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                                  "-property", "installationPath"], text=True).strip()
+    setup = Path(vs) / f"VC/Auxiliary/Build/vcvars{bits}.bat"
+    (root / "Host.cpp").write_text("""
+#include "Native/NativeLog.h"
+int main(int argc, char** argv)
+{
+    if (argc != 3 || StartLog(GetModuleHandleW(nullptr))) return 1;
+    HMODULE module = LoadLibraryA(argv[1]);
+    if (!module) return 2;
+    auto finish = (int (*)(const char*))GetProcAddress(module, "Finish");
+    if (!finish || finish(argv[2])) return 3;
+    puts("completed");
+    fflush(stdout);
+    getchar();
+}
+""")
+    subprocess.run(["cmd", "/d", "/c", "call", setup, "&&", "cl", "/nologo", "Host.cpp"],
+                   cwd=root, check=True, env={**os.environ, "PATH": str(installer) + os.pathsep + os.environ["PATH"]})
+    subprocess.run(["pwsh", "-NoProfile", "-File", root / "new-fix.ps1",
+                    "-Name", "Scratch", "-Native", arch], check=True)
+    project = root / "Scratch"
+    # Let the host wait for the actual startup thread even if file logging failed.
+    code = project / "dllmain.cpp"
+    source = code.read_text().replace("BOOL WINAPI DllMain", "static HANDLE worker;\nBOOL WINAPI DllMain")
+    source = source.replace("CloseHandle(thread);", "worker = thread;")
+    code.write_text(source + """
+extern "C" __declspec(dllexport) int Finish(const char* marker)
+{
+    if (WaitForSingleObject(worker, 5000) != WAIT_OBJECT_0) return 1;
+    CloseHandle(worker);
+    Log("session %s", marker);
+    return 0;
+}
+""")
+    subprocess.run(["pwsh", "-NoProfile", "-File", project / "build.ps1"], check=True)
+    return project / "bin/Scratch.Ultrawide.asi"
+
+
+def exercise(root, asi):
+    log = asi.with_suffix(".log")
+    backup = log.with_suffix(".log.bak")
+    sentinel = log.with_suffix(".other.log")
+    sentinel.write_bytes(b"unrelated")
+    initial = set(asi.parent.iterdir())
+
+    def launch(marker, module=asi):
+        result = subprocess.run([root / "Host.exe", module, marker], input="", text=True,
+                                capture_output=True, timeout=10, check=True)
+        assert result.stdout.strip() == "completed"
+        assert sentinel.read_bytes() == b"unrelated"
+        assert set(asi.parent.iterdir()) <= initial | {log, backup}
+
+    previous = None
+    for marker in ("one", "two", "three"):
+        launch(marker)
+        current = log.read_bytes()
+        assert b"No verified targets" in current and current.count(b"session ") == 1
+        assert current.endswith(f"session {marker}\r\n".encode())
+        assert str(root).encode() not in current
+        assert (backup.read_bytes() if backup.exists() else None) == previous
+        print(f"PASS current={marker}, previous={previous.split()[-1].decode() if previous else 'none'}")
+        previous = current
+
+    originals = log.read_bytes(), backup.read_bytes()
+    with backup.open("rb"):
+        launch("locked")
+    assert originals == (log.read_bytes(), backup.read_bytes())
+    print("PASS locked backup: startup completed, both logs and sentinel unchanged")
+
+    with subprocess.Popen([root / "Host.exe", asi, "owner"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as owner:
+        try:
+            assert owner.stdout.readline().strip() == "completed"
+            active = log.read_bytes()
+            assert active.endswith(b"session owner\r\n")
+            launch("contender")
+            assert (log.read_bytes(), backup.read_bytes()) == (active, originals[0])
+        finally:
+            owner.communicate("", timeout=10)
+        assert owner.returncode == 0
+    print("PASS concurrent launch: owner and backup unchanged, contender completed")
+
+    renamed = asi.with_suffix(".dll")
+    shutil.copyfile(asi, renamed)
+    initial.add(renamed)
+    launch("invalid", renamed)
+    assert (log.read_bytes(), backup.read_bytes()) == (active, originals[0])
+    print("PASS non-ASI module: no writes")
+
+    backup.unlink()
+    backup.mkdir()
+    launch("directory")
+    assert log.read_bytes() == active and backup.is_dir()
+    print("PASS backup is a directory: current log and directory preserved")
+
+
+if __name__ == "__main__":
+    for bits in (32, 64):
+        with tempfile.TemporaryDirectory(prefix="native logs ") as folder:
+            root = Path(folder)
+            for item in ("Native", "_Template/Native", "MVCI/minhook"):
+                shutil.copytree(SRC / item, root / item)
+            shutil.copy(SRC / "new-fix.ps1", root)
+            exercise(root, build(root, bits))
