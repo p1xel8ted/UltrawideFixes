@@ -20,24 +20,31 @@ static Name names[] = {
 };
 struct Object { BYTE pad[16]; BYTE* type; int name; };
 struct Anchors { float left, top, right, bottom; };
+struct Child { Object object; BYTE pad[0x30 - sizeof(Object)]; BYTE* slot; };
+struct Slate { BYTE pad[0x80]; Anchors anchors; };
 struct Slot
 {
     Object object;
-    BYTE pad[0x30 - sizeof(Object)];
+    BYTE pad[0x28 - sizeof(Object)];
+    BYTE* parent;
     BYTE* child;
-    BYTE gap[8];
+    BYTE gap[16];
     Anchors anchors;
     int writes;
+    BYTE gap2[12];
+    Slate* live;
 };
+static_assert(offsetof(Slot, live) == 0x68 && offsetof(Slate, anchors) == 0x80);
 static_assert(offsetof(Object, name) == 0x18 && offsetof(Slot, child) == 0x30);
-static_assert(offsetof(Slot, anchors) == 0x40 && offsetof(Slot, writes) == 0x50);
+static_assert(offsetof(Slot, anchors) == 0x48 && offsetof(Slot, writes) == 0x58);
 
 static Object types[3];
 struct Group
 {
     alignas(8) BYTE widget[0x198]{}, tree[0x30]{}, root[0x128]{};
-    Object children[4]{};
+    Child children[4]{};
     Slot slots[4]{};
+    Slate live[4]{};
     BYTE* entries[4]{};
 
     Group()
@@ -47,9 +54,13 @@ struct Group
         *(BYTE**)(tree + 0x28) = root;
         *(BYTE**)(root + 0x10) = (BYTE*)&types[1];
         *(BYTE***)(root + 0x118) = entries;
+        *(int*)(root + 0x124) = 4;
         for (int i = 0; i < 4; ++i)
         {
-            children[i].name = 3 + i;
+            children[i].object.name = 3 + i;
+            slots[i].parent = root;
+            slots[i].live = &live[i];
+            children[i].slot = (BYTE*)&slots[i];
             slots[i].object.type = (BYTE*)&types[2];
             slots[i].child = (BYTE*)&children[i];
         }
@@ -62,7 +73,7 @@ struct Layout
 {
     float left, right; // root in client pixels
     float inset[3];    // child anchors relative to root width
-    int writes;
+    int writes, restores;
 };
 
 static Layout Place(Group& group, int width, int missing, bool setter)
@@ -71,9 +82,11 @@ static Layout Place(Group& group, int width, int missing, bool setter)
     g_windowHeight = 1080;
     SetSlotAnchors.at = setter ? (BYTE*)&MockSetter : nullptr;
     SetSlotAnchors.matches = setter ? 1 : 0;
+    float before[4]{};
     int count = 0;
     for (int i : { 3, 2, 0, 1 })
     {
+        before[i] = group.slots[i].anchors.left;
         group.slots[i].writes = 0;
         if (i != missing) group.entries[count++] = (BYTE*)&group.slots[i];
     }
@@ -86,10 +99,16 @@ static Layout Place(Group& group, int width, int missing, bool setter)
     {
         const Slot& slot = group.slots[i];
         const Anchors& a = slot.anchors;
+        if (slot.live) RequireTest(!memcmp(&a, &slot.live->anchors, sizeof(a)), "Slate disagrees with saved anchors");
         RequireTest(Near(a.left, a.right) && a.top == 0 && a.bottom == 0, "child extent");
         if (i == missing || i == 3) RequireTest(!slot.writes, "absent control or footer written");
         if (i < 3) result.inset[i] = a.left;
-        result.writes += slot.writes;
+        if (missing >= 0 && i != missing && i < 3 && before[i] != 0)
+        {
+            RequireTest(setter && slot.writes == 1 && a.left == 0, "retained inset not restored exactly once");
+            ++result.restores;
+        }
+        else result.writes += slot.writes;
     }
     return result;
 }
@@ -126,6 +145,74 @@ static void Controls()
     puts("PASS detector controls: clean, stale, split cursor, split panels, absent, subset write");
 }
 
+static void Adverse()
+{
+    Group group;
+    Place(group, 5760, -1, false);
+    SetSlotAnchors.at = (BYTE*)&MockSetter;
+    SetSlotAnchors.matches = 2;
+    RequireTest(!PlaceTrainingControls(group.widget, .25f), "ambiguous setter accepted");
+    BYTE invalid[32]{};
+    SetSlotAnchors.matches = 1;
+    SetSlotAnchors.at = invalid;
+    RequireTest(!PlaceTrainingControls(group.widget, .25f), "invalid displacement accepted");
+    for (const Slot& slot : group.slots) RequireTest(!slot.writes, "invalid target wrote");
+
+    group.slots[1].live = nullptr;
+    Place(group, 5760, -1, true);
+    group.children[1].slot = nullptr;
+    Layout detached = Place(group, 3840, -1, true);
+    RequireTest(Near(detached.left, 960) && detached.writes == 2 && !group.slots[1].writes &&
+        !detached.inset[0] && !detached.inset[2], "detached child rollback");
+    group.children[1].slot = (BYTE*)&group.slots[1];
+    Place(group, 5760, -1, true);
+    group.slots[1].parent = nullptr;
+    RequireTest(!PlaceTrainingControls(group.widget, .25f) && !group.slots[1].writes, "wrong parent");
+    group.slots[1].parent = group.root;
+    Place(group, 5760, -1, true);
+    group.slots[1].anchors = { .1f, 0, .1f, 0 };
+    Layout changed = Place(group, 3840, -1, true);
+    RequireTest(Near(changed.left, 960) && !group.slots[1].writes && Near(changed.inset[1], .1f) &&
+        !changed.inset[0] && !changed.inset[2], "later game write overwritten");
+    group.slots[1].anchors = {};
+    RequireTest(Place(group, 3840, -1, true).writes == 3, "recovery after game reset");
+    group.children[3].object.name = 3;
+    Layout duplicate = Place(group, 3840, -1, true);
+    RequireTest(Near(duplicate.left, 960) && duplicate.writes == 3 &&
+        !duplicate.inset[0] && !duplicate.inset[1] && !duplicate.inset[2], "duplicate group");
+    group.children[3].object.name = 6;
+    Place(group, 5760, -1, true);
+    group.entries[0] = (BYTE*)&group.slots[0];
+    *(int*)(group.root + 0x120) = 1;
+    RequireTest(!PlaceTrainingControls(group.widget, .25f) && !group.slots[0].anchors.left &&
+        group.slots[1].anchors.left && group.slots[2].anchors.left, "single retained control");
+    RequireTest(Place(group, 3840, -1, true).writes == 3, "recovery after single control");
+    Group unrelated;
+    static Object other{};
+    other.name = 6;
+    *(BYTE**)(unrelated.widget + 0x10) = (BYTE*)&other;
+    Layout menu = Place(unrelated, 3840, -1, true);
+    RequireTest(!menu.writes && Near(menu.left, 960) && Near(menu.right, 2880), "unrelated menu");
+    puts("PASS ambiguous/invalid setter, detached child, parent, later writes, duplicate, single, recovery and unrelated menu");
+}
+
+static void SetterLossControl()
+{
+    // Keep the original impossible mid-hook target mutation as a negative control.
+    // There is no safe setter for rollback after this deliberate corruption.
+    Group retained;
+    Place(retained, 5760, -1, true);
+    for (int width : { 5760, 3840, 1920, 5760 })
+    {
+        Group fresh;
+        Layout actual = Place(retained, width, -1, false);
+        Layout clean = Place(fresh, width, -1, false);
+        RequireTest(Detect(actual, clean, -1) == Residue && !clean.writes &&
+            Near(actual.left, clean.left) && Near(actual.right, clean.right), "injected setter loss missed");
+    }
+    puts("PASS detector caught all four injected mid-hook setter losses (unreachable after discovery)");
+}
+
 static int differences;
 
 static void Check(Group& reused, int width, int missing = -1, bool setter = true)
@@ -136,10 +223,10 @@ static void Check(Group& reused, int width, int missing = -1, bool setter = true
     bool complete = missing == -1 && setter;
     float edge = (width - 1920) / 2.f; // fixed 1080p reference
     float left = complete ? 0 : edge;
-    printf("%dx1080 %s%s root reused=[%.1f,%.1f] fresh=[%.1f,%.1f] writes=%d/%d\n", width,
+    printf("%dx1080 %s%s root reused=[%.1f,%.1f] fresh=[%.1f,%.1f] writes=%d/%d restores=%d/%d\n", width,
         missing >= 0 ? "missing " : "",
         !setter ? "no setter" : complete ? "complete" : names[3 + missing].text,
-        actual.left, actual.right, fresh.left, fresh.right, actual.writes, fresh.writes);
+        actual.left, actual.right, fresh.left, fresh.right, actual.writes, fresh.writes, actual.restores, fresh.restores);
     for (const Layout* layout : { &actual, &fresh })
     {
         RequireTest(fabsf(layout->left - left) < .01f && fabsf(layout->right - (width - left)) < .01f,
@@ -185,21 +272,37 @@ int main(int argc, char** argv)
     RequireTest(((BYTE*)&MockSetter)[31] == offsetof(Slot, anchors), "mock setter offset");
 
     puts("Anchor geometry only. Values are reused/fresh. No rendering or hit testing.");
+    Adverse();
+    if (selfTest) SetterLossControl();
     Group normal;
     for (int width : { 1920, 5760, 1920 }) Check(normal, width);
     puts("PASS complete resize and fresh controls");
-    for (int missing : { 0, 1, 2, -1 })
+    // FindGameCode finishes discovery before installing the hook. A failed lookup
+    // lasts for the process and cannot inherit slots from a successful installation.
+    Group unavailable;
+    for (int width : { 5760, 3840, 1920, 5760 }) Check(unavailable, width, -1, false);
+    for (int missing : { 0, 1, 2 })
     {
         Group group;
         Check(group, 5760);
-        for (int width : { 5760, 3840, 1920, 5760 }) Check(group, width, missing, missing != -1);
+        for (int width : { 5760, 3840, 1920, 5760 }) Check(group, width, missing);
         for (int width : { 5760, 1920, 5760 }) Check(group, width);
     }
+    Group changing;
+    Check(changing, 5760);
+    Check(changing, 3840, 1);
+    Check(changing, 5760, 0);
+    Check(changing, 5760, 2);
+    Check(changing, 3840);
+    Check(changing, 3840);
     Group mixed;
     Check(mixed, 5760);
     puts("Mixed lifetime control: rebuild only the cursor slot, retain Menu0 and omit Sub");
     Slot* cursor = new (&mixed.slots[2]) Slot{};
     cursor->object.type = (BYTE*)&types[2];
+    mixed.live[2] = {};
+    cursor->live = &mixed.live[2];
+    cursor->parent = mixed.root;
     cursor->child = (BYTE*)&mixed.children[2];
     Check(mixed, 5760, 1);
     Check(mixed, 5760);

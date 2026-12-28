@@ -319,42 +319,93 @@ static bool HasClass(BYTE* object, const char* expected)
     return strcmp(name, expected) == 0;
 }
 
+// Only compare identities. Never use an address from a previous layout to access a UObject.
+struct TrainingInset
+{
+    uintptr_t root;
+    struct Control
+    {
+        uintptr_t slot, child;
+        float side;
+    } controls[3];
+};
+
 // The root clips WD_PauseCommon. Leave both full width and move only the controls
 // pinned to the left. The footer, page buttons and arrows already follow the centre.
 static bool PlaceTrainingControls(BYTE* widget, float side)
 {
-    if (!Found(SetSlotAnchors)) return false;
-    const unsigned offset = SetSlotAnchors.at[31]; // movups [rcx + disp8], xmm0
-    if (offset < 0x38 || offset > 0x50 || offset % 4 != 0) return false;
-    // UE 4.15 UUserWidget::WidgetTree, UWidgetTree::RootWidget, UPanelWidget::Slots.
+    // Steam 18789511, UE 4.15. LayoutData (0x38) + FAnchorData::Anchors (0x10).
+    constexpr unsigned offset = 0x48;
+    if (!Found(SetSlotAnchors) || SetSlotAnchors.at[31] != offset) return false;
     BYTE* tree = *(BYTE**)(widget + 0x190);
     if (!tree) return false;
     BYTE* root = *(BYTE**)(tree + 0x28);
     if (!HasClass(root, "CanvasPanel")) return false;
     BYTE** slots = *(BYTE***)(root + 0x118);
     int count = *(int*)(root + 0x120);
-    if (!slots || count < 3 || count > 128) return false;
-    BYTE* controls[3] = {};
+    if (!slots || count < 1 || count > 128 || count > *(int*)(root + 0x124)) return false;
+
+    // RemoveChildAt leaves the other slots intact. Preflight the whole group before
+    // applying an inset. On fallback undo only our own unchanged writes on live slots.
+    static const char* const names[] = { "CanvasPanel_Menu0", "CanvasPanel_Sub", "WD_OptionListCursor" };
+    // Keep a bounded history across menu rebuilds. Unknown nonzero anchors belong to the game.
+    static TrainingInset recent[32]{};
+    static unsigned next;
+    TrainingInset* previous = nullptr;
+    for (auto& group : recent)
+    {
+        if (group.root == (uintptr_t)root)
+        {
+            previous = &group;
+            break;
+        }
+    }
+    BYTE* controls[3]{};
+    bool complete = true;
     for (int i = 0; i < count; ++i)
     {
         BYTE* slot = slots[i];
-        if (!HasClass(slot, "CanvasPanelSlot")) continue;
+        if (!HasClass(slot, "CanvasPanelSlot") || *(BYTE**)(slot + 0x28) != root) continue;
+        BYTE* child = *(BYTE**)(slot + 0x30);
+        if (!child || *(BYTE**)(child + 0x30) != slot) continue;
         char name[128];
-        ObjectName(*(BYTE**)(slot + 0x30), name, sizeof(name));
-        if (strcmp(name, "CanvasPanel_Menu0") == 0) controls[0] = slot;
-        if (strcmp(name, "CanvasPanel_Sub") == 0) controls[1] = slot;
-        if (strcmp(name, "WD_OptionListCursor") == 0) controls[2] = slot;
+        ObjectName(child, name, sizeof(name));
+        for (int j = 0; j < _countof(names); ++j)
+        {
+            if (strcmp(name, names[j]) != 0) continue;
+            const float* a = (const float*)(slot + offset);
+            bool ours = previous && previous->controls[j].slot == (uintptr_t)slot &&
+                previous->controls[j].child == (uintptr_t)child && previous->controls[j].side == a[0];
+            if (controls[j]) complete = false;
+            if (a[1] != 0 || a[3] != 0 || a[0] != a[2] || (a[0] != 0 && !ours))
+            {
+                complete = false;
+                continue;
+            }
+            if (!controls[j] || ours) controls[j] = slot;
+        }
     }
-    if (!controls[0] || !controls[1] || !controls[2]) return false;
-    float bounds[] = { side, 0, side, 0 };
-    using SetAnchorsFn = void (*)(BYTE*, const float*);
-    for (BYTE* slot : controls)
+    complete = complete && controls[0] && controls[1] && controls[2];
+    if (!complete && !previous) return false;
+    if (!previous)
     {
-        const float* current = (const float*)(slot + offset);
-        if (current[0] == side && current[2] == side) continue;
+        if (side == 0) return true;
+        previous = &recent[next++ % _countof(recent)];
+        previous->root = (uintptr_t)root;
+    }
+
+    float target = complete ? side : 0;
+    float bounds[] = { target, 0, target, 0 };
+    using SetAnchorsFn = void (*)(BYTE*, const float*);
+    for (int j = 0; j < _countof(controls); ++j)
+    {
+        BYTE* slot = controls[j];
+        if (!slot) continue;
+        previous->controls[j] = { (uintptr_t)slot, (uintptr_t)*(BYTE**)(slot + 0x30), target };
+        if (*(const float*)(slot + offset) == target) continue;
         ((SetAnchorsFn)SetSlotAnchors.at)(slot, bounds);
     }
-    return true;
+    return complete;
 }
 
 // Centre full-screen menus inside the effective menu area.
@@ -394,7 +445,7 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
         static bool worked;
         if (last != side || worked != placed)
         {
-            Log("Training pause: %s, controls start at %.3f", placed ? "full-width shading" : "slot setter or controls unavailable, using menu width", side);
+            Log("Training pause: %s, controls start at %.3f", placed ? "full-width shading" : "using menu width (setter, controls or anchors unavailable)", side);
             last = side;
             worked = placed;
         }
