@@ -1,0 +1,128 @@
+// Compile the actual reader, projection callback and widget layout into an offline executable.
+#include "dllmain.cpp"
+
+static int failures;
+static void Check(bool ok, const char* reason)
+{
+    if (!ok) { printf("FAIL %s\n", reason); ++failures; }
+}
+
+// Supply only the engine objects and callbacks used by Attached, Is and Place.
+struct Item { BYTE* object; BYTE flags[16]; };
+struct Slot { BYTE padding[0x10]; BYTE* type; BYTE gap[0x20]; Bounds anchors; };
+struct Object { BYTE padding[0x28]; BYTE* slot; };
+static Slot slots[2];
+
+static void SlotName(BYTE*, Text* text)
+{
+    wcscpy_s(text->data, text->capacity, L"CanvasPanelSlot");
+}
+
+static void SetAnchors(BYTE* slot, const Bounds* anchors)
+{
+    reinterpret_cast<Slot*>(slot)->anchors = *anchors;
+}
+
+static bool Saved(const char* key, const char* expected)
+{
+    char value[32];
+    GetPrivateProfileStringA("Display", key, "", value, sizeof(value), ini);
+    return !strcmp(value, expected);
+}
+
+static void Frame(const char* test, int w, float expectedHud, float expectedTitle)
+{
+    RECT client{0, 0, w, 1440};
+    struct ProjectionData { BYTE padding[0x80]; RECT viewport; } data{{}, client};
+    rectOffset = offsetof(ProjectionData, viewport);
+    for (Slot& slot : slots) { slot.anchors = {}; }
+    BYTE view[0x35]{};
+    view[0x34] = 1; // Skip camera adjustments.
+    Project(view, 0, nullptr, reinterpret_cast<BYTE*>(&data));
+    const RECT& r = data.viewport;
+    printf("%s client=%ldx%ld viewport=%ldx%ld HUD=%.7f title=%.7f\n", test,
+        client.right, client.bottom, r.right, r.bottom,
+        slots[0].anchors.right - slots[0].anchors.left, slots[1].anchors.right - slots[1].anchors.left);
+    for (int i = 0; i < 2; ++i)
+    {
+        const Bounds& b = slots[i].anchors;
+        float expected = i ? expectedTitle : expectedHud;
+        Check(fabsf(b.right - b.left - expected) < 0.00001f && fabsf(b.left + b.right - 1) < 0.00001f,
+            i ? "title anchors" : "HUD anchors");
+    }
+}
+
+static void Select(const char* key, const char* value)
+{
+    Check(WritePrivateProfileStringA("Display", key, value, ini), "save preset");
+    widthsDirty |= ReadDisplay();
+}
+
+int main()
+{
+    DWORD length = GetFullPathNameA("presets.ini", MAX_PATH, ini, nullptr);
+    if (!length || length >= MAX_PATH || !Saved("HUDAspect", "Auto") || !Saved("UIAspect", "Auto"))
+    {
+        puts("FAIL shipped HUDAspect and UIAspect must both be Auto");
+        return 1;
+    }
+    strcpy_s(g_logPath, "presets.log");
+    project = [](BYTE*, BYTE, void*, BYTE*) {};
+    Name.at = reinterpret_cast<BYTE*>(SlotName);
+    Anchors.at = reinterpret_cast<BYTE*>(SetAnchors);
+    anchorOffset = offsetof(Slot, anchors);
+    Object objects[2]{};
+    Item items[2]{};
+    BYTE* chunk = reinterpret_cast<BYTE*>(items);
+    BYTE** table = &chunk;
+    chunks = &table;
+    int size = 2;
+    count = &size;
+    for (int i = 0; i < size; ++i)
+    {
+        slots[i].type = objects[i].padding;
+        objects[i].slot = reinterpret_cast<BYTE*>(&slots[i]);
+        items[i].object = reinterpret_cast<BYTE*>(&objects[i]);
+        tracked[i] = {items[i].object, i, i ? Kind::Title : Kind::Hud};
+    }
+
+    hud = ui = -1; // Force the first Project call to read both shipped defaults.
+    Frame("shipped Auto", 5120, 1, 1);
+    Check(hud == 0 && ui == 0, "read both Auto defaults");
+    for (int w : {5119, 5120, 5121})
+    {
+        const char* next = NextWidth(21, w, 1440);
+        Check(next && !strcmp(next, w == 5121 ? "32:9" : "Full"), "shortcut after 21:9");
+    }
+    for (const char* key : {"HUDAspect", "UIAspect"})
+    {
+        printf("Testing %s\n", key);
+        bool title = !strcmp(key, "UIAspect");
+        auto frame = [title](const char* test, int w, float expected) {
+            Frame(test, w, title ? 1 : expected, title ? expected : 1);
+        };
+        Select(key, "32:9");
+        frame("32:9 exact", 5120, 2);
+        frame("32:9 shrink", 5119, 1);
+        bool retained = Saved(key, "32:9") && (title ? ui : hud) == 32;
+        printf("%s retained 32:9 in memory and on disk: %s\n", key, retained ? "yes" : "no");
+        Check(retained, "saved 32:9 after shrink");
+        frame("32:9 restore", 5120, 2);
+        Check(Saved(key, "32:9"), "saved 32:9 after restore");
+        frame("32:9 wider", 5121, 2);
+        Select(key, "Full");
+        frame("Full", 5119, 5119.0f / 2560);
+        Select(key, "21:9");
+        frame("21:9 exact", 3360, 1.3125f);
+        frame("21:9 shrink", 3359, 1);
+        frame("21:9 restore", 3360, 1.3125f);
+        Select(key, "16:9");
+        frame("16:9", 5120, 1);
+        Check((title ? ui : hud) == 16, "read fixed 16:9");
+        Select(key, "Auto");
+        frame("Auto", 5120, 1);
+        Check(hud == 0 && ui == 0, "return to Auto");
+    }
+    printf("Kena preset failures: %d\n", failures);
+    return failures ? 1 : 0;
+}

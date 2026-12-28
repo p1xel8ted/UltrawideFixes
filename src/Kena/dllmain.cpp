@@ -182,7 +182,8 @@ static float Scale(int choice)
 {
     float maximum = max(1.0f, width * 9.0f / (height * 16.0f));
     if (choice < 0) { return maximum; }
-    return choice >= 16 && choice <= maximum * 16 + 0.01f ? choice / 16.0f : 1.0f;
+    // Match the shortcut boundary even when a saved preset is only one pixel too wide.
+    return choice >= 16 && 1LL * choice * height <= 9LL * width ? choice / 16.0f : 1.0f;
 }
 
 // These links are in the reflected UE 4.27 widget classes. Validate the actual blueprint
