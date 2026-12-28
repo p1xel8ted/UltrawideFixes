@@ -46,9 +46,15 @@ static void CheckInstalled(const wchar_t* path)
     }
     CHECK(FindGlobals());
     void* create = nullptr;
-    WidthTarget width = ResolveWidth(create);
+    DimensionTarget width = ResolveWidth(create);
     if (width.error) fprintf(stderr, "Installed image: %s\n", width.error);
     CHECK(width.immediate && Number(width.immediate) == 480 && FindBufferLimit());
+    g_vh = FindVariable("vh", true);
+    DimensionTarget height = SelectDimension(create, true);
+    if (height.error) fprintf(stderr, "Installed height: %s\n", height.error);
+    CHECK(height.immediate && Number(height.immediate) == 270);
+    printf("PASS installed vh ID RVA %tx, 270 immediate RVA %tx (read only)\n",
+        (uint8_t*)g_vh - image, height.immediate - image);
     printf("PASS installed SCREEN Create RVA %tx, vw ID RVA %tx, 480 instruction RVA %tx, immediate RVA %tx (read only)\n",
         (uint8_t*)create - image, (uint8_t*)g_vw - image, width.immediate - image - 2, width.immediate - image);
     UnmapViewOfFile(image);
@@ -123,15 +129,15 @@ static void CheckSelection()
         uint8_t before[512];
         memcpy(before, code, sizeof(before));
         void* create = nullptr;
-        WidthTarget result = ResolveWidth(create);
+        DimensionTarget result = ResolveWidth(create);
         CHECK(result.immediate == expected && !!result.error == !expected);
         g_createWidth = result.immediate;
-        CHECK(SetCreateWidth(640) == !!expected);
+        CHECK(SetCreateSize({ 640, 270 }) == !!expected);
         if (expected)
         {
             CHECK(Number(expected) == 640);
             CHECK(g_bufferLimit[0].real == 2560);
-            CHECK(SetCreateWidth(480));
+            CHECK(SetCreateSize(NativeSize));
         }
         CHECK(!memcmp(before, code, sizeof(before)));
         CHECK(g_bufferLimit[0].real == 1920);
@@ -146,13 +152,63 @@ static void CheckSelection()
     auto first = Store(code + 96, 128, 480);
     Store(code + 160, 160, 480);
     run("vw first", first);
+
+    // Bind vh directly and roomHei via RBX. Only the former may grow.
+    strcpy_s(names + 60, 8, "vh");
+    strcpy_s(names + 72, 8, "roomHei");
+    records[10] = (uintptr_t)(names + 60);
+    records[12] = (uintptr_t)(names + 72);
+    g_vh = FindVariable("vh", true);
+    Bind(code + 64, (int*)(records + 11), 144);
+    Bind(code + 192, (int*)(records + 13), 176);
+    memcpy(code + 211, "\x48\x89\xC3\x48\x89\x9D\xB0\0\0\0", 10);
+    auto roomHeight = Store(code + 224, 176, 270);
+    auto height = code + 128 + 16;
+    auto tall = SizeFor(1920, 1200);
+    CHECK(tall.width == 480 && tall.height == 300);
+    CHECK(SizeFor(16, 10).height == 300 && SizeFor(1920, 1080).height == 270);
+    CHECK(SizeFor(0, 1200).width == 480 && SizeFor(1920, 0).height == 270);
+    g_createHeight = SelectDimension(code, true).immediate;
+    CHECK(g_createHeight == height);
+    CHECK(SetCreateSize(tall) && SetCreateSize(tall));
+    CHECK(Number(first) == 480 && Number(height) == 300 && Number(roomHeight) == 270);
+    CHECK(buffer[0].real == 1920 && buffer[1].real == 1200);
+    *height ^= 1;
+    CHECK(!SetCreateSize(tall) && *height == 1 && buffer[1].real == 1200);
+    *height ^= 1;
+    CHECK(SetCreateSize(SizeFor(3200, 600)));
+    CHECK(Number(first) == 1440 && Number(height) == 270 && Number(roomHeight) == 270);
+    CHECK(buffer[0].real == 5760 && buffer[1].real == 1080);
+    CHECK(SetCreateSize(SizeFor(16, 9)));
+    CHECK(Number(first) == 480 && Number(height) == 270 && buffer[0].real == 1920 && buffer[1].real == 1080);
+    puts("PASS 16:10 480x300 and 1920x1200 buffer, 48:9 1440x270, restored 16:9, roomHei unchanged");
+
+    *height ^= 1;
+    CHECK(!SetCreateSize(tall) && *height == 1 && buffer[1].real == 1080);
+    *height ^= 1;
+    buffer[1].real = 1024;
+    CHECK(!SetCreateSize(tall) && Number(height) == 270 && buffer[1].real == 1024);
+    buffer[1].real = 1080;
+    Store(code + 224, 144, 270);
+    CHECK(!SelectDimension(code, true).immediate);
+    Store(code + 224, 176, 270);
+    code[213] = 0xC6; // Save the second getter in RSI instead of RBX.
+    CHECK(!SelectDimension(code, true).immediate);
+    code[213] = 0xC3;
+    memset(code + 64, 0x90, 26);
+    g_createHeight = SelectDimension(code, true).immediate;
+    CHECK(!g_createHeight && !SetCreateSize(tall));
+    CHECK(Number(first) == 480 && Number(height) == 270 && Number(roomHeight) == 270);
+    CHECK(buffer[0].real == 1920 && buffer[1].real == 1080);
+    memset(code + 192, 0x90, 64);
+    puts("PASS changed, missing and duplicate height, invalid room binding, stale buffer. No tall writes.");
     auto extra = buffer + 2;
     memcpy(extra, buffer, 2 * sizeof(RValue));
-    CHECK(!FindBufferLimit() && !g_bufferLimit && !SetCreateWidth(640));
+    CHECK(!FindBufferLimit() && !g_bufferLimit && !SetCreateSize({ 640, 270 }));
     CHECK(Number(first) == 480 && extra[0].real == 1920 && buffer[0].real == 1920);
     memset(extra, 0, 2 * sizeof(RValue));
     buffer[0].real = 1900;
-    CHECK(!FindBufferLimit() && !g_bufferLimit && !SetCreateWidth(640));
+    CHECK(!FindBufferLimit() && !g_bufferLimit && !SetCreateSize({ 640, 270 }));
     CHECK(Number(first) == 480 && buffer[0].real == 1900);
     buffer[0].real = 1920;
     section->Misc.VirtualSize = 159;
@@ -160,14 +216,14 @@ static void CheckSelection()
     section->Misc.VirtualSize = 256;
     CHECK(FindBufferLimit() && g_bufferLimit == buffer);
     buffer[1].kind = 1;
-    CHECK(!SetCreateWidth(640) && Number(first) == 480 && buffer[0].real == 1920);
+    CHECK(!SetCreateSize({ 640, 270 }) && Number(first) == 480 && buffer[0].real == 1920);
     buffer[1].kind = KindReal;
     *first ^= 1;
-    CHECK(!SetCreateWidth(640) && *first == 1 && buffer[0].real == 1920);
+    CHECK(!SetCreateSize({ 640, 270 }) && *first == 1 && buffer[0].real == 1920);
     *first ^= 1;
     DWORD saved;
     CHECK(VirtualProtect(page, 4096, PAGE_READONLY, &saved));
-    CHECK(!SetCreateWidth(640) && Number(first) == 480 && buffer[0].real == 1920);
+    CHECK(!SetCreateSize({ 640, 270 }) && Number(first) == 480 && buffer[0].real == 1920);
     CHECK(VirtualProtect(page, 4096, saved, &saved));
     puts("PASS duplicate, missing, truncated, altered and read-only buffer, changed vw immediate");
     Store(code + 96, 160, 480);
@@ -226,15 +282,21 @@ static RValue displayWidth = { 640 }, viewWidth = { 640 }, roomWidth = { 480 };
 static int displayId = 1, viewId = 2, roomWidthId = 3;
 static int cameraCalls, portCalls, originalCalls;
 static double cameraX, portX;
+static RValue viewHeight = { 300 }, roomHeight = { 270 };
+static int heightId = 4, roomHeightId = 5, mouseYId = 6;
+static double cameraY, portY;
 
 static RValue* ReadGlobal(void*, int id)
 {
+    if (id == heightId) return &viewHeight;
     CHECK(id == displayId || id == viewId);
     return id == displayId ? &displayWidth : &viewWidth;
 }
 
 static bool ReadRoom(void*, int id, int index, RValue* out)
 {
+    if (id == roomHeightId) { *out = roomHeight; return true; }
+    if (id == mouseYId) { *out = { 125 }; return true; }
     CHECK(id == roomWidthId && index == INT_MIN);
     *out = roomWidth;
     return true;
@@ -242,8 +304,12 @@ static bool ReadRoom(void*, int id, int index, RValue* out)
 
 static RValue* RecordCamera(void*, void*, RValue* result, int argc, RValue** args)
 {
-    CHECK(argc == 3 && args[0]->kind == 7 && args[0]->real == 0);
+    CHECK(argc == 3 && args[0]->kind == 7);
     CHECK(args[1]->kind == KindReal && args[1]->real == 0 && args[2]->kind == KindReal);
+    int property;
+    memcpy(&property, &args[0]->real, sizeof(property));
+    if (property == 1) { cameraY = args[2]->real; return result; }
+    CHECK(property == 0);
     ++cameraCalls;
     cameraX = args[2]->real;
     return result;
@@ -308,6 +374,71 @@ static void CheckRooms()
     roomWidth.kind = KindReal;
     viewWidth.real = 640;
     EndStep("recovery", NAN, 0);
+
+    g_expected = SizeFor(16, 10);
+    displayWidth.real = viewWidth.real = 480;
+    g_viewHeight = &heightId;
+    g_roomHeightId = &roomHeightId;
+    static double portHeight = 300;
+    g_getPortHeight = [](RValue* out, void*, void*, int argc, RValue* args)
+    {
+        CHECK(argc == 1 && args[0].real == 0);
+        out->real = portHeight;
+    };
+    g_setYport = [](RValue*, void*, void*, int argc, RValue* args)
+    {
+        CHECK(argc == 2 && args[0].real == 0 && args[1].kind == KindReal);
+        portY = args[1].real;
+    };
+    RValue result = {}, property = {}, index = {}, y = { -30 };
+    property.kind = 7;
+    int one = 1;
+    memcpy(&property.real, &one, sizeof(one));
+    RValue* args[] = { &property, &index, &y };
+    CentredViewSet(nullptr, nullptr, &result, 3, args);
+    CHECK(cameraY == -15 && y.real == -30);
+    cameraY = NAN;
+    portY = 0;
+    EndStep("short room", NAN, 0);
+    CHECK(cameraY == -15 && portY == 0);
+    roomHeight.real = 768;
+    y.real = 2;
+    CentredViewSet(nullptr, nullptr, &result, 3, args);
+    CHECK(cameraY == 2);
+    cameraY = NAN;
+    viewHeight.real = 270;
+    EndStep("zoom with full viewport", NAN, 0);
+    CHECK(std::isnan(cameraY) && portY == 0);
+    portHeight = 270;
+    EndStep("short viewport", NAN, 0);
+    CHECK(std::isnan(cameraY) && portY == 15);
+    viewHeight.real = 300;
+    portHeight = 300;
+    EndStep("tall gameplay", NAN, 0);
+    CHECK(std::isnan(cameraY) && portY == 0);
+    CHECK(MenuShiftY() == 0);
+    g_menuYReady = true;
+    CHECK(MenuShiftY() == 15);
+    g_drawText = [](RValue*, void*, void*, int argc, RValue* args)
+    {
+        CHECK(argc == 3 && args[0].real == 478 && args[1].real == 268);
+    };
+    g_inMenus = 1;
+    RValue stamp[] = { { 478 }, { 298 }, {} };
+    MenuTextHook(&result, nullptr, nullptr, 3, stamp);
+    CHECK(stamp[1].real == 298);
+    g_inMenus = 0;
+#ifndef PROBE
+    g_mouseYId = &mouseYId;
+    g_inMenus = 2;
+    CHECK(MenuMouseRead(nullptr, mouseYId, 0, &result) && result.real == 110);
+    g_inMenus = 0;
+    CHECK(MenuMouseRead(nullptr, mouseYId, 0, &result) && result.real == 125);
+    puts("PASS mouse Y inverse in menu only");
+#endif
+    g_expected = NativeSize;
+    CHECK(MenuShiftY() == 0);
+    puts("PASS camera Y -15 in 270-high room, native Y in gameplay, port Y 15 then 0");
 }
 
 int wmain(int argc, wchar_t** argv)
