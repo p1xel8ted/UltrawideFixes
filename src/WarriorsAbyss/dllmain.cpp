@@ -4,6 +4,7 @@
 #include <atomic>
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
+#include "../Native/NativeDisplay.h"
 
 // Warriors: Abyss ultrawide fix.
 // The game has twelve fixed resolutions. The last three are its ultrawide ones, and it only offers
@@ -158,10 +159,38 @@ static unsigned int g_sheetWidth = 2560;
 static int* g_anchorTables[16];
 static int g_anchorTableCount;
 static bool g_wideChosen;
+static bool g_suspended;
 static float g_uiAspect;
-static float g_tableSheet;
-static float g_tableInset;
-static float g_pixelsPerUnit = 1;
+
+static bool AdjustInterface()
+{
+    return g_wideChosen && !g_suspended;
+}
+
+// The game scales the whole sheet to the selected resolution. The HUD edges
+// can move inward, while centred menu art keeps its original 1920 units.
+struct InterfaceLayout
+{
+    NativeDisplay::Mapping sheet;
+    NativeDisplay::Rect hud, menu;
+
+    NativeDisplay::Rect pixels(NativeDisplay::Rect region) const
+    {
+        const auto start = sheet.toPixels({region.x, region.y});
+        const auto end = sheet.toPixels({region.x + region.width, region.y + region.height});
+        return {start.x, start.y, end.x - start.x, end.y - start.y};
+    }
+};
+static InterfaceLayout g_layout;
+
+static InterfaceLayout MakeLayout(NativeDisplay::Rect resolution, unsigned int sheetWidth, float uiAspect)
+{
+    const NativeDisplay::Rect canvas{0, 0, double(sheetWidth), SheetHeight};
+    const float wanted = SheetHeight * uiAspect;
+    // The anchor tables only support a horizontal inset, never a shorter HUD.
+    const auto hud = wanted >= NarrowSheet && wanted < sheetWidth ? canvas.fit(double(wanted) / SheetHeight) : canvas;
+    return { {canvas, resolution}, hud, {(canvas.width - NarrowSheet) / 2, 0, NarrowSheet, SheetHeight} };
+}
 
 // Pieces hung from the left or right edge, as they were last placed. Many are placed once and
 // never again, so they have to be moved by hand when the edges move.
@@ -170,7 +199,7 @@ struct Kept
     void* piece;
     void* kind;
     unsigned int anchor;
-    float scale;
+    bool inPixels;
     float x[4];
 };
 static const int KeptCount = 16384;
@@ -355,7 +384,7 @@ static void CheckAspectKey(float screen)
     ReadUIAspect();
 }
 
-static void Keep(void* piece, unsigned int anchor, float scale, const float* corners)
+static void Keep(void* piece, unsigned int anchor, bool inPixels, const float* corners)
 {
     int start = (int)(((size_t)piece >> 4) % KeptCount);
     Kept* kept = &g_kept[start];
@@ -372,7 +401,7 @@ static void Keep(void* piece, unsigned int anchor, float scale, const float* cor
     kept->piece = piece;
     kept->kind = *(void**)piece;
     kept->anchor = anchor;
-    kept->scale = scale;
+    kept->inPixels = inPixels;
     for (int i = 0; i < 4; i++)
     {
         kept->x[i] = corners[i * 2];
@@ -411,8 +440,14 @@ static int MoveText(KeptText* kept, float by)
 
 // Moves every kept piece that is still where it was put. One that has gone, or that the game has
 // moved since, is forgotten.
-static void MoveKept(float left, float right)
+static void MoveKept(const InterfaceLayout& next)
 {
+    const float left = float(next.hud.x - g_layout.hud.x);
+    const float right = float(next.hud.x + next.hud.width - (g_layout.hud.x + g_layout.hud.width));
+    const auto before = g_layout.pixels(g_layout.hud);
+    const auto after = next.pixels(next.hud);
+    const float leftPixels = float(after.x - before.x);
+    const float rightPixels = float(after.x + after.width - (before.x + before.width));
     int moved = 0;
     for (int i = 0; i < KeptCount; i++)
     {
@@ -434,9 +469,11 @@ static void MoveKept(float left, float right)
                 continue;
             }
 
+            const bool onLeft = kept->anchor == LeftAnchor;
+            const float move = kept->inPixels ? (onLeft ? leftPixels : rightPixels) : (onLeft ? left : right);
             for (int j = 0; j < 4; j++)
             {
-                corners[j * 2] += (kept->anchor == LeftAnchor ? left : right) * kept->scale;
+                corners[j * 2] += move;
                 kept->x[j] = corners[j * 2];
             }
 
@@ -460,88 +497,193 @@ static void MoveKept(float left, float right)
     Log("Moved %d pieces already on screen", moved);
 }
 
-// Left, middle and right for a sheet this wide. With a UI aspect chosen, left and right are
-// pulled in to that shape. The game only works these out once, so they are written for it.
-static void FitAnchors(float sheet)
+// All the placement routines have their own copy of the width. Apply it
+// before publishing the matching anchors and moving pieces already placed.
+static bool WriteSheet(unsigned int sheet)
 {
-    float uiWidth = SheetHeight * g_uiAspect;
-    float inset = g_uiAspect > 0 && uiWidth >= NarrowSheet && uiWidth < sheet ? (sheet - uiWidth) / 2 : 0;
-    if (sheet == g_tableSheet && inset == g_tableInset) return;
+    if (sheet == g_sheetWidth) return true;
+    BYTE* first = (BYTE*)g_sheetSites[0];
+    SIZE_T length = (BYTE*)g_sheetSites[g_sheetSiteCount - 1] + 4 - first;
+    DWORD old = 0;
+    if (!VirtualProtect(first, length, PAGE_EXECUTE_READWRITE, &old)) return false;
+    for (int i = 0; i < g_sheetSiteCount; i++)
+    {
+        *g_sheetSites[i] = sheet;
+    }
+    VirtualProtect(first, length, old, &old);
 
-    float leftMove = inset - g_tableInset;
-    float rightMove = (sheet - inset) - (g_tableSheet - g_tableInset);
-    bool hadTables = g_tableSheet > 0;
+    g_wideSheet[0] = (float)sheet;
+    g_wideSheet[2] = sheet / 2.0f;
+    g_sheetWidth = sheet;
+    Log("Interface sheet is %u units wide", sheet);
+    return true;
+}
 
+static bool FitAnchors(const InterfaceLayout& next)
+{
+    if (g_wideChosen && next.hud.x == g_layout.hud.x && next.hud.width == g_layout.hud.width
+        && next.sheet.pixels.width == g_layout.sheet.pixels.width) return true;
+
+    // A table marked -1 is still being initialised by the game.
+    for (int i = 0; i < g_anchorTableCount; i++)
+    {
+        if (*g_anchorTables[i] == -1) return false;
+    }
+    if (!WriteSheet((unsigned int)next.sheet.reference.width)) return false;
     for (int i = 0; i < g_anchorTableCount; i++)
     {
         int* done = g_anchorTables[i];
-        if (*done == -1) return;
-
         float* offsets = (float*)(done + 2);
         memset(offsets, 0, 8 * sizeof(float));
-        offsets[0] = (sheet - NarrowSheet) / 2;
-        offsets[2] = inset;
-        offsets[4] = (sheet - NarrowSheet) / 2;
-        offsets[6] = sheet - NarrowSheet - inset;
+        offsets[0] = float(next.menu.x);
+        offsets[2] = float(next.hud.x);
+        offsets[4] = float(next.menu.x);
+        offsets[6] = float(next.hud.x + next.hud.width - NarrowSheet);
         *done = INT_MIN;
     }
 
-    g_tableSheet = sheet;
-    g_tableInset = inset;
-    Log("Interface edges are %.0f in from each side", inset);
-    if (hadTables)
-    {
-        MoveKept(leftMove, rightMove);
-    }
+    Log("Interface edges are %.0f units in from each side", next.hud.x);
+    if (g_wideChosen) MoveKept(next);
+    return true;
 }
 
-// Makes the interface sheet as wide as the chosen resolution needs, so nothing on it is stretched.
+// CreateWindowExA uses the same class as the game's own FindWindowA call.
+// The selected resolution can change before Windows resizes the client.
+static NativeDisplay::Rect ReadClient()
+{
+    static HWND window;
+    DWORD process = 0;
+    if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId())
+    {
+        window = FindWindowA("WARRIORS: Abyss", nullptr);
+        if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId())
+        {
+            window = nullptr;
+            return {};
+        }
+    }
+    RECT bounds{};
+    if (IsIconic(window) || !GetClientRect(window, &bounds)) return {0, 0, 0, 0};
+    return {0, 0, double(bounds.right), double(bounds.bottom)};
+}
+
+static void ReportLayout(NativeDisplay::Rect client, unsigned int generation)
+{
+    static NativeDisplay::Diagnostics display;
+    NativeDisplay::Frame frame{};
+    frame.client = client;
+    frame.rebuild = generation;
+    if (!g_suspended && client.valid() && g_layout.sheet.valid())
+    {
+        frame.hud.reference = g_layout.hud;
+        frame.menu.reference = g_layout.menu;
+        // During a mode change we only know the new sheet, not where it
+        // will land in the old client. Wait for the two sizes to agree.
+        if (client.width == g_layout.sheet.pixels.width && client.height == g_layout.sheet.pixels.height)
+        {
+            frame.hud.pixels = g_layout.pixels(g_layout.hud);
+            frame.menu.pixels = g_layout.pixels(g_layout.menu);
+        }
+    }
+    display.report(frame, Log);
+}
+
+static void ForgetPieces()
+{
+    g_wideChosen = false;
+    g_lastAnchor = 0;
+    memset(g_kept, 0, sizeof(g_kept));
+    memset(g_keptText, 0, sizeof(g_keptText));
+}
+
+static void UpdateLayout(unsigned int slot, unsigned int width, unsigned int height,
+    NativeDisplay::Rect client, BYTE* current)
+{
+    static unsigned int generation;
+    static BYTE* owner;
+    if (owner != current)
+    {
+        if (owner)
+        {
+            ++generation;
+            ForgetPieces();
+        }
+        owner = current;
+    }
+
+    const NativeDisplay::Rect resolution{0, 0, double(width), double(height)};
+    if (!resolution.valid() || !client.valid())
+    {
+        g_suspended = true;
+        g_lastAnchor = 0;
+        ReportLayout(client, generation);
+        return;
+    }
+
+    const double units = std::round(SheetHeight * resolution.aspect());
+    if (units > UINT_MAX)
+    {
+        g_suspended = true;
+        return;
+    }
+    const unsigned int sheet = (unsigned int)units;
+    // Even a 16:10 monitor can occupy the game's last ultrawide slot.
+    const bool wide = slot >= FirstWideSlot && sheet >= SheetHeight * 16 / 10;
+    const auto next = MakeLayout(resolution, wide ? sheet : (unsigned int)NarrowSheet, wide ? g_uiAspect : 0);
+    static bool waiting;
+    if (wide && !FitAnchors(next))
+    {
+        if (!waiting) Log("Waiting to update the sheet and placement tables for %ux%u", width, height);
+        waiting = true;
+        g_suspended = true;
+        g_lastAnchor = 0;
+        return;
+    }
+    waiting = false;
+    if (!wide && g_wideChosen) ForgetPieces();
+    static unsigned int lastSlot = SlotCount;
+    if (lastSlot != slot || width != g_layout.sheet.pixels.width || height != g_layout.sheet.pixels.height)
+    {
+        Log("Resolution slot %u is %ux%u. %s", slot, width, height,
+            wide ? "Fitting the interface to the selected resolution." : "Keeping the original interface.");
+        lastSlot = slot;
+    }
+    g_suspended = false;
+    g_wideChosen = wide;
+    g_layout = next;
+    ReportLayout(client, generation);
+}
+
 static void FitSheet()
 {
     if (g_sheetSiteCount == 0) return;
-
     char* settings = (char*)((SettingsFn)Settings.at)();
     if (settings == nullptr) return;
     unsigned int slot = *(unsigned int*)(settings + ResolutionOffset);
     if (slot >= SlotCount) return;
     unsigned int width = g_nativeOn && slot == NativeSlot ? g_nativeWidth : g_slotWidth(slot);
     unsigned int height = g_nativeOn && slot == NativeSlot ? g_nativeHeight : g_slotHeight(slot);
-    if (!width || !height) return;
-    unsigned int sheet = (unsigned int)(SheetHeight * width / height + 0.5f);
-    // The native slot uses the 2560-wide layout even on a 16:10 display.
-    // Fit that layout to the actual aspect on either side of 16:9.
-    g_wideChosen = slot >= FirstWideSlot && sheet >= SheetHeight * 16 / 10;
+
+    // The game can ask for the same width once per piece. Sample Windows
+    // once per clock tick, but always handle a new selection or interface.
+    static ULONGLONG sampled;
     static unsigned int lastSlot = SlotCount;
-    if (lastSlot != slot)
+    static BYTE* previous;
+    const ULONGLONG now = GetTickCount64();
+    BYTE* current = *g_interface;
+    if (now == sampled && current == previous && slot == lastSlot
+        && width == g_layout.sheet.pixels.width && height == g_layout.sheet.pixels.height) return;
+    sampled = now;
+    previous = current;
+    lastSlot = slot;
+    const auto client = ReadClient();
+    if (client.valid() && slot >= FirstWideSlot && height != 0)
     {
-        Log("Resolution slot %u is %ux%u. %s", slot, width, height,
-            g_wideChosen ? "Fitting the interface to the selected resolution." : "Keeping the original interface.");
-        lastSlot = slot;
+        CheckIni();
+        const float aspect = float(width) / height;
+        if (aspect > NarrowSheet / SheetHeight) CheckAspectKey(aspect);
     }
-    if (!g_wideChosen) return;
-
-    g_pixelsPerUnit = (float)width / sheet;
-    CheckIni();
-    if (sheet > NarrowSheet) CheckAspectKey((float)width / height);
-    FitAnchors((float)sheet);
-    if (sheet == g_sheetWidth) return;
-
-    BYTE* first = (BYTE*)g_sheetSites[0];
-    SIZE_T length = (BYTE*)g_sheetSites[g_sheetSiteCount - 1] + 4 - first;
-    DWORD old = 0;
-    if (!VirtualProtect(first, length, PAGE_EXECUTE_READWRITE, &old)) return;
-    for (int i = 0; i < g_sheetSiteCount; i++)
-    {
-        *g_sheetSites[i] = sheet;
-    }
-
-    VirtualProtect(first, length, old, &old);
-
-    float* wideSheet = g_wideSheet;
-    wideSheet[0] = (float)sheet;
-    wideSheet[2] = sheet / 2.0f;
-    g_sheetWidth = sheet;
-    Log("Interface is %u wide for %ux%u", sheet, width, height);
+    UpdateLayout(slot, width, height, client, current);
 }
 
 // The game's list builder reuses ECX for the height lookup and EDX for the
@@ -570,7 +712,7 @@ extern "C" unsigned int ReadSlotHeight(unsigned int slot)
 
 static void AfterPlace(void* piece, unsigned int anchor)
 {
-    if (!g_wideChosen) return;
+    if (!AdjustInterface()) return;
 
     if (anchor == 0)
     {
@@ -594,17 +736,16 @@ static void AfterPlace(void* piece, unsigned int anchor)
         high = corners[i * 2] > high ? corners[i * 2] : high;
     }
 
-    float scale = (*(DWORD*)((BYTE*)piece + PieceFlagsOffset) & InPixels) != 0 ? g_pixelsPerUnit : 1;
+    const bool inPixels = (*(DWORD*)((BYTE*)piece + PieceFlagsOffset) & InPixels) != 0;
+    const auto bounds = inPixels ? g_layout.sheet.pixels : g_layout.sheet.reference;
+    const auto menu = inPixels ? g_layout.pixels(g_layout.menu) : g_layout.menu;
     if (centred)
     {
-        const float width = g_sheetWidth * scale;
-        const float margin = (NarrowSheet * scale - width) / 2;
-        const float height = SheetHeight * scale;
-        if (high - low > width / 2) return;
+        if (high - low > bounds.width / 2) return;
 
         float shift = 0;
-        if (low < 0 && high > 0 && corners[1] < height / 8) shift = margin;
-        if (high > width && low < width && corners[1] > height * 7 / 8) shift = -margin;
+        if (low < 0 && high > 0 && corners[1] < bounds.height / 8) shift = float(-menu.x);
+        if (high > bounds.width && low < bounds.width && corners[1] > bounds.height * 7 / 8) shift = float(menu.x);
         if (shift != 0)
         {
             for (int i = 0; i < 4; i++) corners[i * 2] += shift;
@@ -612,41 +753,42 @@ static void AfterPlace(void* piece, unsigned int anchor)
         return;
     }
 
-    if (anchor == LeftAnchor && high - low > NarrowSheet * scale)
+    if (anchor == LeftAnchor && high - low > menu.width)
     {
+        const auto hud = inPixels ? g_layout.pixels(g_layout.hud) : g_layout.hud;
         for (int i = 0; i < 4; i++)
         {
-            corners[i * 2] -= g_tableInset * scale;
+            corners[i * 2] -= float(hud.x);
         }
 
         return;
     }
 
-    Keep(piece, anchor, scale, corners);
+    Keep(piece, anchor, inPixels, corners);
 }
 
 // Text asks for its edge just before it is written, so the last edge asked for is the one the
 // text that follows hangs from.
 static float* EdgeOffsetHook(unsigned int anchor)
 {
-    if (g_layoutReady) g_lastAnchor = anchor;
+    if (g_layoutReady && AdjustInterface()) g_lastAnchor = anchor;
     return g_edgeOffset(anchor);
 }
 
 static __int64 TextRoomHook(__int64 count, void** text, float* pen, float* a, float* b, int letters)
 {
-    if (!g_layoutReady) return g_textRoom(count, text, pen, a, b, letters);
+    if (!g_layoutReady || !AdjustInterface()) return g_textRoom(count, text, pen, a, b, letters);
     // The right-aligned button glyphs and their labels share one pen.
     // Adjust its origin before the game calculates the first letter.
-    if (g_wideChosen && g_sheetWidth < NarrowSheet && g_lastAnchor == MiddleAnchor &&
+    if (g_sheetWidth < NarrowSheet && g_lastAnchor == MiddleAnchor &&
         pen[PenStart] > g_sheetWidth && pen[PenStart + 1] > SheetHeight * 7 / 8)
     {
-        pen[PenStart] -= (NarrowSheet - g_sheetWidth) / 2;
+        pen[PenStart] += float(g_layout.menu.x);
     }
     __int64 result = g_textRoom(count, text, pen, a, b, letters);
     unsigned int anchor = g_lastAnchor;
     g_lastAnchor = 0;
-    if (!g_wideChosen || (anchor != LeftAnchor && anchor != RightAnchor) || text[TextRoomSlot] == nullptr) return result;
+    if (!AdjustInterface() || (anchor != LeftAnchor && anchor != RightAnchor) || text[TextRoomSlot] == nullptr) return result;
 
     int start = (int)(((size_t)text >> 4) % KeptCount);
     KeptText* kept = &g_keptText[start];
@@ -685,7 +827,7 @@ static __int64 PlaceAnyHook(void* piece, void* a, void* b, void* c, void* d, voi
 static float* PlaceHook(float* corners, float* position, float* size, char flag, unsigned int anchor)
 {
     if (!g_layoutReady) return g_place(corners, position, size, flag, anchor);
-    if (g_wideChosen && g_fadeDepth > 0 && size == g_narrowSheet && anchor == MiddleAnchor)
+    if (AdjustInterface() && g_fadeDepth > 0 && size == g_narrowSheet && anchor == MiddleAnchor)
     {
         static float lastWidth;
         if (lastWidth != g_wideSheet[0])
