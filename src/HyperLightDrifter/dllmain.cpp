@@ -61,17 +61,25 @@ struct Section
     bool Contains(uint64_t address) const { return address >= (uint64_t)start && address < (uint64_t)start + size; }
 };
 
-static Section g_text, g_rdata, g_data;
+static Section g_text, g_rdata, g_data, g_functions;
+static uint8_t* g_image;
 
-static bool ReadSections()
+static bool ReadSections(uint8_t* base = (uint8_t*)GetModuleHandleA(nullptr))
 {
-    uint8_t* base = (uint8_t*)GetModuleHandleA(nullptr);
+    g_image = base;
     IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const auto& functions = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+    g_functions = {};
     IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, section++)
     {
         Section s = { base + section->VirtualAddress, section->Misc.VirtualSize };
-        if (strncmp((char*)section->Name, ".text", 8) == 0) g_text = s;
+        if (strncmp((char*)section->Name, ".pdata", 8) == 0 &&
+            functions.VirtualAddress == section->VirtualAddress && functions.Size <= s.size)
+        {
+            g_functions = { s.start, functions.Size };
+        }
+        if (strncmp((char*)section->Name, ".text", 8) == 0 && (section->Characteristics & IMAGE_SCN_MEM_EXECUTE)) g_text = s;
         if (strncmp((char*)section->Name, ".rdata", 8) == 0) g_rdata = s;
         if (strncmp((char*)section->Name, ".data", 8) == 0) g_data = s;
     }
@@ -97,22 +105,26 @@ static int FindStrings(const char* text, uint64_t* found, int max)
 
 // The game keeps {name, value} pairs in its data. Finds the pair for this name whose value passes the test.
 template <typename Test>
-static uint64_t* FindPair(const char* name, Test test)
+static uint64_t* FindPair(const char* name, Test test, bool unique = false)
 {
-    uint64_t strings[8];
-    int count = FindStrings(name, strings, 8);
+    uint64_t* match = nullptr;
+    uint64_t strings[9];
+    int count = FindStrings(name, strings, unique ? 9 : 8);
+    if (unique && count == 9) return nullptr;
     for (uint64_t* p = (uint64_t*)g_data.start; p + 1 < (uint64_t*)(g_data.start + g_data.size); p++)
     {
         for (int i = 0; i < count; i++)
         {
             if (*p == strings[i] && test(p[1]))
             {
-                return p;
+                if (!unique) return p;
+                if (match) return nullptr;
+                match = p;
             }
         }
     }
 
-    return nullptr;
+    return match;
 }
 
 // The compiled code of a script or event, e.g. "gml_Object_SCREEN_Create_0".
@@ -124,9 +136,9 @@ static void* FindGml(const char* name)
 }
 
 // Where the game keeps the id of a global variable. The ids are filled in when the game starts.
-static int* FindVariable(const char* name)
+static int* FindVariable(const char* name, bool unique = false)
 {
-    uint64_t* pair = FindPair(name, [](uint64_t value) { return (value >> 32) == 0; });
+    uint64_t* pair = FindPair(name, [](uint64_t value) { return (value >> 32) == 0; }, unique);
     if (pair == nullptr) Log("Variable %s not found", name);
     return pair ? (int*)&pair[1] : nullptr;
 }
@@ -650,38 +662,42 @@ static void ScreenSize(int* width, int* height)
     *height = info.rcMonitor.bottom - info.rcMonitor.top;
 }
 
-// The 480.0 that SCREEN's Create stores: movabs rcx, 480.0; mov [rax], rcx.
-static double* g_createWidth;
+#include "CreateWidth.h"
 
-static bool FindCreateWidth(void* create)
+static WidthTarget ResolveWidth(void*& create)
 {
-    static const uint8_t pattern[] = { 0x48, 0xB9, 0, 0, 0, 0, 0, 0, 0x7E, 0x40, 0x48, 0x89, 0x08 };
-    uint8_t* start = (uint8_t*)create;
-    for (uint8_t* p = start; p < start + 0x40000 && p + sizeof(pattern) < g_text.start + g_text.size; p++)
-    {
-        if (memcmp(p, pattern, sizeof(pattern)) == 0)
-        {
-            g_createWidth = (double*)(p + 2);
-            return true;
-        }
-    }
-
-    Log("The game's 480 width was not found in SCREEN's Create");
-    return false;
+    g_vw = FindVariable("vw", true);
+    auto pair = FindPair("gml_Object_SCREEN_Create_0", [](uint64_t value) { return g_text.Contains(value); }, true);
+    if (!pair) return { nullptr, "missing or ambiguous SCREEN Create event" };
+    create = (void*)pair[1];
+    return SelectWidth(create);
 }
 
-static void SetCreateWidth(double width)
-{
-    DWORD old;
-    VirtualProtect(g_createWidth, sizeof(double), PAGE_EXECUTE_READWRITE, &old);
-    *g_createWidth = width;
-    VirtualProtect(g_createWidth, sizeof(double), old, &old);
-    FlushInstructionCache(GetCurrentProcess(), g_createWidth, sizeof(double));
-}
+static uint8_t* g_createWidth;
 
 // The game scales its picture up into a second, bigger buffer before it reaches the window,
 // and never lets that one go past 1920x1080. The two limits sit side by side in its data.
 static RValue* g_bufferLimit;
+
+// Change both dimensions only after the width target and buffer are known.
+static bool SetCreateWidth(double width)
+{
+    if (!g_createWidth || !g_bufferLimit) return false;
+    DWORD old;
+    if (!VirtualProtect(g_createWidth, sizeof(double), PAGE_EXECUTE_READWRITE, &old))
+    {
+        Log("Cannot change SCREEN Create width (error %lu). Buffer unchanged.", GetLastError());
+        return false;
+    }
+    memcpy(g_createWidth, &width, sizeof(width));
+    if (!VirtualProtect(g_createWidth, sizeof(double), old, &old))
+    {
+        Log("Cannot restore SCREEN Create protection (error %lu).", GetLastError());
+    }
+    FlushInstructionCache(GetCurrentProcess(), g_createWidth, sizeof(double));
+    g_bufferLimit[0].real = std::round(g_bufferLimit[1].real * width / GameHeight);
+    return true;
+}
 
 static bool FindBufferLimit()
 {
@@ -713,8 +729,7 @@ static void ScreenCreateHook(void* self, void* other)
 #ifdef PROBE
     if (!ProbeWiden()) width = 480.0;
 #endif
-    SetCreateWidth(width);
-    g_bufferLimit[0].real = std::round(g_bufferLimit[1].real * width / GameHeight);
+    if (!SetCreateWidth(width)) return g_screenCreate(self, other);
     Log("Screen %dx%d, game drawn at %.0fx%.0f", g_screenWidth, g_screenHeight, width, GameHeight);
     g_screenCreate(self, other);
 }
@@ -734,13 +749,18 @@ static void Install(HMODULE self)
         return;
     }
 
-    g_vw = FindVariable("vw");
     g_vh = FindVariable("vh");
 
-    void* create = FindGml("gml_Object_SCREEN_Create_0");
-    if (create != nullptr && FindCreateWidth(create) && FindBufferLimit() && Hook(create, &ScreenCreateHook, &g_screenCreate))
+    void* create = nullptr;
+    WidthTarget width = ResolveWidth(create);
+    g_createWidth = width.immediate;
+    if (width.error)
     {
-        Log("Wide view ready");
+        Log("Wide view disabled: %s. Width and buffer unchanged.", width.error);
+    }
+    else if (FindBufferLimit() && Hook(create, &ScreenCreateHook, &g_screenCreate))
+    {
+        Log("Wide view ready. Verified SCREEN Create vw immediate at RVA 0x%tx.", g_createWidth - g_image);
     }
 
     g_viewWidth = FindVariable("WView_0");

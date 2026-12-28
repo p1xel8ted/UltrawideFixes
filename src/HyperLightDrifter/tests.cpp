@@ -1,0 +1,274 @@
+#include "dllmain.cpp"
+#include <cstdlib>
+
+#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
+
+static double Number(const uint8_t* p)
+{
+    double value;
+    memcpy(&value, p, sizeof(value));
+    return value;
+}
+
+static void CheckInstalled(const wchar_t* path)
+{
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(file != INVALID_HANDLE_VALUE);
+    HANDLE map = CreateFileMappingW(file, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0, nullptr);
+    CHECK(map);
+    auto image = (uint8_t*)MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
+    CHECK(image);
+    auto nt = (IMAGE_NT_HEADERS*)(image + ((IMAGE_DOS_HEADER*)image)->e_lfanew);
+    CHECK(nt->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64);
+    CHECK(ReadSections(image));
+    // SEC_IMAGE_NO_EXECUTE supplies section layout but does not fix up absolute pointers.
+    // Apply the PE's DIR64 relocations to a private copy of the YYC data pages only.
+    const auto& reloc = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
+    uintptr_t delta = (uintptr_t)image - nt->OptionalHeader.ImageBase;
+    if (delta)
+    {
+        DWORD old;
+        CHECK(VirtualProtect(g_data.start, g_data.size, PAGE_WRITECOPY, &old));
+        auto end = image + reloc.VirtualAddress + reloc.Size;
+        for (auto p = image + reloc.VirtualAddress; p < end; )
+        {
+            auto block = (IMAGE_BASE_RELOCATION*)p;
+            CHECK(end - p >= sizeof(*block) && block->SizeOfBlock >= sizeof(*block) && block->SizeOfBlock <= end - p);
+            p += block->SizeOfBlock;
+            for (auto item = (WORD*)(block + 1); (uint8_t*)(item + 1) <= p; ++item)
+            {
+                if ((*item >> 12) != IMAGE_REL_BASED_DIR64) continue;
+                auto location = (uintptr_t)image + block->VirtualAddress + (*item & 0xfff);
+                if (g_data.Contains(location) && g_data.Contains(location + 7)) *(uintptr_t*)location += delta;
+            }
+        }
+        CHECK(VirtualProtect(g_data.start, g_data.size, PAGE_READONLY, &old));
+    }
+    CHECK(FindGlobals());
+    void* create = nullptr;
+    WidthTarget width = ResolveWidth(create);
+    if (width.error) fprintf(stderr, "Installed image: %s\n", width.error);
+    CHECK(width.immediate && Number(width.immediate) == 480 && FindBufferLimit());
+    printf("PASS installed SCREEN Create RVA %tx, vw ID RVA %tx, 480 instruction RVA %tx, immediate RVA %tx (read only)\n",
+        (uint8_t*)create - image, (uint8_t*)g_vw - image, width.immediate - image - 2, width.immediate - image);
+    UnmapViewOfFile(image);
+    CloseHandle(map);
+    CloseHandle(file);
+}
+
+// Build a small YYC event with different addresses and frame slots from the game.
+static void Bind(uint8_t* p, int* id, int slot)
+{
+    uint8_t code[] = { 0x48,0x8B,0x0D,0,0,0,0, 0x8B,0x15,0,0,0,0, 0x48,0x8B,1,
+        0xFF,0x50,8, 0x48,0x89,0x85,0,0,0,0 };
+    int globals = (int)((uint8_t*)g_globals - (p + 7));
+    int variable = (int)((uint8_t*)id - (p + 13));
+    memcpy(code + 3, &globals, 4);
+    memcpy(code + 9, &variable, 4);
+    memcpy(code + 22, &slot, 4);
+    memcpy(p, code, sizeof(code));
+}
+
+static uint8_t* Store(uint8_t* p, int slot, double value)
+{
+    uint8_t code[] = { 0x48,0x8B,0x85,0,0,0,0, 0xC7,0x40,0x0C,0,0,0,0,
+        0x48,0xB9,0,0,0,0,0,0,0,0, 0x48,0x89,8 };
+    memcpy(code + 3, &slot, 4);
+    memcpy(code + 16, &value, 8);
+    memcpy(p, code, sizeof(code));
+    return p + 16;
+}
+
+static void CheckSelection()
+{
+    auto page = (uint8_t*)VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    CHECK(page);
+    g_image = page;
+    auto code = page + 256;
+    g_text = { code, 512 };
+    g_data = { page + 1024, 256 };
+    g_rdata = { page + 1536, 128 };
+    auto entries = (RUNTIME_FUNCTION*)page;
+    g_functions = { page, 2 * sizeof(*entries) };
+    entries[0] = { 256, 512, 0 };
+    entries[1] = { 512, 768, 0 };
+    auto records = (uint64_t*)g_data.start;
+    auto names = (char*)g_rdata.start;
+    strcpy_s(names + 1, 32, "gml_Object_SCREEN_Create_0");
+    strcpy_s(names + 40, 8, "vw");
+    strcpy_s(names + 48, 8, "roomWid");
+    records[0] = (uintptr_t)(names + 1);
+    records[1] = (uintptr_t)code;
+    records[2] = (uintptr_t)(names + 40);
+    records[4] = (uintptr_t)(names + 48);
+    g_globals = (void**)(records + 8);
+    g_bufferLimit = (RValue*)(records + 16);
+    g_bufferLimit[1].real = 1080;
+
+    auto run = [&](const char* label, uint8_t* expected)
+    {
+        g_bufferLimit[0].real = 1920;
+        uint8_t before[512];
+        memcpy(before, code, sizeof(before));
+        void* create = nullptr;
+        WidthTarget result = ResolveWidth(create);
+        CHECK(result.immediate == expected && !!result.error == !expected);
+        g_createWidth = result.immediate;
+        CHECK(SetCreateWidth(640) == !!expected);
+        if (expected)
+        {
+            CHECK(Number(expected) == 640);
+            memcpy(expected, before + (expected - code), 8);
+        }
+        CHECK(!memcmp(before, code, sizeof(before)));
+        CHECK(g_bufferLimit[0].real == (expected ? 2560 : 1920));
+        printf("PASS %s: %s, buffer %.0f\n", label, result.error ? result.error : "only vw changed to 640", g_bufferLimit[0].real);
+    };
+
+    memset(code, 0x90, 512);
+    Bind(code, (int*)(records + 3), 128);
+    Bind(code + 32, (int*)(records + 5), 160);
+    Store(code + 128, 144, 270);
+    Store(code + 288, 128, 480);
+    auto first = Store(code + 96, 128, 480);
+    Store(code + 160, 160, 480);
+    run("vw first", first);
+    Store(code + 96, 160, 480);
+    auto last = Store(code + 160, 128, 480);
+    run("roomWid first", last);
+    code[96 + 10] = 1;
+    run("wrong RValue kind", nullptr);
+    code[96 + 10] = 0;
+    records[4] = 0;
+    run("unknown destination", nullptr);
+    records[4] = (uintptr_t)(names + 48);
+    records[6] = records[0];
+    records[7] = records[1];
+    run("duplicate event record", nullptr);
+    records[6] = records[7] = 0;
+    Store(code + 96, 128, 480);
+    run("duplicate vw", nullptr);
+    Store(code + 96, 160, 480);
+    Bind(code + 64, (int*)(records + 5), 128);
+    run("reassigned slot", nullptr);
+    memset(code + 64, 0x90, 26);
+    records[6] = records[2];
+    run("duplicate vw record", nullptr);
+    records[6] = 0;
+    entries[1] = entries[0];
+    run("ambiguous event range", nullptr);
+    entries[1].BeginAddress += 16;
+    run("overlapping event ranges", nullptr);
+    entries[0].EndAddress = 256 + 160 + 25;
+    entries[1] = { entries[0].EndAddress, 768, 0 };
+    run("store crosses event end", nullptr);
+    entries[0].EndAddress = 512;
+    entries[1] = { 512, 768, 0 };
+    code[18] = 16;
+    run("different getter", nullptr);
+    code[18] = 8;
+    Bind(code + 64, (int*)(records + 5), 132);
+    run("partial slot overwrite", nullptr);
+    memset(code + 64, 0x90, 26);
+    memset(code, 0x90, 26);
+    run("missing binding", nullptr);
+    Bind(code, (int*)(records + 3), 128);
+    memset(code + 160, 0x90, 27);
+    run("vw only outside event", nullptr);
+    VirtualFree(page, 0, MEM_RELEASE);
+}
+
+static RValue displayWidth = { 640 }, viewWidth = { 640 }, roomWidth = { 480 };
+static int displayId = 1, viewId = 2, roomWidthId = 3;
+static int cameraCalls, portCalls, originalCalls;
+static double cameraX, portX;
+
+static RValue* ReadGlobal(void*, int id)
+{
+    CHECK(id == displayId || id == viewId);
+    return id == displayId ? &displayWidth : &viewWidth;
+}
+
+static bool ReadRoom(void*, int id, int index, RValue* out)
+{
+    CHECK(id == roomWidthId && index == INT_MIN);
+    *out = roomWidth;
+    return true;
+}
+
+static RValue* RecordCamera(void*, void*, RValue* result, int argc, RValue** args)
+{
+    CHECK(argc == 3 && args[0]->kind == 7 && args[0]->real == 0);
+    CHECK(args[1]->kind == KindReal && args[1]->real == 0 && args[2]->kind == KindReal);
+    ++cameraCalls;
+    cameraX = args[2]->real;
+    return result;
+}
+
+static void RecordPort(RValue*, void*, void*, int argc, RValue* args)
+{
+    CHECK(argc == 2 && args[0].kind == KindReal && args[0].real == 0 && args[1].kind == KindReal);
+    ++portCalls;
+    portX = args[1].real;
+}
+
+static void SetCamera(double requested, double expected)
+{
+    RValue result = {}, property = {}, index = {}, x = { requested };
+    property.kind = 7;
+    RValue* args[] = { &property, &index, &x };
+    cameraCalls = portCalls = originalCalls = 0;
+    CHECK(CentredViewSet(nullptr, nullptr, &result, 3, args) == &result);
+    CHECK(cameraCalls == 1 && cameraX == expected && !portCalls && !originalCalls);
+    printf("PASS room %.0f setter %.0f -> %.0f\n", roomWidth.real, requested, cameraX);
+}
+
+static void EndStep(const char* label, double camera, double port)
+{
+    cameraCalls = portCalls = originalCalls = 0;
+    cameraX = portX = NAN;
+    ScreenEndStepHook(nullptr, nullptr);
+    CHECK(originalCalls == 1);
+    CHECK(std::isnan(camera) ? !cameraCalls : cameraCalls == 1 && cameraX == camera);
+    CHECK(std::isnan(port) ? !portCalls : portCalls == 1 && portX == port);
+    printf("PASS %s original %d, camera calls %d X %g, port calls %d X %g\n",
+        label, originalCalls, cameraCalls, cameraX, portCalls, portX);
+}
+
+static void CheckRooms()
+{
+    decltype(&ReadGlobal) table[] = { nullptr, ReadGlobal };
+    auto vtable = table;
+    void* globals = &vtable;
+    g_globals = &globals;
+    g_vw = &displayId;
+    g_viewWidth = &viewId;
+    g_roomWidthId = &roomWidthId;
+    g_readBuiltin = ReadRoom;
+    g_viewSet = RecordCamera;
+    g_setXport = RecordPort;
+    g_screenEndStep = [](void*, void*) { CHECK(!cameraCalls && !portCalls); ++originalCalls; };
+#ifdef PROBE
+    g_nextProbe = ULLONG_MAX;
+#endif
+    SetCamera(0, -80);
+    EndStep("room 480", -80, 0);
+    roomWidth.real = 960;
+    SetCamera(30, 30);
+    CHECK(std::isnan(g_centredX));
+    EndStep("room 960", NAN, 0);
+    viewWidth.real = 480;
+    EndStep("cutscene", NAN, 80);
+    roomWidth.kind = 1;
+    EndStep("invalid room", NAN, NAN);
+    roomWidth.kind = KindReal;
+    viewWidth.real = 640;
+    EndStep("recovery", NAN, 0);
+}
+
+int wmain(int argc, wchar_t** argv)
+{
+    if (argc > 1 && *argv[1]) CheckInstalled(argv[1]);
+    CheckSelection();
+    CheckRooms();
+}
