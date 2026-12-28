@@ -214,13 +214,14 @@ static void ClassName(BYTE* object, char* name, size_t room)
 enum class MenuFit
 {
     Training,
+    CommandList,
+    Controller,
     Centred,
     FullWidth,
     Hidden,
-    ButtonHints,
+    CornerPanel,
 };
 
-// Popups and fades darken the whole screen, so they keep the full width.
 static const char* const FullWidthMenus[] = { "WD_Fade_C", "WD_OnePoint_C", "WD_WindowBase_C" };
 // The start-up logos and the health warning, hidden when the intro is skipped.
 static const char* const IntroMenus[] = { "WD_EyeProtect_C", "WD_LogoCapcom_C", "WD_LogoMarvel_C", "WD_UE4_C", "WD_LogoCRIWare_C" };
@@ -274,25 +275,29 @@ static MenuFit FitOf(BYTE* widget, const float* anchors)
     MenuFit fit = MenuFit::Centred;
     if (NameIn(name, FullWidthMenus, _countof(FullWidthMenus))) fit = MenuFit::FullWidth;
     if (g_skipIntro && NameIn(name, IntroMenus, _countof(IntroMenus))) fit = MenuFit::Hidden;
-    if (strncmp(name, "WD_BtnNavi", 10) == 0) fit = MenuFit::ButtonHints;
+    if (strncmp(name, "WD_BtnNavi", 10) == 0 || strcmp(name, "WD_KeyboardConf_C") == 0) fit = MenuFit::CornerPanel;
     if (strcmp(name, "WD_PauseMenu_Training_C") == 0) fit = MenuFit::Training;
+    if (strcmp(name, "WD_CommandList_C") == 0) fit = MenuFit::CommandList;
+    if (strcmp(name, "WD_KeyConfBranch_C") == 0) fit = MenuFit::Controller;
 
     if (strcmp(name, "WD_Fade_C") == 0) g_fadeType = type;
     if (strcmp(name, "WD_MainMenu_C") == 0) g_mainMenuType = type;
 
     Log("Menu %s (game area %.2f %.2f to %.2f %.2f, window %ldx%ld): %s", name, anchors[0], anchors[1], anchors[2], anchors[3],
         g_windowWidth, g_windowHeight, fit == MenuFit::Hidden ? "start-up logo, hidden" : fit == MenuFit::FullWidth ? "kept full width"
-        : fit == MenuFit::ButtonHints ? "button hints, aligned with the 16:9 middle" : "uses the current menu area");
+        : fit == MenuFit::CornerPanel ? "aligned with the 16:9 middle"
+        : fit == MenuFit::Controller ? "full-width blur" : "uses the current menu area");
     if (g_menuKindCount < _countof(g_menuKinds)) g_menuKinds[g_menuKindCount++] = { type, fit };
     WatchTitle(widget);
     return fit;
 }
 
-// MVCI already fits its artwork on narrower screens. On wide screens the controls
-// and button hints share the same inset, even after the window changes size.
-static float MenuInset(LONG width, LONG height)
+// The page arrows sit near the ends of a fixed 1920-unit panel. At 16:10 it
+// needs a small negative inset to keep both visible. Never expand the backdrop.
+static float MenuInset(LONG width, LONG height, bool pageArrows = false)
 {
-    if (height <= 0 || width * 9LL <= height * 16LL) return 0;
+    if (height <= 0 || width <= 0) return 0;
+    if (width * 9LL < height * 16LL && (!pageArrows || width * 10LL < height * 16LL)) return 0;
     return (1.0f - (16.0f * height) / (9.0f * width)) * 0.5f;
 }
 
@@ -321,7 +326,7 @@ static bool HasClass(BYTE* object, const char* expected)
 
 // The setter lives in the main executable. If its lookup is lost after a fit,
 // only use the original, unchanged entry to undo that fit.
-struct TrainingSetter
+struct MenuSetter
 {
     BYTE* at;
     BYTE entry[44]; // Full SetSlotAnchors signature, including the build-specific bytes.
@@ -338,23 +343,61 @@ struct TrainingSetter
 };
 
 // Only compare identities. Never use an address from a previous layout to access a UObject.
-struct TrainingInset
+template<size_t N>
+struct MenuInsetHistory
 {
     uintptr_t root;
     struct Control
     {
         uintptr_t slot, child;
-        float side;
-    } controls[3];
+        float left, right;
+    } controls[N];
 };
 
-// The root clips WD_PauseCommon. Leave both full width and move only the controls
-// pinned to the left. The footer, page buttons and arrows already follow the centre.
-static bool PlaceTrainingControls(BYTE* widget, float side)
+// In Training the game slides the options by one panel width. Carry them across the
+// extra margin too, including the cursor whose position the game updates separately.
+static float TrainingSlide(BYTE* panelSlot, float side)
+{
+    const BYTE* panel = *(BYTE**)(panelSlot + 0x30);
+    const float width = *(const float*)(panelSlot + 0x40); // LayoutData.Offsets.Right on a fixed-size slot
+    const float x = *(const float*)(panel + 0xB0); // UWidget::RenderTransform.Translation.X
+    if (width != 1920 || !std::isfinite(x) || fabsf(x) > width) return side;
+    return side * (1.f + x / width);
+}
+
+// Only inspect direct children of the current widget's root canvas.
+struct MenuCanvas
+{
+    BYTE* root{};
+    BYTE** slots{};
+    int count{};
+
+    explicit MenuCanvas(BYTE* widget)
+    {
+        BYTE* tree = *(BYTE**)(widget + 0x190);
+        if (!tree) return;
+        root = *(BYTE**)(tree + 0x28);
+        if (!HasClass(root, "CanvasPanel")) return;
+        slots = *(BYTE***)(root + 0x118);
+        int n = *(int*)(root + 0x120);
+        if (slots && n > 0 && n <= 128 && n <= *(int*)(root + 0x124)) count = n;
+    }
+
+    BYTE* Child(BYTE* slot) const
+    {
+        if (!HasClass(slot, "CanvasPanelSlot") || *(BYTE**)(slot + 0x28) != root) return nullptr;
+        BYTE* child = *(BYTE**)(slot + 0x30);
+        return child && *(BYTE**)(child + 0x30) == slot ? child : nullptr;
+    }
+};
+
+// Keep each root full width. Move the left-pinned controls or stretch only the tint.
+template<MenuFit fit, size_t N>
+static bool PlaceMenuGroup(BYTE* widget, float side, const char* const (&names)[N])
 {
     // Steam 18789511, UE 4.15. LayoutData (0x38) + FAnchorData::Anchors (0x10).
     constexpr unsigned offset = 0x48;
-    static TrainingSetter restore{};
+    static MenuSetter restore{};
     const bool canPlace = Found(SetSlotAnchors);
     BYTE* setter = SetSlotAnchors.at;
     if (!canPlace)
@@ -363,48 +406,48 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
         setter = restore.ForRestore();
     }
     if (!setter || setter[31] != offset) return false;
-    BYTE* tree = *(BYTE**)(widget + 0x190);
-    if (!tree) return false;
-    BYTE* root = *(BYTE**)(tree + 0x28);
-    if (!HasClass(root, "CanvasPanel")) return false;
-    BYTE** slots = *(BYTE***)(root + 0x118);
-    int count = *(int*)(root + 0x120);
-    if (!slots || count < 1 || count > 128 || count > *(int*)(root + 0x124)) return false;
+    MenuCanvas canvas(widget);
+    if (!canvas.count) return false;
 
     // RemoveChildAt leaves the other slots intact. Preflight the whole group before
     // applying an inset. On fallback undo only our own unchanged writes on live slots.
-    static const char* const names[] = { "CanvasPanel_Menu0", "CanvasPanel_Sub", "WD_OptionListCursor" };
     // Keep a bounded history across menu rebuilds. Unknown nonzero anchors belong to the game.
-    static TrainingInset recent[32]{};
+    static MenuInsetHistory<N> recent[32]{};
     static unsigned next;
-    TrainingInset* previous = nullptr;
+    MenuInsetHistory<N>* previous = nullptr;
     for (auto& group : recent)
     {
-        if (group.root == (uintptr_t)root)
+        if (group.root == (uintptr_t)canvas.root)
         {
             previous = &group;
             break;
         }
     }
     if (!canPlace && !previous) return false;
-    BYTE* controls[3]{};
+    BYTE* controls[N]{};
     bool complete = canPlace;
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < canvas.count; ++i)
     {
-        BYTE* slot = slots[i];
-        if (!HasClass(slot, "CanvasPanelSlot") || *(BYTE**)(slot + 0x28) != root) continue;
-        BYTE* child = *(BYTE**)(slot + 0x30);
-        if (!child || *(BYTE**)(child + 0x30) != slot) continue;
+        BYTE* slot = canvas.slots[i];
+        BYTE* child = canvas.Child(slot);
+        if (!child) continue;
         char name[128];
         ObjectName(child, name, sizeof(name));
-        for (int j = 0; j < _countof(names); ++j)
+        for (size_t j = 0; j < N; ++j)
         {
             if (strcmp(name, names[j]) != 0) continue;
+            if (fit == MenuFit::Controller)
+            {
+                const float* size = (const float*)(slot + 0x38);
+                if (!HasClass(child, "Image") || size[0] || size[1] || size[2] != 1920 || size[3] != 1080) continue;
+            }
+            else if (j == 0 && !HasClass(child, "CanvasPanel")) continue;
             const float* a = (const float*)(slot + offset);
             bool ours = previous && previous->controls[j].slot == (uintptr_t)slot &&
-                previous->controls[j].child == (uintptr_t)child && previous->controls[j].side == a[0];
+                previous->controls[j].child == (uintptr_t)child &&
+                previous->controls[j].left == a[0] && previous->controls[j].right == a[2];
             if (controls[j]) complete = false;
-            if (a[1] != 0 || a[3] != 0 || a[0] != a[2] || (a[0] != 0 && !ours))
+            if (a[1] != 0 || a[3] != 0 || ((a[0] != 0 || a[2] != 0) && !ours))
             {
                 complete = false;
                 continue;
@@ -412,13 +455,16 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
             if (!controls[j] || ours) controls[j] = slot;
         }
     }
-    complete = complete && controls[0] && controls[1] && controls[2];
+    for (BYTE* control : controls)
+    {
+        if (!control) complete = false;
+    }
     if (!complete && !previous) return false;
     if (!previous)
     {
         if (side == 0) return true;
         previous = &recent[next++ % _countof(recent)];
-        previous->root = (uintptr_t)root;
+        previous->root = (uintptr_t)canvas.root;
     }
 
     if (complete && side != 0 && !restore.at)
@@ -427,17 +473,63 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
         memcpy(restore.entry, setter, sizeof(restore.entry));
     }
     float target = complete ? side : 0;
+    if (fit == MenuFit::Training && target != 0) target = TrainingSlide(controls[0], target);
     float bounds[] = { target, 0, target, 0 };
+    if (fit == MenuFit::Controller && target != 0)
+    {
+        // Slate treats the fixed width as a right margin when anchors stretch.
+        // Compensate for that margin without overwriting the game's offsets.
+        bounds[0] = 0;
+        bounds[2] = 1.f + (1.f - 2.f * target);
+    }
     using SetAnchorsFn = void (*)(BYTE*, const float*);
     for (int j = 0; j < _countof(controls); ++j)
     {
         BYTE* slot = controls[j];
         if (!slot) continue;
-        previous->controls[j] = { (uintptr_t)slot, (uintptr_t)*(BYTE**)(slot + 0x30), target };
-        if (*(const float*)(slot + offset) == target) continue;
+        previous->controls[j] = { (uintptr_t)slot, (uintptr_t)*(BYTE**)(slot + 0x30), bounds[0], bounds[2] };
+        if (!memcmp(slot + offset, bounds, sizeof(bounds))) continue;
         ((SetAnchorsFn)setter)(slot, bounds);
     }
     return complete;
+}
+
+static bool PlaceTrainingControls(BYTE* widget, float side)
+{
+    static const char* const names[] = { "CanvasPanel_Menu0", "CanvasPanel_Sub", "WD_OptionListCursor" };
+    return PlaceMenuGroup<MenuFit::Training>(widget, side, names);
+}
+
+static bool PlaceCommandControls(BYTE* widget, float side)
+{
+    // The move list already follows the centre. Only its page arrows are left-pinned.
+    static const char* const names[] = { "CanvasPanel_PageNavi" };
+    return PlaceMenuGroup<MenuFit::CommandList>(widget, side, names);
+}
+
+// The settings screen has two interchangeable canvases. Both already stretch
+// the blur, but each has its own fixed-size Image_BG underneath the controls.
+static void FitControllerBackground(BYTE* widget, float side)
+{
+    static const char* const names[] = { "Image_BG" };
+    MenuCanvas branch(widget);
+    int seen = 0, fitted = 0;
+    for (int i = 0; i < branch.count; ++i)
+    {
+        BYTE* slot = branch.slots[i];
+        BYTE* panel = branch.Child(slot);
+        if (!HasClass(panel, "WD_KeyboardConfMain_C") && !HasClass(panel, "WD_KeyConfMain_C")) continue;
+        ++seen;
+        const float full[] = { 0, 0, 0, 0, 0, 0, 1, 1 };
+        if (!memcmp(slot + 0x38, full, sizeof(full)) && PlaceMenuGroup<MenuFit::Controller>(panel, side, names)) ++fitted;
+    }
+    static int lastSeen = -1, lastFitted = -1;
+    if (lastSeen != seen || lastFitted != fitted)
+    {
+        Log("Controller Settings: %d of %d background panels matched", fitted, seen);
+        lastSeen = seen;
+        lastFitted = fitted;
+    }
 }
 
 // Centre full-screen menus inside the effective menu area.
@@ -450,9 +542,8 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
     bool corner = anchors[0] == 0 && anchors[1] == 0 && anchors[2] == 0 && anchors[3] == 0;
     if (corner)
     {
-        // The button hints are laid out in a 16:9 box pinned to the top left of the screen. Moving
-        // its corner to the left edge of the 16:9 middle puts them back under the menu.
-        if (height <= 0 || FitOf(widget, anchors) != MenuFit::ButtonHints) return anchors;
+        // Keep the keyboard panel and button hints at their authored offsets within the menu.
+        if (height <= 0 || FitOf(widget, anchors) != MenuFit::CornerPanel) return anchors;
         anchors[0] = anchors[2] = MenuInset(width, height);
         return anchors;
     }
@@ -467,19 +558,27 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
         return anchors;
     }
 
-    if (fit == MenuFit::FullWidth || fit == MenuFit::ButtonHints || height <= 0) return anchors;
+    if (fit == MenuFit::FullWidth || fit == MenuFit::CornerPanel || height <= 0) return anchors;
 
     float side = MenuInset(width, height);
-    if (fit == MenuFit::Training)
+    if (fit == MenuFit::Controller)
     {
-        bool placed = PlaceTrainingControls(widget, side);
-        static float last = -1;
-        static bool worked;
-        if (last != side || worked != placed)
+        FitControllerBackground(widget, side);
+        return anchors;
+    }
+    if (fit == MenuFit::Training || fit == MenuFit::CommandList)
+    {
+        bool training = fit == MenuFit::Training;
+        float inset = training ? side : MenuInset(width, height, true);
+        bool placed = training ? PlaceTrainingControls(widget, inset) : PlaceCommandControls(widget, inset);
+        struct Placement { float side = -1; bool worked = false; };
+        static Placement lastTraining, lastCommands;
+        auto& last = training ? lastTraining : lastCommands;
+        if (last.side != inset || last.worked != placed)
         {
-            Log("Training pause: %s, controls start at %.3f", placed ? "full-width shading" : "using menu width (setter, controls or anchors unavailable)", side);
-            last = side;
-            worked = placed;
+            Log("%s: %s, control inset %.3f", training ? "Training pause" : "Command List",
+                placed ? "full-width shading" : "using menu width (setter, controls or anchors unavailable)", placed ? inset : side);
+            last = { inset, placed };
         }
         if (placed) return anchors;
     }

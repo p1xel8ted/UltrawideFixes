@@ -16,11 +16,24 @@ static void RequireTest(bool ok, const char* message)
 struct Name { BYTE pad[16]; char text[48]; };
 static Name names[] = {
     {{}, "WD_PauseMenu_Training_C"}, {{}, "CanvasPanel"}, {{}, "CanvasPanelSlot"},
-    {{}, "CanvasPanel_Menu0"}, {{}, "CanvasPanel_Sub"}, {{}, "WD_OptionListCursor"}, {{}, "Footer"}
+    {{}, "CanvasPanel_Menu0"}, {{}, "CanvasPanel_Sub"}, {{}, "WD_OptionListCursor"}, {{}, "Footer"},
+    {{}, "WD_CommandList_C"}, {{}, "CanvasPanel_PageNavi"}, {{}, "WD_KeyConfBranch_C"},
+    {{}, "WD_KeyboardConf_C"}, {{}, "WD_OptionListCursor_C"},
+    {{}, "WD_KeyboardConfMain_C"}, {{}, "WD_KeyConfMain_C"}, {{}, "WD_KeyboardConfMain"}, {{}, "WD_KeyConfMain"},
+    {{}, "Image"}, {{}, "Image_BG"}, {{}, "BackgroundBlur"}
 };
+enum { CommandListName = 7, PageNaviName, KeyBranchName, KeyboardName, CursorClass,
+    KeyboardMainClass, KeyMainClass, KeyboardMainName, KeyMainName, ImageClass, BackgroundName, BlurClass };
 struct Object { BYTE pad[16]; BYTE* type; int name; };
 struct Anchors { float left, top, right, bottom; };
-struct Child { Object object; BYTE pad[0x30 - sizeof(Object)]; BYTE* slot; };
+struct Child
+{
+    Object object;
+    BYTE pad[0x30 - sizeof(Object)];
+    BYTE* slot;
+    BYTE gap[0xb0 - 0x38];
+    float translationX;
+};
 struct Slate { BYTE pad[0x80]; Anchors anchors; };
 struct Slot
 {
@@ -28,7 +41,7 @@ struct Slot
     BYTE pad[0x28 - sizeof(Object)];
     BYTE* parent;
     BYTE* child;
-    BYTE gap[16];
+    float x, y, width, height;
     Anchors anchors;
     int writes;
     BYTE gap2[12];
@@ -37,26 +50,29 @@ struct Slot
 static_assert(offsetof(Slot, live) == 0x68 && offsetof(Slate, anchors) == 0x80);
 static_assert(offsetof(Object, name) == 0x18 && offsetof(Slot, child) == 0x30);
 static_assert(offsetof(Slot, anchors) == 0x48 && offsetof(Slot, writes) == 0x58);
+static_assert(offsetof(Slot, width) == 0x40 && offsetof(Child, translationX) == 0xb0);
 
-static Object types[3];
+static Object types[_countof(names)];
 struct Group
 {
-    alignas(8) BYTE widget[0x198]{}, tree[0x30]{}, root[0x128]{};
+    alignas(8) BYTE widget[0x230]{}, tree[0x30]{}, root[0x128]{};
     Child children[4]{};
     Slot slots[4]{};
     Slate live[4]{};
     BYTE* entries[4]{};
 
-    Group()
+    explicit Group(int type = 0)
     {
-        *(BYTE**)(widget + 0x10) = (BYTE*)&types[0];
+        *(BYTE**)(widget + 0x10) = (BYTE*)&types[type];
         *(BYTE**)(widget + 0x190) = tree;
         *(BYTE**)(tree + 0x28) = root;
         *(BYTE**)(root + 0x10) = (BYTE*)&types[1];
         *(BYTE***)(root + 0x118) = entries;
         *(int*)(root + 0x124) = 4;
+        slots[0].width = 1920;
         for (int i = 0; i < 4; ++i)
         {
+            children[i].object.type = (BYTE*)&types[i == 2 ? CursorClass : 1];
             children[i].object.name = 3 + i;
             slots[i].parent = root;
             slots[i].live = &live[i];
@@ -76,10 +92,10 @@ struct Layout
     int writes, restores;
 };
 
-static Layout Place(Group& group, int width, int missing, bool setter)
+static Layout Place(Group& group, int width, int missing, bool setter, int height = 1080)
 {
     g_windowWidth = width;
-    g_windowHeight = 1080;
+    g_windowHeight = height;
     SetSlotAnchors.at = setter ? (BYTE*)&MockSetter : nullptr;
     SetSlotAnchors.matches = setter ? 1 : 0;
     float before[4]{};
@@ -198,7 +214,7 @@ static void Adverse()
 
 static void RestoreChecks()
 {
-    TrainingSetter saved{ (BYTE*)&MockSetter };
+    MenuSetter saved{ (BYTE*)&MockSetter };
     NativePattern pattern;
     RequireTest(!ParsePattern(SetSlotAnchors, pattern) && pattern.length == sizeof(saved.entry), "setter signature length");
     memcpy(saved.entry, saved.at, sizeof(saved.entry));
@@ -227,6 +243,179 @@ static void RestoreChecks()
         !group.slots[1].writes && Near(group.slots[1].anchors.left, .1f) &&
         !group.slots[2].writes && Near(group.slots[2].anchors.left, 1.f / 3), "restored unowned control");
     puts("PASS setter validation and rollback with changed and detached controls");
+}
+
+static void CheckTrainingSlide()
+{
+    Group training;
+    // The game's own translation covers one 1920-unit panel. The anchors cover
+    // the remaining distance to the edge for both panels and the cursor.
+    auto check = [&](int width, int height, float slide, float expectedX) {
+        training.children[0].translationX = slide;
+        Layout result = Place(training, width, -1, true, height);
+        RequireTest(result.left == 0 && result.right == width, "Training backdrop moved with slide");
+        for (float inset : result.inset)
+            RequireTest(fabsf(inset * width - expectedX) < .01f, "Training panel or cursor slide");
+        RequireTest(training.children[0].translationX == slide, "game animation overwritten");
+    };
+    check(5760, 1080, 0, 1920);
+    check(5760, 1080, 960, 2880);
+    check(5760, 1080, 1920, 3840);
+    check(2560, 1080, 1920, 640);
+    check(1920, 1080, 1920, 0);
+    check(1920, 1200, 960, 0);
+    check(1920, 1200, 0, 0);
+    check(5760, 1080, -1920, 0);
+    check(5760, 1080, 1921, 1920);
+    training.slots[0].width = 0;
+    check(5760, 1080, 960, 1920);
+    training.slots[0].width = 1920;
+    check(5760, 1080, 0, 1920);
+    puts("PASS Training slide, resize and return");
+}
+
+static void Submenus()
+{
+    Group list(CommandListName);
+    list.children[0].object.name = PageNaviName;
+    Layout wide = Place(list, 5760, -1, true);
+    RequireTest(wide.left == 0 && wide.right == 5760 && wide.writes == 1 &&
+        Near(wide.inset[0], 1.f / 3) && !wide.inset[1] && !wide.inset[2], "Command List root and page arrows");
+    RequireTest(!Place(list, 5760, -1, true).writes, "stationary arrows rewritten");
+    Layout resized = Place(list, 2560, -1, true);
+    RequireTest(!resized.left && resized.right == 2560 && Near(resized.inset[0], .125f), "resized arrows");
+    auto fitted = [](const Layout& a) {
+        return fabsf(a.left - 1920) < .01f && fabsf(a.right - 3840) < .01f && !a.writes;
+    };
+    Layout lost = Place(list, 5760, -1, false);
+    RequireTest(fitted(lost) && lost.restores == 1 && !lost.inset[0], "Command List setter loss");
+    RequireTest(fitted(Place(list, 5760, 0, true)), "missing arrows");
+    list.slots[0].parent = nullptr;
+    RequireTest(fitted(Place(list, 5760, -1, true)), "wrong arrow parent");
+    list.slots[0].parent = list.root;
+    list.children[0].object.type = (BYTE*)&types[CursorClass];
+    RequireTest(fitted(Place(list, 5760, -1, true)), "wrong arrow panel class");
+    list.children[0].object.type = (BYTE*)&types[1];
+    RequireTest(Near(Place(list, 5760, -1, true).inset[0], 1.f / 3), "arrow recovery");
+    RequireTest(!Place(list, 1920, -1, true).inset[0], "arrows retained wide inset at 16:9");
+    Layout tall = Place(list, 1920, -1, true, 1200);
+    // The arrow centres are 120 and 1800 units across a 1920 x 1080 panel.
+    float left = tall.inset[0] * 1920 + 120 * (1200.f / 1080);
+    float right = tall.inset[0] * 1920 + 1800 * (1200.f / 1080);
+    RequireTest(!tall.left && tall.right == 1920 && left > 22 && right < 1898 &&
+        fabsf(left + right - 1920) < .01f, "Command List arrows clipped at 16:10");
+    Layout tallLost = Place(list, 1920, -1, false, 1200);
+    RequireTest(!tallLost.left && tallLost.right == 1920 && tallLost.restores == 1 && !tallLost.inset[0],
+        "Command List narrow fallback changed the backdrop or retained a negative inset");
+    RequireTest(Near(Place(list, 5760, -1, true).inset[0], 1.f / 3), "arrows after tall fallback");
+
+    Group branch(KeyBranchName);
+    Layout backdrop = Place(branch, 5760, -1, true);
+    RequireTest(!backdrop.left && backdrop.right == 5760 && !backdrop.writes, "Controller Settings backdrop");
+    auto original = g_menuAnchors;
+    g_menuAnchors = [](BYTE*, float* a) {
+        a[0] = a[1] = a[2] = a[3] = 0;
+        return a;
+    };
+    Group keyboard(KeyboardName), unrelated(6);
+    *(float*)(keyboard.widget + 0x1f0) = 50;
+    for (int width : { 5760, 2560, 1920, 5760 })
+    {
+        g_windowWidth = width;
+        float a[4]{};
+        MenuAnchorsHook(keyboard.widget, a);
+        RequireTest(fabsf(a[0] * width - (width - 1920) / 2.f) < .01f && a[0] == a[2] &&
+            !a[1] && !a[3] && *(float*)(keyboard.widget + 0x1f0) == 50, "keyboard placement");
+        MenuAnchorsHook(unrelated.widget, a);
+        RequireTest(!a[0] && !a[1] && !a[2] && !a[3], "unrelated corner widget moved");
+    }
+    g_menuAnchors = original;
+    puts("PASS Command List backdrop, arrows and fallback, Controller Settings backdrop and keyboard placement");
+}
+
+static void CheckControllerShading()
+{
+    Group branch(KeyBranchName), keyboard(KeyboardMainClass), pad(KeyMainClass);
+    Group* panels[] = { &keyboard, &pad };
+    const Anchors full{ 0, 0, 1, 1 };
+    // The branch contains two full-size panels. Each owns a fixed image and a stretched blur.
+    *(int*)(branch.root + 0x120) = 2;
+    for (int i = 0; i < 2; ++i)
+    {
+        Group& panel = *panels[i];
+        Slot& slot = branch.slots[i];
+        branch.entries[i] = (BYTE*)&slot;
+        slot.width = 0;
+        slot.anchors = branch.live[i].anchors = full;
+        slot.child = panel.widget;
+        *(BYTE**)(panel.widget + 0x30) = (BYTE*)&slot;
+        *(int*)(panel.widget + 0x18) = i ? KeyMainName : KeyboardMainName;
+        panel.widget[0x91] = i ? 2 : 0;
+        *(int*)(panel.root + 0x120) = 2;
+        panel.entries[0] = (BYTE*)&panel.slots[0];
+        panel.entries[1] = (BYTE*)&panel.slots[1];
+        panel.children[0].object.type = (BYTE*)&types[ImageClass];
+        panel.children[0].object.name = BackgroundName;
+        panel.slots[0].height = 1080;
+        panel.children[1].object.type = (BYTE*)&types[BlurClass];
+        panel.children[1].object.name = BlurClass;
+        panel.slots[1].anchors = panel.live[1].anchors = full;
+    }
+    SetSlotAnchors.at = (BYTE*)&MockSetter;
+    SetSlotAnchors.matches = 1;
+    auto check = [&](int width, int height, float keyboardRight, float padRight) {
+        g_windowWidth = width;
+        g_windowHeight = height;
+        float root[4]{};
+        float expected[] = { keyboardRight, padRight };
+        float before[] = { keyboard.slots[0].anchors.right, pad.slots[0].anchors.right };
+        MenuAnchorsHook(branch.widget, root);
+        RequireTest(!memcmp(root, &full, sizeof(full)), "Controller Settings branch narrowed");
+        for (int i = 0; i < 2; ++i)
+        {
+            Group& panel = *panels[i];
+            Slot& image = panel.slots[0];
+            const Anchors& a = image.anchors;
+            RequireTest(!a.left && !a.top && !a.bottom && Near(a.right, expected[i]) &&
+                !memcmp(&a, &panel.live[0].anchors, sizeof(a)), "controller background anchors");
+            RequireTest(image.writes == !Near(before[i], expected[i]), "controller background write count");
+            image.writes = 0;
+            for (Slot* other : { &branch.slots[i], &panel.slots[1] })
+            {
+                RequireTest(!other->writes && !memcmp(&other->anchors, &full, sizeof(full)) &&
+                    !memcmp(&other->live->anchors, &full, sizeof(full)), "controller parent or blur changed");
+            }
+        }
+    };
+    check(5760, 1080, 4.f / 3, 4.f / 3);
+    keyboard.widget[0x91] = 2;
+    pad.widget[0x91] = 0;
+    check(2560, 1080, 1.75f, 1.75f);
+    check(2560, 1080, 1.75f, 1.75f);
+    check(1920, 1080, 0, 0);
+    check(5760, 1080, 4.f / 3, 4.f / 3);
+    check(1920, 1200, 0, 0);
+
+    keyboard.children[0].slot = nullptr;
+    *(BYTE**)(pad.widget + 0x10) = (BYTE*)&types[KeyboardName];
+    check(5760, 1080, 0, 0);
+    keyboard.children[0].slot = (BYTE*)&keyboard.slots[0];
+    *(BYTE**)(pad.widget + 0x10) = (BYTE*)&types[KeyMainClass];
+    keyboard.children[0].object.type = (BYTE*)&types[BlurClass];
+    *(BYTE**)(pad.widget + 0x30) = nullptr;
+    check(5760, 1080, 0, 0);
+    keyboard.children[0].object.type = (BYTE*)&types[ImageClass];
+    *(BYTE**)(pad.widget + 0x30) = (BYTE*)&branch.slots[1];
+    keyboard.slots[0].width = 960;
+    pad.slots[0].height = 540;
+    check(5760, 1080, 0, 0);
+    keyboard.slots[0].width = 1920;
+    pad.slots[0].height = 1080;
+    check(5760, 1080, 4.f / 3, 4.f / 3);
+    keyboard.slots[0].anchors.right = keyboard.live[0].anchors.right = .5f;
+    check(2560, 1080, .5f, 1.75f);
+    check(1920, 1080, .5f, 0);
+    puts("PASS Controller Settings nested shading, resize, ownership and independent restoration");
 }
 
 static int differences;
@@ -279,7 +468,7 @@ int main(int argc, char** argv)
     BYTE** chunks[] = { entries };
     BYTE*** list = chunks;
     g_nameList = (BYTE*)&list;
-    for (int i = 0; i < 3; ++i) types[i].name = i;
+    for (int i = 0; i < _countof(types); ++i) types[i].name = i;
     g_menuAnchors = [](BYTE*, float* a) {
         a[0] = a[1] = 0;
         a[2] = a[3] = 1;
@@ -328,6 +517,9 @@ int main(int argc, char** argv)
     Check(mixed, 5760, 1);
     Check(mixed, 5760);
     Check(mixed, 1920);
+    CheckTrainingSlide();
+    Submenus();
+    CheckControllerShading();
     printf("PASS root bounds, no subset writes and recovery. Fallback differences: %d\n", differences);
     if (selfTest) puts("Self-test reports fallback differences without requiring or rejecting them.");
     else puts(differences ? "FAIL reused and fresh fallback anchors differ" : "PASS fallback parity");
