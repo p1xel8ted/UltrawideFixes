@@ -3,6 +3,8 @@
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
+#include "HudAnchorTests.h"
+
 static double Number(const uint8_t* p)
 {
     double value;
@@ -22,7 +24,7 @@ static void CheckInstalled(const wchar_t* path)
     CHECK(nt->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64);
     CHECK(ReadSections(image));
     auto assets = ReadAssets(path);
-    CHECK(assets.inventory >= 0 && assets.logo >= 0 && assets.title >= 0 && assets.logo != assets.title);
+    CHECK(assets.save >= 0 && assets.inventory >= 0 && assets.logo >= 0 && assets.title >= 0 && assets.logo != assets.title);
     // SEC_IMAGE_NO_EXECUTE supplies section layout but does not fix up absolute pointers.
     // Apply the PE's DIR64 relocations to a private copy of the YYC data pages only.
     const auto& reloc = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
@@ -47,6 +49,11 @@ static void CheckInstalled(const wchar_t* path)
         CHECK(VirtualProtect(g_data.start, g_data.size, PAGE_READONLY, &old));
     }
     CHECK(FindGlobals());
+    int32_t xDisp = 0;
+    CHECK(ResolveHudAnchor(xDisp) && xDisp > 0);
+    CHECK(ResolveBindings());
+    CHECK(FindGml("gml_Script_DrawInvCancelSelect") && FindVariable("appW"));
+    CHECK(FindVariable("state") && FindVariable("S_NAME") && FindVariable("S_SETNEWCONTROL"));
     void* create = nullptr;
     DimensionTarget width = ResolveWidth(create);
     if (width.error) fprintf(stderr, "Installed image: %s\n", width.error);
@@ -479,9 +486,61 @@ static void CheckRooms()
     puts("PASS camera Y -15 in 270-high room, native Y in gameplay, port Y 15 then 0");
 }
 
+static void CheckPanels()
+{
+    Panel panel{ "test" };
+    const GameSize wide{ 1440,270 };
+    CHECK(panel.Next(NativeSize, 16./9) == 0 && panel.Next({480,300}, 1.6) == 0);
+    CHECK(panel.Next(wide, 48./9) == 1);
+    panel.choice = 1;
+    CHECK(panel.Next({630,270}, 21./9) == 0 && panel.Next(wide, 48./9) == 2);
+    CHECK(panel.Margin(1, wide, 48./9) == 480 && panel.Margin(2, wide, 48./9) == 405);
+    CHECK(panel.Margin(3, wide, 48./9) == 240 && panel.Margin(3, wide, 21./9) == 0);
+    panel.choice = 2;
+    CHECK(panel.Next({960,270}, 32./9) == 0 && panel.Next(wide, 48./9) == 3);
+    panel.choice = 3;
+    CHECK(panel.Next(wide, 48./9) == 0 && panel.Next(wide, 21./9) == 1);
+    CHECK(panel.Next({480,300}, 1.6) == 0 && panel.choice == 3);
+
+    g_expected = wide;
+    g_hud.inset = 480;
+    g_ui.inset = 240;
+    RValue left{ 12 }, right{ 1356 }, invalid{ 20 };
+    invalid.kind = 1;
+    AdjustHud(left, 1440);
+    AdjustHud(right, 1440);
+    AdjustHud(invalid, 1440);
+    AdjustHud(left, NAN);
+    CHECK(left.real == 492 && right.real == 876 && invalid.real == 20 && g_ui.inset == 240);
+    g_hud.inset = g_ui.inset = 0;
+    g_expected = NativeSize;
+
+    bool used[256]{};
+    CHECK(ChooseShortcut(used,'U','Y',VK_F6).key == 'U');
+    used['U'] = true;
+    CHECK(ChooseShortcut(used,'U','Y',VK_F6).key == 'Y');
+    used[VK_LMENU] = true;
+    CHECK(ChooseShortcut(used,'I','O',VK_F7).key == VK_F7);
+    KeyInput keys;
+    keys.Message(WM_SYSKEYDOWN, VK_MENU, 1 << 24);
+    keys.Message(WM_SYSKEYDOWN, 'U', 0);
+    CHECK(keys.presses['U'] == 0);
+    keys.Message(WM_KILLFOCUS, 0, 0);
+    keys.Message(WM_SYSKEYDOWN, VK_MENU, 0);
+    keys.Message(WM_SYSKEYDOWN, 'U', 0);
+    keys.Message(WM_SYSKEYDOWN, 'U', 1 << 30);
+    CHECK(keys.presses['U'] == 1 && !keys.presses['I']);
+    keys.Message(WM_KILLFOCUS, 0, 0);
+    keys.Message(WM_KEYDOWN, 'I', 0);
+    CHECK(!keys.presses['U'] && !keys.presses['I']);
+    puts("PASS independent HUD/UI insets, mirrored gauges, resizing, remaps, modifiers, repeats and focus loss");
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     if (argc > 1 && *argv[1]) CheckInstalled(argv[1]);
+    CheckPanels();
+    CheckHudAnchor();
     CheckSelection();
     CheckRooms();
 }

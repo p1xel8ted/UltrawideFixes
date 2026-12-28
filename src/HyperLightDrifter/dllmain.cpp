@@ -6,6 +6,7 @@
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
 #include "../Native/NativeDisplay.h"
+#include <NativeMidHook.h>
 
 // Hyper Light Drifter ultrawide fix.
 // The game is GameMaker compiled to native code. Its scripts, GameMaker's own functions and its
@@ -495,6 +496,11 @@ static BuiltinFn g_spriteGetWidth;
 static BuiltinFn g_spriteGetHeight;
 static BuiltinFn g_drawGetAlpha;
 
+#include "Aspect.h"
+#include "CreateWidth.h"
+#include "Bindings.h"
+#include "Shortcuts.h"
+
 static bool IsMenuBackdrop(void* self, int sprite, float x, float y)
 {
     if (g_inMenus != 1 || (!TallerView() && MenuShift() == 0) || x > 0 || !g_spriteGetWidth) return false;
@@ -515,7 +521,12 @@ static bool IsMenuBackdrop(void* self, int sprite, float x, float y)
 
 static void MenuSpriteExtHook(void* self, int sprite, float image, float x, float y, float xscale, float yscale, float angle, int colour, float alpha)
 {
-    if (sprite >= 0 && sprite == g_assets.inventory && !g_inMenus && x == 0 && y == 0 && angle == 0)
+    if (sprite >= 0 && sprite == g_assets.save && !g_inMenus && g_hud.inset)
+    {
+        double width = GlobalReal(g_appWidth);
+        if (width > 0 && std::isfinite(width)) x -= float(g_hud.inset * width / g_expected.width);
+    }
+    else if (sprite >= 0 && sprite == g_assets.inventory && !g_inMenus && x == 0 && y == 0 && angle == 0)
     {
         static GameSize last{};
         if (last.width != g_expected.width || last.height != g_expected.height)
@@ -577,6 +588,8 @@ static void MenuTextHook(RValue* result, void* self, void* other, int argc, RVal
 
 static void MenusDrawHook(void* self, void* other)
 {
+    // Sample the new state after menu navigation as well as before input.
+    CheckEditing(self);
     double across = MenuShift();
     double down = MenuShiftY();
     if ((across == 0 && down == 0) || g_matrixBuild == nullptr || g_matrixSet == nullptr)
@@ -636,6 +649,7 @@ static void MenusEndStepHook(void* self, void* other)
 {
     g_menuInput = false;
     g_inMenus = 2;
+    CheckEditing(self);
     g_menusEndStep(self, other);
     g_inMenus = 0;
 }
@@ -744,7 +758,7 @@ static void ScreenSize(int* width, int* height)
     *height = 270;
 }
 
-#include "CreateWidth.h"
+#include "HudAnchor.h"
 
 static DimensionTarget ResolveWidth(void*& create)
 {
@@ -962,6 +976,8 @@ static void ReportDisplay(void* self, void* other)
     RECT r{};
     HWND window = GameWindow();
     if (!window || IsIconic(window) || !GetClientRect(window, &r) || r.right <= 0 || r.bottom <= 0) return;
+    UpdateShortcuts(window, double(r.right) / r.bottom);
+    UpdatePanels(double(r.right) / r.bottom);
     double current = BuiltinReal(self, g_roomId);
     double state = GlobalReal(g_modeId);
     double width = GlobalReal(g_viewWidth), height = GlobalReal(g_viewHeight);
@@ -996,6 +1012,11 @@ static void ReportDisplay(void* self, void* other)
             Measure(g_portW, self, other, 1), Measure(g_getPortHeight, self, other, 1) });
         auto menu = MenuLayout(GlobalReal(g_vw), GlobalReal(g_vh));
         frame.menu = { menu.reference, pixels(menu.pixels) };
+        if (g_hud.installed)
+        {
+            Rect hud{ g_hud.inset, 0, gui.width - 2 * g_hud.inset, gui.height };
+            frame.hud = { { 0, 0, hud.width, hud.height }, pixels(hud) };
+        }
         // mouse_x and mouse_y are world coordinates, including camera motion.
         // Sample the actual client cursor for diagnostics, never a room offset.
         POINT cursor{};
@@ -1213,14 +1234,29 @@ static void Install(HMODULE self)
         g_createHeight = nullptr;
         Log("Vertical layout unavailable. Leaving height unchanged.");
     }
+    if (Hook(Entry("SCREEN Create", create), &ScreenCreateHook, &g_screenCreate))
+        Log("Wide view ready. Verified SCREEN Create vw immediate at RVA 0x%tx.", g_createWidth - g_base);
+
+    g_menuState = FindVariable("state");
+    g_nameEntry = FindVariable("S_NAME");
+    g_setControl = FindVariable("S_SETNEWCONTROL");
+    g_keysReady = g_menuState && g_nameEntry && g_setControl && ResolveBindings();
+    if (!g_keysReady) Log("Cannot verify keyboard bindings or menu states. Use the INI for aspect changes.");
+    g_appWidth = FindVariable("appW");
+    Target anchor = Entry("Player HUD anchor", ResolveHudAnchor(g_anchorX));
+    anchor.bytes = HudAnchorBytes;
+    NativeMidChange moveHud{ g_hudHook, anchor, 0, &HudAnchor };
+    g_hud.installed = InstallFeature("HUD aspect", {
+        Require("surface width", g_appWidth != nullptr), moveHud.Change() });
+    g_ui.installed = InstallFeature("UI aspect", {
+        Require("surface width", g_appWidth != nullptr),
+        Detour(event("gml_Script_DrawInvCancelSelect"), &DrawPrompts, &g_prompts) });
     InstallFeature("Intro video", {
         Detour(event("gml_Script_hld_video_draw"), &VideoDrawHook, &g_videoDraw),
         Detour(builtin("draw_surface_stretched"), &DrawSurfaceStretchedHook, &g_drawSurfaceStretched) });
 #ifdef PROBE
     InstallProbe();
 #endif
-    if (Hook(Entry("SCREEN Create", create), &ScreenCreateHook, &g_screenCreate))
-        Log("Wide view ready. Verified SCREEN Create vw immediate at RVA 0x%tx.", g_createWidth - g_base);
 }
 
 static DWORD WINAPI Start(void* module)

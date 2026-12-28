@@ -4,7 +4,7 @@
 // data.win before changing a sprite draw or redirecting a startup room.
 struct Assets
 {
-    int inventory = -1, logo = -1, title = -1;
+    int inventory = -1, save = -1, logo = -1, title = -1;
 };
 
 static Assets ReadAssets(const wchar_t* exe)
@@ -60,6 +60,8 @@ static Assets ReadAssets(const wchar_t* exe)
                 int* target = nullptr;
                 if (rooms && matches("rm_HeartMachine")) target = &ids.logo;
                 if (rooms && matches("rm_title")) target = &ids.title;
+                if (sprites && matches("spr_SaveIcon") && word(record + 4) == 31 && word(record + 8) == 31 &&
+                    !word(record + 48) && !word(record + 52)) target = &ids.save;
                 if (sprites && matches("spr_InvBG"))
                 {
                     if (word(record + 4) != 480 || word(record + 8) != 270 ||

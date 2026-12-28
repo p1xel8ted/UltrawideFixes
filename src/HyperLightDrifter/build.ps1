@@ -35,11 +35,12 @@ $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
 $vs = & "$installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 $setup = '"{0}\VC\Auxiliary\Build\vcvars64.bat" >nul' -f $vs
 $flags = if ($Probe) { '/DPROBE' } else { '' }
+$mid = & "$PSScriptRoot\..\Native\Build-MidHook.ps1" -Arch x64
 $oldPath = $env:Path
 Push-Location $out.FullName
 try {
     $env:Path = "$installer;$oldPath"
-    cmd.exe /d /c "$setup && cl /nologo /EHsc /O2 /UNDEBUG $flags /I..\..\..\Native ..\..\tests.cpp ..\..\minhook\src\*.c ..\..\minhook\src\hde\hde64.c user32.lib version.lib /Fetests.exe"
+    cmd.exe /d /c "$setup && cl /nologo /EHsc /O2 /MT /UNDEBUG $flags $($mid.ClArgs) /I..\..\..\Native ..\..\tests.cpp ..\..\minhook\src\*.c ..\..\minhook\src\hde\hde64.c user32.lib version.lib /Fetests.exe"
     if ($LASTEXITCODE) { throw 'Could not compile Hyper Light Drifter tests' }
     & .\tests.exe $GameExe
     if ($LASTEXITCODE) { throw 'Hyper Light Drifter checks failed' }
