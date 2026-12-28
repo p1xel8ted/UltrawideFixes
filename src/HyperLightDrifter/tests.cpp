@@ -25,6 +25,10 @@ static void CheckInstalled(const wchar_t* path)
     CHECK(ReadSections(image));
     auto assets = ReadAssets(path);
     CHECK(assets.save >= 0 && assets.inventory >= 0 && assets.logo >= 0 && assets.title >= 0 && assets.logo != assets.title);
+    CHECK(assets.credits >= 0 && assets.message >= 0);
+    CHECK(assets.hallucination >= 0 && !assets.IsPortrait(assets.hallucination) && !assets.IsPortrait(-1));
+    for (int id : assets.portraits) CHECK(id >= 0 && assets.IsPortrait(id));
+    for (int id : assets.workshops) CHECK(id >= 0);
     // SEC_IMAGE_NO_EXECUTE supplies section layout but does not fix up absolute pointers.
     // Apply the PE's DIR64 relocations to a private copy of the YYC data pages only.
     const auto& reloc = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
@@ -54,6 +58,12 @@ static void CheckInstalled(const wchar_t* path)
     CHECK(ResolveBindings() && FindVariable("appSurfaceScale") && FindVariable("application_surface") && FindVariable("charSurface"));
     CHECK(FindGml("gml_Script_DrawInvCancelSelect") && FindVariable("appW"));
     CHECK(FindVariable("state") && FindVariable("S_NAME") && FindVariable("S_SETNEWCONTROL"));
+    g_menuState = FindVariable("state");
+    CHECK(ResolvePanelInput());
+    CHECK(FindVariable("roomWid") && FindVariable("roomHei"));
+    CHECK(FindGml("gml_Script_ScreenSurfDraw") && FindBuiltin("draw_surface_ext") && FindBuiltin("draw_surface_part_ext"));
+    CHECK(assets.distortion >= 0 && FindBuiltin("draw_line_color"));
+    CHECK(FindGml("gml_Object_Menus_Other_11") && FindBuiltin("keyboard_check_pressed"));
     void* create = nullptr;
     DimensionTarget width = ResolveWidth(create);
     if (width.error) fprintf(stderr, "Installed image: %s\n", width.error);
@@ -297,11 +307,15 @@ static double cameraX, portX;
 static RValue viewHeight = { 300 }, roomHeight = { 270 };
 static int heightId = 4, roomHeightId = 5, mouseYId = 6;
 static double cameraY, portY;
+static int levelWidthId = 8, levelHeightId = 9;
+static RValue levelWidth{ 1456 }, levelHeight{ 270 };
 
 static RValue* ReadGlobal(void*, int id)
 {
     if (id == modeId) return &modeValue;
     if (id == heightId) return &viewHeight;
+    if (id == levelWidthId) return &levelWidth;
+    if (id == levelHeightId) return &levelHeight;
     CHECK(id == displayId || id == viewId);
     return id == displayId ? &displayWidth : &viewWidth;
 }
@@ -358,6 +372,49 @@ static void EndStep(const char* label, double camera, double port)
         label, originalCalls, cameraCalls, cameraX, portCalls, portX);
 }
 
+static void CheckSceneDrawing()
+{
+    g_assets.distortion = 10;
+    g_assets.hallucination = 11;
+    g_assets.portraits[0] = 12;
+    g_surfaceScale = &modeId;
+    modeValue.real = 1;
+    g_viewHeight = &heightId;
+    static int columns;
+    g_drawLineColor = [](RValue*, void*, void*, int n, RValue* a)
+    {
+        CHECK(n == 6 && a[0].real == columns && a[2].real == columns);
+        CHECK(a[4].real == columns && a[5].real == columns);
+        CHECK(a[1].real == (columns < 480 ? 269 : -1) && a[3].real == g_expected.height);
+        ++columns;
+    };
+    g_drawSpriteDirect = [](void*, int, float, float, float) {};
+    static float left, sx, sy;
+    g_drawSpriteExtDirect = [](void*, int, float, float x, float, float w, float h, float, int, float alpha)
+    {
+        CHECK(alpha == 0.5f);
+        left = x;
+        sx = w;
+        sy = h;
+    };
+    for (auto size : { NativeSize, SizeFor(16, 10), SizeFor(48, 9) })
+    {
+        g_expected = size;
+        viewWidth.real = size.width;
+        viewHeight.real = size.height;
+        columns = size.height == 270 ? 480 : 0;
+        MenuSpriteHook(nullptr, 10, 0, 0, 0);
+        CHECK(columns == size.width);
+        MenuSpriteExtHook(nullptr, 11, 0, 76, 123, 1, 1, 0, 0, 0.5f);
+        CHECK(left == 76 && sx == float(size.width / 480) && sy == float(size.height / 270));
+        MenuSpriteExtHook(nullptr, 12, 0, 0, 0, 1, 1, 0, 0, 0.5f);
+        CHECK(left == (size.height > 270 ? -12 : 0) && sx == sy && sy == float(size.height / 270));
+    }
+    g_expected = NativeSize;
+    g_assets = {};
+    puts("PASS movie backdrop, distortion lookup columns and shop portrait scale");
+}
+
 static void CheckRooms()
 {
     decltype(&ReadGlobal) table[] = { nullptr, ReadGlobal };
@@ -400,6 +457,15 @@ static void CheckRooms()
     CHECK(!menu.toReference({ 479, 135 }).valid());
     CHECK(MenuLayout(645, 270).pixels.x == 82);
     CHECK(MenuLayout(480, 300).toReference({ 0, 15 }).y == 0);
+    CHECK(DifficultyHeight(200, 2) == 102 && DifficultyHeight(200, 3) == 151);
+    CHECK(DifficultyHeight(200, 4) == 200 && DifficultyHeight(200, 1) == 200);
+    CHECK(DifficultyHeight(201, 2) == 201 && DifficultyHeight(200, 5) == 200);
+    CHECK(!OutsideRows(240, 134, 102, false) && OutsideRows(240, 135, 102, false));
+    CHECK(!OutsideRows(240, 183, 151, false) && OutsideRows(240, 184, 151, false));
+    CHECK(!OutsideRows(240, 233, 200, false) && OutsideRows(240, 234, 200, false));
+    CHECK(!OutsideRows(128, 35, 200, false) && OutsideRows(127, 35, 200, false));
+    CHECK(OutsideRows(352, 90, 200, false) && !OutsideRows(352, 90, 200, true));
+    CHECK(OutsideRows(401, 90, 200, true) && OutsideRows(240, 34, 200, false));
     EndStep("room 480", -80, NAN);
     roomWidth.real = 960;
     SetCamera(30, 30);
@@ -419,6 +485,23 @@ static void CheckRooms()
     portWidth = 640;
     EndStep("recovery", NAN, 0);
     EndStep("leave unmodified port alone", NAN, NAN);
+
+    roomWidth.real = 1024;
+    g_levelWidth = &levelWidthId;
+    viewWidth.real = displayWidth.real = portWidth = 1440;
+    SetCamera(16, 16);
+    EndStep("town east edge", NAN, NAN);
+    SetCamera(0, 0);
+    levelWidth.real = 1376;
+    SetCamera(-64, -32);
+    EndStep("tutorial level bounds", -32, NAN);
+    levelWidth.real = 600;
+    SetCamera(0, -420);
+    levelWidth.real = NAN;
+    SetCamera(0, -208);
+    g_levelWidth = nullptr;
+    g_centredX = NAN;
+    portWidth = 480;
 
     g_expected = SizeFor(16, 10);
     displayWidth.real = viewWidth.real = 480;
@@ -442,6 +525,13 @@ static void CheckRooms()
     RValue* args[] = { &property, &index, &y };
     CentredViewSet(nullptr, nullptr, &result, 3, args);
     CHECK(cameraY == -15 && y.real == -30);
+    roomHeight.real = 768;
+    g_levelHeight = &levelHeightId;
+    CHECK(ShortRoomY(nullptr, 300) == -15);
+    levelHeight.real = 272;
+    CHECK(ShortRoomY(nullptr, 300) == -14);
+    g_levelHeight = nullptr;
+    roomHeight.real = 270;
     cameraY = NAN;
     portY = 0;
     EndStep("short room", NAN, NAN);
@@ -484,6 +574,7 @@ static void CheckRooms()
     g_expected = NativeSize;
     CHECK(MenuShiftY() == 0);
     puts("PASS camera Y -15 in 270-high room, native Y in gameplay, port Y 15 then 0");
+    CheckSceneDrawing();
 }
 
 static void CheckPanels()

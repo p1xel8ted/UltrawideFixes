@@ -294,12 +294,22 @@ static double BuiltinReal(void* self, int* id)
 
 static ScriptFn g_viewSet;
 static double g_centredX = NAN;
+static int *g_levelWidth, *g_levelHeight;
+
+// LevelLoad replaces the runner's placeholder bounds with the actual map size.
+// For example, the central town is 1456 wide in a 1024-wide GameMaker room.
+static double LevelExtent(void* self, int* level, int* room)
+{
+    double value = GlobalReal(level);
+    if (value > 0 && std::isfinite(value)) return value;
+    return BuiltinReal(self, room);
+}
 static bool g_inVideo;
 
 // Leave the game's vertical clamp alone in levels that are taller than the view.
 static double ShortRoomY(void* self, double height)
 {
-    double room = BuiltinReal(self, g_roomHeightId);
+    double room = LevelExtent(self, g_levelHeight, g_roomHeightId);
     return room > 0 && room < height ? std::floor((room - height) / 2) : NAN;
 }
 
@@ -324,18 +334,11 @@ static RValue* CentredViewSet(void* self, void* other, RValue* result, int argc,
     }
     if (property == 0)
     {
-        double roomWidth = BuiltinReal(self, g_roomWidthId);
+        double roomWidth = LevelExtent(self, g_levelWidth, g_roomWidthId);
         double viewWidth = GlobalReal(g_viewWidth);
         g_centredX = NAN;
 
-        // A room, or a stretch of one the camera is held to, can be narrower than the wide
-        // view. The game then lines the view's right edge up with the end of it, which puts
-        // the left edge past the start by twice what centring needs.
-        if (args[2]->real < 0)
-        {
-            g_centredX = std::floor(args[2]->real / 2);
-        }
-        else if (roomWidth < viewWidth)
+        if (roomWidth < viewWidth)
         {
             g_centredX = std::floor((roomWidth - viewWidth) / 2);
         }
@@ -495,11 +498,15 @@ static DrawSpriteFn g_drawSpriteDirect;
 static BuiltinFn g_spriteGetWidth;
 static BuiltinFn g_spriteGetHeight;
 static BuiltinFn g_drawGetAlpha;
+static BuiltinFn g_drawLineColor;
+static int* g_surfaceScale;
+static GameSize ApplicationSize(GameSize canvas, double scale);
 
 #include "Aspect.h"
 #include "CreateWidth.h"
 #include "Bindings.h"
 #include "Shortcuts.h"
+#include "MenuInput.h"
 
 static bool IsMenuBackdrop(void* self, int sprite, float x, float y)
 {
@@ -525,6 +532,31 @@ static void MenuSpriteExtHook(void* self, int sprite, float image, float x, floa
     {
         double width = GlobalReal(g_appWidth);
         if (width > 0 && std::isfinite(width)) x -= float(g_hud.inset * width / g_expected.width);
+    }
+    else if (sprite >= 0 && sprite == g_assets.message && !g_inMenus && x == 0 && g_assets.credits >= 0 &&
+             BuiltinReal(self, g_roomId) == g_assets.credits)
+    {
+        // The credits center the unlock text but draw its frame at the left edge.
+        double width = GlobalReal(g_viewWidth);
+        if (width > 480 && std::isfinite(width)) x = (float)MenuLayout(width, 270).pixels.x;
+    }
+    else if (sprite >= 0 && sprite == g_assets.hallucination && !g_inMenus && angle == 0)
+    {
+        // The fade before the movie is drawn in world coordinates at the camera origin.
+        double width = GlobalReal(g_viewWidth), height = GlobalReal(g_viewHeight);
+        if (width > 0 && height > 0 && std::isfinite(width) && std::isfinite(height))
+        {
+            xscale *= float(width / NativeSize.width);
+            yscale *= float(height / NativeSize.height);
+        }
+    }
+    else if (TallerView() && !g_inMenus && x == 0 && y == 0 && angle == 0 && g_assets.IsPortrait(sprite))
+    {
+        // Keep the portrait against the bottom and its left-hand insignia in view.
+        float scale = float(g_expected.height / NativeSize.height);
+        x -= xscale * std::fmin(12.0f, std::round((scale - 1) * 128));
+        xscale *= scale;
+        yscale *= scale;
     }
     else if (sprite >= 0 && sprite == g_assets.inventory && !g_inMenus && x == 0 && y == 0 && angle == 0)
     {
@@ -561,6 +593,20 @@ static void MenuSpriteHook(void* self, int sprite, float image, float x, float y
     }
 
     g_drawSpriteDirect(self, sprite, image, x, y);
+    if (sprite >= 0 && sprite == g_assets.distortion && !g_inMenus && x == 0 && y == 0 && g_drawLineColor)
+    {
+        // DistortionSetup draws a 480x270 lookup texture, then changes individual
+        // pixels. Its red and green bytes encode the original column number.
+        auto size = ApplicationSize(g_expected, GlobalReal(g_surfaceScale));
+        RValue result{};
+        for (double column = size.height > 270 ? 0 : 480; column < size.width; ++column)
+        {
+            // Include the last native row because the runner can omit a line's first pixel.
+            double top = column < 480 ? 269 : -1;
+            RValue line[] = { { column }, { top }, { column }, { size.height }, { column }, { column } };
+            g_drawLineColor(&result, self, nullptr, _countof(line), line);
+        }
+    }
 }
 
 // Menu text anchored to the far edge (including the build date) already uses
@@ -634,6 +680,7 @@ static bool MenuMouseRead(void* self, int id, int index, RValue* out)
             auto local = layout.toReference(x ? NativeDisplay::Point{ out->real, 0 } : NativeDisplay::Point{ 0, out->real },
                                             NativeDisplay::Outside::Allow);
             out->real = x ? local.x : local.y;
+            if (y) CheckPanelPointer(local.y);
         }
     }
 #ifdef PROBE
@@ -650,7 +697,12 @@ static void MenusEndStepHook(void* self, void* other)
     g_menuInput = false;
     g_inMenus = 2;
     CheckEditing(self);
+    g_confirmName = g_pendingName == self ? self : nullptr;
+    g_pendingName = nullptr;
+    BeginPanelInput(self);
     g_menusEndStep(self, other);
+    EndPanelInput();
+    g_confirmName = nullptr;
     g_inMenus = 0;
 }
 
@@ -706,7 +758,7 @@ static void ScreenEndStepHook(void* self, void* other)
 
     double wide = GlobalReal(g_vw);
     double view = GlobalReal(g_viewWidth);
-    double roomWidth = BuiltinReal(self, g_roomWidthId);
+    double roomWidth = LevelExtent(self, g_levelWidth, g_roomWidthId);
     if (!std::isfinite(wide) || !std::isfinite(view) || !std::isfinite(roomWidth)) return;
     if (wide > NativeSize.width || shiftedX)
         CentrePort(self, other, g_portW, g_setXport, wide, shiftedX);
@@ -863,7 +915,7 @@ static bool FindBufferLimit()
     return true;
 }
 
-static int *g_modeId, *g_surface, *g_character, *g_application, *g_surfaceScale;
+static int *g_modeId, *g_surface, *g_character, *g_application;
 static BuiltinFn g_portX, g_portY, g_guiW, g_guiH, g_surfaceW, g_surfaceH;
 static BuiltinFn g_setPortW, g_setPortH, g_resize, g_exists;
 static unsigned g_generation;
@@ -881,12 +933,59 @@ static double Measure(BuiltinFn fn, void* self, void* other, int count, double a
     }
 }
 
+// The four workshops share a 480x270 floor with a dark vignette. Continue its
+// edge rows into the extra height before GameMaker draws the shop controls.
+static ScriptFn g_screenDraw;
+static BuiltinFn g_surfaceExt, g_surfacePart;
+static bool g_workshop;
+
+static RValue* WorkshopDraw(void* self, void* other, RValue* result, int argc, RValue** args)
+{
+    bool previous = g_workshop;
+    g_workshop = false;
+    if (TallerView() && GlobalReal(g_viewHeight) == g_expected.height &&
+        GlobalReal(g_levelHeight) == NativeSize.height && GlobalReal(g_levelWidth) == NativeSize.width)
+    {
+        double room = BuiltinReal(self, g_roomId);
+        for (int id : g_assets.workshops)
+            if (id >= 0 && room == id) g_workshop = true;
+    }
+    auto output = g_screenDraw(self, other, result, argc, args);
+    g_workshop = previous;
+    return output;
+}
+
+static void WorkshopSurface(RValue* result, void* self, void* other, int argc, RValue* args)
+{
+#ifdef PROBE
+    LogDraw("draw_surface_ext", self, other, argc, args);
+#endif
+    g_surfaceExt(result, self, other, argc, args);
+    if (!g_workshop || argc != 8 || !args) return;
+    for (int i = 0; i < argc; ++i)
+        if ((args[i].kind & 0xffffff) != KindReal || !std::isfinite(args[i].real)) return;
+    if (args[1].real || args[2].real || args[5].real || args[3].real <= 0 || args[4].real <= 0 ||
+        args[7].real != 1 || Measure(g_surfaceW, self, other, 1, args[0].real) != g_expected.width ||
+        Measure(g_surfaceH, self, other, 1, args[0].real) != g_expected.height) return;
+    double top = std::ceil((g_expected.height - NativeSize.height) / 2);
+    double end = top + NativeSize.height;
+    auto edge = [&](double source, double y, double rows)
+    {
+        if (rows <= 0) return;
+        RValue unused{}, strip[] = { args[0], {}, { source }, { g_expected.width }, { 1 },
+            {}, { y * args[4].real }, args[3], { rows * args[4].real }, args[6], args[7] };
+        g_surfacePart(&unused, self, other, _countof(strip), strip);
+    };
+    edge(top, 0, top);
+    edge(end - 1, end, g_expected.height - end);
+}
+
 // SCREEN Create stores a copy of the initial viewport in each room. On room
 // start the runner restores that copy before SCREEN reads the new camera.
 static EventFn g_roomStart;
 static GameSize g_initial = NativeSize;
 
-static void ResizeCamera(void* self, void* other, GameSize size)
+static void ResizeCamera(void* self, void* other, GameSize size, bool loading = false)
 {
     RValue result{}, index{}, property{}, extent{};
     property.kind = 7;
@@ -902,9 +1001,10 @@ static void ResizeCamera(void* self, void* other, GameSize size)
     args[1].real = size.height;
     g_setPortH(&result, self, other, 2, args);
     // A title room can keep its last origin until the next room change.
-    double roomWidth = BuiltinReal(self, g_roomWidthId);
-    double roomHeight = BuiltinReal(self, g_roomHeightId);
     g_centredX = NAN;
+    if (loading) return;
+    double roomWidth = LevelExtent(self, g_levelWidth, g_roomWidthId);
+    double roomHeight = LevelExtent(self, g_levelHeight, g_roomHeightId);
     for (int axis : { 0, 1 })
     {
         double room = axis ? roomHeight : roomWidth;
@@ -920,10 +1020,11 @@ static void ResizeCamera(void* self, void* other, GameSize size)
 static void RoomStartHook(void* self, void* other)
 {
     ++g_generation;
+    g_centredX = NAN;
     if (g_auto && (g_initial.width != g_expected.width || g_initial.height != g_expected.height) &&
         Measure(g_portW, self, other, 1) == g_initial.width && Measure(g_getPortHeight, self, other, 1) == g_initial.height)
     {
-        ResizeCamera(self, other, g_expected);
+        ResizeCamera(self, other, g_expected, true);
         Log("Restored the %gx%g viewport on room entry.", g_expected.width, g_expected.height);
     }
     g_roomStart(self, other);
@@ -1008,8 +1109,9 @@ static void ReportDisplay(void* self, void* other)
         room = current;
         mode = state;
         last = { width, height };
-        Log("Room %g (%gx%g), mode %g, view %gx%g, canvas %gx%g.", room, BuiltinReal(self, g_roomWidthId),
-            BuiltinReal(self, g_roomHeightId), mode, width, height, GlobalReal(g_vw), GlobalReal(g_vh));
+        Log("Room %g (%gx%g), mode %g, view %gx%g, canvas %gx%g.", room,
+            LevelExtent(self, g_levelWidth, g_roomWidthId), LevelExtent(self, g_levelHeight, g_roomHeightId),
+            mode, width, height, GlobalReal(g_vw), GlobalReal(g_vh));
     }
     Frame frame{};
     frame.client = { 0, 0, double(r.right), double(r.bottom) };
@@ -1171,8 +1273,10 @@ static void Install(HMODULE self)
     wchar_t exe[MAX_PATH];
     DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
     if (n && n < MAX_PATH) g_assets = ReadAssets(exe);
-    Log("Assets: inventory %d, startup logo %d, title %d (-1 means unavailable).",
-        g_assets.inventory, g_assets.logo, g_assets.title);
+    Log("Assets: inventory %d, startup logo %d, title %d, credits %d, message %d (-1 means unavailable).",
+        g_assets.inventory, g_assets.logo, g_assets.title, g_assets.credits, g_assets.message);
+    Log("Movie backdrop %d, vendor portraits %d/%d/%d/%d/%d.", g_assets.hallucination,
+        g_assets.portraits[0], g_assets.portraits[1], g_assets.portraits[2], g_assets.portraits[3], g_assets.portraits[4]);
     auto event = [](const char* name) { return Entry(name, FindGml(name)); };
     auto builtin = [](const char* name) { return Entry(name, (void*)FindBuiltin(name)); };
     g_modeId = FindVariable("screenMode");
@@ -1209,6 +1313,8 @@ static void Install(HMODULE self)
     g_spriteGetWidth = FindBuiltin("sprite_get_width");
     g_spriteGetHeight = FindBuiltin("sprite_get_height");
     g_drawGetAlpha = FindBuiltin("draw_get_alpha");
+    g_drawLineColor = FindBuiltin("draw_line_color");
+    Log("Distortion lookup sprite %d, column drawing %s.", g_assets.distortion, g_drawLineColor ? "ready" : "unavailable");
     g_application = FindVariable("application_surface");
     g_surfaceScale = FindVariable("appSurfaceScale");
     g_character = FindVariable("charSurface");
@@ -1227,6 +1333,8 @@ static void Install(HMODULE self)
     g_roomId = FindVariable("room");
     g_roomWidthId = FindVariable("room_width");
     g_roomHeightId = FindVariable("room_height");
+    g_levelWidth = FindVariable("roomWid");
+    g_levelHeight = FindVariable("roomHei");
     if (!FindBuiltinReader())
     {
         Log("Cannot verify a unique GameMaker variable reader.");
@@ -1238,7 +1346,7 @@ static void Install(HMODULE self)
     auto camera = &CentredViewSet;
 #endif
     if (!InstallFeature("Camera", {
-        Require("room and view", g_roomWidthId && g_viewWidth && g_setXport && g_portW),
+        Require("room and view", g_roomWidthId && g_levelWidth && g_viewWidth && g_setXport && g_portW),
         Detour(event("gml_Script_HLD_view_set"), camera, &g_viewSet),
         Detour(event("gml_Object_SCREEN_Other_4"), &RoomStartHook, &g_roomStart),
         Detour(event("gml_Object_SCREEN_Step_2"), &ScreenEndStepHook, &g_screenEndStep) })) return;
@@ -1254,7 +1362,7 @@ static void Install(HMODULE self)
         Detour(event("gml_Object_Menus_Step_2"), &MenusEndStepHook, &g_menusEndStep),
         Detour(event("gml_Object_Menus_Draw_64"), &MenusDrawHook, &g_menusDraw) })) return;
 
-    g_menuYReady = g_mouseYId && g_viewHeight && g_roomHeightId && g_setYport && g_getPortHeight && g_spriteGetHeight;
+    g_menuYReady = g_mouseYId && g_viewHeight && g_roomHeightId && g_levelHeight && g_setYport && g_getPortHeight && g_spriteGetHeight;
     if (!g_menuYReady)
     {
         g_createHeight = nullptr;
@@ -1266,8 +1374,15 @@ static void Install(HMODULE self)
     g_menuState = FindVariable("state");
     g_nameEntry = FindVariable("S_NAME");
     g_setControl = FindVariable("S_SETNEWCONTROL");
-    g_keysReady = g_menuState && g_nameEntry && g_setControl && ResolveBindings();
+    bool bindings = ResolveBindings();
+    g_keysReady = g_menuState && g_nameEntry && g_setControl && bindings;
     if (!g_keysReady) Log("Cannot verify keyboard bindings or menu states. Use the INI for aspect changes.");
+    g_panelReady = bindings && ResolvePanelInput();
+    if (!g_panelReady) Log("Menu row correction unavailable. Using the game's row positions.");
+    InstallFeature("Name entry click", {
+        Require("name screen", g_menuState && g_nameEntry),
+        Detour(event("gml_Object_Menus_Other_11"), &MenuSelectHook, &g_menuSelect),
+        Detour(builtin("keyboard_check_pressed"), &CheckPressedHook, &g_checkPressed) });
     g_appWidth = FindVariable("appW");
     Target anchor = Entry("Player HUD anchor", ResolveHudAnchor(g_anchorX));
     anchor.bytes = HudAnchorBytes;
@@ -1277,6 +1392,11 @@ static void Install(HMODULE self)
     g_ui.installed = InstallFeature("UI aspect", {
         Require("surface width", g_appWidth != nullptr),
         Detour(event("gml_Script_DrawInvCancelSelect"), &DrawPrompts, &g_prompts) });
+    g_surfacePart = FindBuiltin("draw_surface_part_ext");
+    InstallFeature("Workshop edges", {
+        Require("surface dimensions and drawing", g_surfacePart && g_surfaceW && g_surfaceH && g_roomId),
+        Detour(event("gml_Script_ScreenSurfDraw"), &WorkshopDraw, &g_screenDraw),
+        Detour(builtin("draw_surface_ext"), &WorkshopSurface, &g_surfaceExt) });
     InstallFeature("Intro video", {
         Detour(event("gml_Script_hld_video_draw"), &VideoDrawHook, &g_videoDraw),
         Detour(builtin("draw_surface_stretched"), &DrawSurfaceStretchedHook, &g_drawSurfaceStretched) });

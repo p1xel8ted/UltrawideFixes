@@ -218,7 +218,7 @@ static void ProbeGuiOffset(void* self, void* other)
 }
 
 // Logs what each surface draw to the screen is given, a few frames' worth every 10 seconds.
-static BuiltinFn g_drawSurfaceExt, g_drawSurface, g_surfaceResize, g_surfaceCreate, g_surfaceHeight;
+static BuiltinFn g_drawSurface, g_surfaceResize, g_surfaceCreate, g_surfaceHeight;
 static ULONGLONG g_drawLogUntil;
 static ULONGLONG g_drawLogNext;
 
@@ -229,12 +229,6 @@ static void LogDraw(const char* name, void* self, void* other, int argc, RValue*
     BuiltinArgsText(argc, args, text, sizeof(text));
     double surface = argc > 0 ? args[0].real : -1;
     Log("%s(%s), surface is %gx%g, from +%llx", name, text, CallBuiltin(g_surfaceWidth, self, other, 1, surface), CallBuiltin(g_surfaceHeight, self, other, 1, surface), Rva(_ReturnAddress()));
-}
-
-static void DrawSurfaceExtHook(RValue* result, void* self, void* other, int argc, RValue* args)
-{
-    LogDraw("draw_surface_ext", self, other, argc, args);
-    g_drawSurfaceExt(result, self, other, argc, args);
 }
 
 static void DrawSurfaceHook(RValue* result, void* self, void* other, int argc, RValue* args)
@@ -388,7 +382,6 @@ static void InstallProbe()
     Hook(FindBuiltin("draw_sprite"), &DrawSpriteHook, &g_drawSprite);
     Hook(FindBuiltin("draw_sprite_ext"), &DrawSpriteExtHook, &g_drawSpriteExt);
     g_surfaceHeight = FindBuiltin("surface_get_height");
-    Hook(FindBuiltin("draw_surface_ext"), &DrawSurfaceExtHook, &g_drawSurfaceExt);
     Hook(FindBuiltin("draw_surface"), &DrawSurfaceHook, &g_drawSurface);
     Hook(FindBuiltin("surface_resize"), &SurfaceResizeHook, &g_surfaceResize);
     Hook(FindBuiltin("surface_create"), &SurfaceCreateHook, &g_surfaceCreate);

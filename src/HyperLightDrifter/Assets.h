@@ -5,6 +5,18 @@
 struct Assets
 {
     int inventory = -1, save = -1, logo = -1, title = -1;
+    int credits = -1, message = -1;
+    int hallucination = -1, distortion = -1;
+    int portraits[5] = { -1, -1, -1, -1, -1 };
+    int workshops[4] = { -1, -1, -1, -1 };
+
+    bool IsPortrait(int sprite) const
+    {
+        if (sprite >= 0)
+            for (int portrait : portraits)
+                if (sprite == portrait) return true;
+        return false;
+    }
 };
 
 static Assets ReadAssets(const wchar_t* exe)
@@ -60,13 +72,30 @@ static Assets ReadAssets(const wchar_t* exe)
                 int* target = nullptr;
                 if (rooms && matches("rm_HeartMachine")) target = &ids.logo;
                 if (rooms && matches("rm_title")) target = &ids.title;
+                if (rooms && matches("rm_Credits")) target = &ids.credits;
+                if (rooms && matches("rm_C_Ven_Apoth")) target = &ids.workshops[0];
+                if (rooms && matches("rm_C_Ven_Gun")) target = &ids.workshops[1];
+                if (rooms && matches("rm_C_Ven_SDojo")) target = &ids.workshops[2];
+                if (rooms && matches("rm_C_Ven_Spec")) target = &ids.workshops[3];
+                if (sprites && matches("spr_MEN_QuitBG") && word(record + 4) == 480 && word(record + 8) == 72 &&
+                    !word(record + 48) && !word(record + 52)) target = &ids.message;
                 if (sprites && matches("spr_SaveIcon") && word(record + 4) == 31 && word(record + 8) == 31 &&
                     !word(record + 48) && !word(record + 52)) target = &ids.save;
-                if (sprites && matches("spr_InvBG"))
+                if (sprites && word(record + 4) == 256 && word(record + 8) == 270 &&
+                    !word(record + 48) && !word(record + 52))
                 {
-                    if (word(record + 4) != 480 || word(record + 8) != 270 ||
-                        word(record + 48) || word(record + 52)) return {};
-                    target = &ids.inventory;
+                    static const char* const names[] = { "spr_InvVendorDash", "spr_InvVendorHealth",
+                        "spr_InvVendorSpecial", "spr_InvVendorSword", "spr_InvVendorWeapon" };
+                    static_assert(_countof(names) == _countof(ids.portraits));
+                    for (int j = 0; j < _countof(names); ++j)
+                        if (matches(names[j])) target = &ids.portraits[j];
+                }
+                if (sprites && word(record + 4) == 480 && word(record + 8) == 270 &&
+                    !word(record + 48) && !word(record + 52))
+                {
+                    if (matches("spr_InvBG")) target = &ids.inventory;
+                    if (matches("spr_HalBG")) target = &ids.hallucination;
+                    if (matches("distortionbase")) target = &ids.distortion;
                 }
                 if (!target) continue;
                 if (*target != -1) return {};
