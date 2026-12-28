@@ -6,7 +6,7 @@
 #include "../Native/NativeDisplay.h"
 #include "Host.h"
 
-#define FIX_VERSION "0.1.2"
+#define FIX_VERSION "0.1.3"
 
 // Runs every console command the game sends. The game applies its resolution with r.SetRes.
 static Target ConsoleCommand = { "console commands", "40 53 48 83 EC 30 49 8B C0 48 8B DA 4D 85 C0 75 ? 33 D2 E8 ? ? ? ? 48 85 C0 74 ? 4C 8B 10" };
