@@ -1294,7 +1294,7 @@ static void Install(HMODULE self)
         return;
     }
 
-    Log("Warriors: Abyss ultrawide fix 0.1.2, release build of " __DATE__);
+    Log("Warriors: Abyss ultrawide fix 0.1.3, release build of " __DATE__);
     ReadUIAspect();
     Log("Skip intro: %s", GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) ? "on" : "off");
     HANDLE thread = CreateThread(nullptr, 0, LogSystem, nullptr, 0, nullptr);
