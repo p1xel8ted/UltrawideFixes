@@ -300,6 +300,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ## [Hyper Light Drifter](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/HyperLightDrifter)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/HyperLightDrifter/total?label=downloads&style=for-the-badge)
 
+<img width="482" height="201" alt="main_20261229024907_1" src="https://github.com/user-attachments/assets/a1726829-ea0d-4d0e-996c-cc393a509eba" /></br>
+<img width="482" height="201" alt="main_20261229024930_1" src="https://github.com/user-attachments/assets/e2156c23-a20f-4493-9b30-46c2c2424789" />
+
 </details>
 <div id="I"/>
 <details><summary>I (2)</summary>
