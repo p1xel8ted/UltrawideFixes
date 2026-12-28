@@ -293,7 +293,6 @@ static double BuiltinReal(void* self, int* id)
 }
 
 static ScriptFn g_viewSet;
-static double g_centredX = NAN;
 static int *g_levelWidth, *g_levelHeight;
 
 // LevelLoad replaces the runner's placeholder bounds with the actual map size.
@@ -336,17 +335,9 @@ static RValue* CentredViewSet(void* self, void* other, RValue* result, int argc,
     {
         double roomWidth = LevelExtent(self, g_levelWidth, g_roomWidthId);
         double viewWidth = GlobalReal(g_viewWidth);
-        g_centredX = NAN;
-
-        if (roomWidth < viewWidth)
+        if (roomWidth > 0 && roomWidth < viewWidth && std::isfinite(viewWidth))
         {
-            g_centredX = std::floor((roomWidth - viewWidth) / 2);
-        }
-
-        if (!std::isnan(g_centredX))
-        {
-            RValue x = {};
-            x.real = g_centredX;
+            RValue x = { std::floor((roomWidth - viewWidth) / 2) };
             RValue* centred[3] = { args[0], args[1], &x };
             return g_viewSet(self, other, result, 3, centred);
         }
@@ -763,12 +754,13 @@ static void ScreenEndStepHook(void* self, void* other)
     if (wide > NativeSize.width || shiftedX)
         CentrePort(self, other, g_portW, g_setXport, wide, shiftedX);
 
-    if (roomWidth < view && !std::isnan(g_centredX))
+    // Returning to the title can restore the viewport without an X setter call.
+    if (roomWidth > 0 && roomWidth < view)
     {
         RValue result = {};
         RValue property = {}, viewIndex = {}, x = {};
         property.kind = 7;
-        x.real = g_centredX;
+        x.real = std::floor((roomWidth - view) / 2);
         RValue* args[3] = { &property, &viewIndex, &x };
         g_viewSet(self, other, &result, 3, args);
     }
@@ -1000,8 +992,6 @@ static void ResizeCamera(void* self, void* other, GameSize size, bool loading = 
     g_setPortW(&result, self, other, 2, args);
     args[1].real = size.height;
     g_setPortH(&result, self, other, 2, args);
-    // A title room can keep its last origin until the next room change.
-    g_centredX = NAN;
     if (loading) return;
     double roomWidth = LevelExtent(self, g_levelWidth, g_roomWidthId);
     double roomHeight = LevelExtent(self, g_levelHeight, g_roomHeightId);
@@ -1012,7 +1002,6 @@ static void ResizeCamera(void* self, void* other, GameSize size, bool loading = 
         if (!(room > 0 && room <= view)) continue;
         memcpy(&property.real, &axis, sizeof(axis));
         extent.real = std::floor((room - view) / 2);
-        if (!axis) g_centredX = extent.real;
         g_viewSet(self, other, &result, 3, values);
     }
 }
@@ -1020,7 +1009,6 @@ static void ResizeCamera(void* self, void* other, GameSize size, bool loading = 
 static void RoomStartHook(void* self, void* other)
 {
     ++g_generation;
-    g_centredX = NAN;
     if (g_auto && (g_initial.width != g_expected.width || g_initial.height != g_expected.height) &&
         Measure(g_portW, self, other, 1) == g_initial.width && Measure(g_getPortHeight, self, other, 1) == g_initial.height)
     {
@@ -1379,7 +1367,11 @@ static void Install(HMODULE self)
     if (!g_keysReady) Log("Cannot verify keyboard bindings or menu states. Use the INI for aspect changes.");
     g_panelReady = bindings && ResolvePanelInput();
     if (!g_panelReady) Log("Menu row correction unavailable. Using the game's row positions.");
-    InstallFeature("Name entry click", {
+    g_quitTitle = FindVariable("S_QUITTOTITLE");
+    g_replace = FindVariable("S_REPLACE");
+    g_mousePressed = FindBuiltin("mouse_check_button_pressed");
+    if (!g_quitTitle || !g_replace || !g_mousePressed) Log("Confirmation click targets incomplete.");
+    InstallFeature("Menu confirmation", {
         Require("name screen", g_menuState && g_nameEntry),
         Detour(event("gml_Object_Menus_Other_11"), &MenuSelectHook, &g_menuSelect),
         Detour(builtin("keyboard_check_pressed"), &CheckPressedHook, &g_checkPressed) });

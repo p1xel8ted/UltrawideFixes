@@ -64,6 +64,7 @@ static void CheckInstalled(const wchar_t* path)
     CHECK(FindGml("gml_Script_ScreenSurfDraw") && FindBuiltin("draw_surface_ext") && FindBuiltin("draw_surface_part_ext"));
     CHECK(assets.distortion >= 0 && FindBuiltin("draw_line_color"));
     CHECK(FindGml("gml_Object_Menus_Other_11") && FindBuiltin("keyboard_check_pressed"));
+    CHECK(FindVariable("S_QUITTOTITLE") && FindVariable("S_REPLACE") && FindBuiltin("mouse_check_button_pressed"));
     void* create = nullptr;
     DimensionTarget width = ResolveWidth(create);
     if (width.error) fprintf(stderr, "Installed image: %s\n", width.error);
@@ -469,8 +470,11 @@ static void CheckRooms()
     EndStep("room 480", -80, NAN);
     roomWidth.real = 960;
     SetCamera(30, 30);
-    CHECK(std::isnan(g_centredX));
     EndStep("room 960", NAN, NAN);
+    roomWidth.real = 480;
+    EndStep("title return without an X setter", -80, NAN);
+    roomWidth.real = 0;
+    EndStep("empty room", NAN, NAN);
     viewWidth.real = 480;
     roomWidth.real = 540;
     SetCamera(20, 20);
@@ -500,7 +504,6 @@ static void CheckRooms()
     levelWidth.real = NAN;
     SetCamera(0, -208);
     g_levelWidth = nullptr;
-    g_centredX = NAN;
     portWidth = 480;
 
     g_expected = SizeFor(16, 10);

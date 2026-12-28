@@ -25,6 +25,8 @@ static bool ResolvePanelInput()
 static bool g_panelReady;
 static EventFn g_menuSelect;
 static BuiltinFn g_checkPressed;
+static BuiltinFn g_mousePressed;
+static int *g_quitTitle, *g_replace;
 static void *g_pendingName, *g_confirmName;
 static void* g_rowMenu;
 static bool g_isLoad;
@@ -105,10 +107,17 @@ static void EndPanelInput()
     g_rowMenu = nullptr;
 }
 
-// Select dispatches the same event for several screens. Name entry ignores
-// that event and checks Enter instead. Let the next Step validate the name.
 static void MenuSelectHook(void* self, void* other)
 {
+    // A confirmation has no rows. End Step treats a click anywhere as Yes.
+    // The drawn button dispatches its own event after checking the hitbox.
+    if (g_inMenus == 2 && g_mousePressed && (MenuActive(self, g_quitTitle) || MenuActive(self, g_replace)))
+    {
+        RValue pressed{}, left{ 1 };
+        g_mousePressed(&pressed, self, other, 1, &left);
+        if ((pressed.kind == KindReal || pressed.kind == 13) && pressed.real == 1) return;
+    }
+    // Name entry ignores this event and checks Enter in the next Step.
     if (MenuActive(self, g_nameEntry)) g_pendingName = self;
     g_menuSelect(self, other);
 }
