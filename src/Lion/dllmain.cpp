@@ -6,6 +6,7 @@
 #include <intrin.h>
 #include "Projection.h"
 #include "MeterLayout.h"
+#include "SelectionLayout.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -34,6 +35,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     frame.client = { 0, 0, double(client.right), double(client.bottom) };
     frame.viewport = { double(after.left), double(after.top), after.width(), after.height() };
     Meters::Fit(static_cast<BYTE*>(player), frame);
+    Selection::Fit(static_cast<BYTE*>(player), frame);
     static thread_local bool expanded;
     if (display.report(frame, Log) || expanded != changed)
     {
@@ -234,7 +236,7 @@ static DWORD WINAPI Start(void* module)
     {
         memcpy(localTable, stock, sizeof(localTable));
         localTable[0x370/8] = (void*)Project;
-        Meters::enabled = Meters::slots.bind(entry, [&](BYTE* at, const char* moduleName, const char* hash) {
+        LionUI::enabled = LionUI::slots.bind(entry, [&](BYTE* at, const char* moduleName, const char* hash) {
             return !_stricmp(moduleName, "Lion-Win64-Shipping.exe") && !_stricmp(hash, verifiedHash) &&
                 at == g_base + 0x39C51E0 && at == stock[0x370/8] && ProjectionCode(at) &&
                 ReadableImageRange(0xAFA0800, 16);

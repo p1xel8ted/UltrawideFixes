@@ -4,6 +4,21 @@
 
 namespace Lion
 {
+    // The two world widgets have a 1920-wide layout, but their render
+    // targets use the window height to choose a 16:9 pixel resolution.
+    inline int SelectionHeight(NativeDisplay::Rect client)
+    {
+        if (!client.valid() || client.width < 320 || client.height < 180) return 0;
+        if (client.aspect() >= Aspect) return 1080;
+        if (client.aspect() < 1.0) return 1080;
+        return int(std::ceil(1920.0 * client.height / client.width));
+    }
+
+    inline int DrawHeight(int width, int layoutHeight)
+    {
+        return (width * layoutHeight + (layoutHeight == 1080 ? 960 : 1919)) / 1920;
+    }
+
     // UE 5.4 FAnchors uses two double-precision vectors.
     struct Anchors
     {

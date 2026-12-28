@@ -2,13 +2,21 @@
 
 This x64 ASI targets the original Windows 1.3.3 executable (Unreal 5.4.4). It activates only with the game's disconnected mode argument and a matching executable SHA-256. Launch through OfflineLauncher. The game must already be set up for offline play.
 
-Run `./build.ps1` in PowerShell 7 to build `bin/Lion.Ultrawide.asi`. The meter layout needs the matching [Unreal widget SDK](../Native/Unreal/README.md) identified in `UnrealSlot.json` at build time. If validation fails, the build keeps the camera fix and the log reports why the widget reader is disabled. Run `./Test-Projection.ps1` for the projection and HUD tests. Neither command starts the game. The log uses the ASI name and sits beside it.
+Run `./build.ps1` in PowerShell 7 to build `bin/Lion.Ultrawide.asi`. The selection screens and meter layout need the matching [Unreal widget SDK](../Native/Unreal/README.md) identified in `UnrealSlot.json` at build time. If validation fails, the build keeps the camera fix and the log reports why the widget reader is disabled. Run `./Test-Projection.ps1` for the projection and layout tests. Neither command starts the game. The log uses the ASI name and sits beside it.
 
 ## Framing
 
 Lion blends perspective and orthographic projections for its fighters. Widening only the perspective camera stretches them. The fix expands both matrices from the original centered 16:9 view each frame, keeping the vertical composition on wide displays and the horizontal composition on taller ones.
 
 Only the scene renderer gets the expanded rectangle. The camera-mounted health bars use a separate projection query to choose their render target. Returning the full window there makes that target too wide and moves the bars down and left.
+
+## Champion and stage selection
+
+In `PregameContent`, two world-space widgets draw the background and the controls. Each has a 1920×1080 size box. The game chooses the render target size separately, so a 1920×1200 window starts with 2133×1200 targets.
+
+On taller landscape screens, the fix keeps each width and extends the height of both the layout and the render targets. This keeps the grids and prompts at their original scale. It hides the bottom screen-shake mask while the taller layout is active. Resizing to 16:9 restores the mask and the original proportions. The dark footer under the button prompts is also present at 16:9.
+
+For a new build, check both widget trees, the mask mesh and material, and the signatures of `SetDrawSize`, `SetHeightOverride` and `SetActorHiddenInGame`. Compare both grids and the stage transition at 16:10 and 16:9.
 
 ## Gameplay HUD
 

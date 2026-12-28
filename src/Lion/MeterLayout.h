@@ -2,7 +2,7 @@
 #include <UnrealSlot.h>
 #include "Hud.h"
 
-namespace Meters
+namespace LionUI
 {
     static UnrealSlot::Reader slots;
     static bool enabled;
@@ -57,6 +57,28 @@ namespace Meters
         }));
     }
 
+    // Use native setters so Unreal also updates the underlying Slate layout
+    // and scene proxies. Validate the reflected signature and implementation.
+    static BYTE* Setter(BYTE* type, const char* name, size_t size, DWORD rva)
+    {
+        auto field = Ref(type, 0x48);
+        for (int i = 0; field && i < 512; ++i, field = Ref(field, 0x28))
+        {
+            if (Named(field, name) && Is(field, "Function") && Ref(field, 0x20) == type &&
+                (Read<DWORD>(field, 0xB8) & 0x400) && Read<BYTE>(field, 0xBC) == 1 &&
+                Read<WORD>(field, 0xBE) == size && Read<WORD>(field, 0xC0) == 0xFFFF &&
+                Ref(field, 0xE0) == g_base + rva) return field;
+        }
+        return nullptr;
+    }
+
+    using ProcessEvent = void (*)(void*, void*, void*);
+}
+
+namespace Meters
+{
+    using namespace LionUI;
+
     static BYTE* TeamRow(BYTE* meter)
     {
         auto overlay = Ref(Slot(meter, "WBP_TeamSuperMeters_C", "OverlaySlot"), 0x28);
@@ -106,22 +128,6 @@ namespace Meters
         }
     }
 
-    // Resolve the native UMG setter by name and validate its signature.
-    // Calling it updates Slate and UMG together without touching the offsets.
-    static BYTE* FindSetter(BYTE* slot)
-    {
-        auto type = Ref(slot, 0x10);
-        auto field = Ref(type, 0x48);
-        for (int i = 0; field && i < 64; ++i, field = Ref(field, 0x28))
-        {
-            if (Named(field, "SetAnchors") && Is(field, "Function") && Ref(field, 0x20) == type &&
-                (Read<DWORD>(field, 0xB8) & 0x400) && Read<BYTE>(field, 0xBC) == 1 &&
-                Read<WORD>(field, 0xBE) == sizeof(Lion::Anchors) && Read<WORD>(field, 0xC0) == 0xFFFF &&
-                Ref(field, 0xE0) == g_base + 0x3143580) return field;
-        }
-        return nullptr;
-    }
-
     static void Fit(BYTE* player, NativeDisplay::Frame& frame)
     {
         Lion::Anchors desired;
@@ -150,7 +156,7 @@ namespace Meters
         if (failed || !Lion::CanAdjust(current, last)) return;
         if (!Lion::Same(current, desired))
         {
-            auto setter = FindSetter(slot);
+            auto setter = Setter(Ref(slot, 0x10), "SetAnchors", sizeof(Lion::Anchors), 0x3143580);
             auto dispatch = Ref(Ref(slot, 0), 0x268);
             if (!setter || dispatch != g_base + 0x13C0A50)
             {
@@ -158,7 +164,6 @@ namespace Meters
                 failed = true;
                 return;
             }
-            using ProcessEvent = void (*)(void*, void*, void*);
             auto args = desired;
             reinterpret_cast<ProcessEvent>(dispatch)(slot, setter, &args);
             if (!Lion::Same(Read<Lion::Anchors>(slot, 0x48), desired))

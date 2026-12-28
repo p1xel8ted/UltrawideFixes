@@ -62,6 +62,18 @@ static void CheckExpansion(int width, int height, Rect box)
 
 static void CheckHud()
 {
+    CHECK(SelectionHeight({192, 108, 1920, 1200}) == 1200);
+    CHECK(SelectionHeight({0, 0, 2560, 1600}) == 1200);
+    CHECK(SelectionHeight({0, 0, 1920, 1201}) == 1201);
+    CHECK(SelectionHeight({0, 0, 3200, 600}) == 1080);
+    CHECK(SelectionHeight({0, 0, 1920, 1080}) == 1080);
+    CHECK(SelectionHeight({0, 0, 1440, 1080}) == 1440);
+    CHECK(!SelectionHeight({0, 0, 0, 1200}));
+    CHECK(SelectionHeight({0, 0, 800, 1200}) == 1080);
+    CHECK(DrawHeight(2133, 1200) == 1334);
+    CHECK(DrawHeight(2133, 1080) == 1200);
+    CHECK(DrawHeight(1920, 1200) == 1200);
+    CHECK(DrawHeight(2844, 1200) == 1778);
     Anchors current{};
     auto resize = [&](double width, double height, double x, double y)
     {
