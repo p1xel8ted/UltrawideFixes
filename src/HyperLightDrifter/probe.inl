@@ -349,22 +349,6 @@ static void DrawSpriteExtHook(RValue* result, void* self, void* other, int argc,
     g_drawSpriteExt(result, self, other, argc, args);
 }
 
-// ScreenMode=0 or 1 in the ini makes the game use that window mode, to test them.
-static ScriptFn g_engageScreenMode;
-
-static RValue* EngageScreenModeHook(void* self, void* other, RValue* result, int argc, RValue** args)
-{
-    static int* id = FindVariable("screenMode");
-    int mode = GetPrivateProfileIntA("Probe", "ScreenMode", -1, g_iniPath);
-    RValue* value = Global(id);
-    if (mode >= 0 && value != nullptr)
-    {
-        value->real = mode;
-    }
-
-    return g_engageScreenMode(self, other, result, argc, args);
-}
-
 static void InstallProbe()
 {
     if (!Hook(FindGml("gml_Script___view_set"), &ViewSetShimHook, &g_viewSetShim)) Log("Probe: __view_set not hooked");
@@ -399,7 +383,7 @@ static void InstallProbe()
     }
 
     g_roomGoto = FindBuiltin("room_goto");
-    Hook(FindGml("gml_Script_EngageScreenMode"), &EngageScreenModeHook, &g_engageScreenMode);
+
     Hook(FindBuiltin("point_in_rectangle"), &PointInRectangleHook, &g_pointInRectangle);
     Hook(FindBuiltin("draw_sprite"), &DrawSpriteHook, &g_drawSprite);
     Hook(FindBuiltin("draw_sprite_ext"), &DrawSpriteExtHook, &g_drawSpriteExt);

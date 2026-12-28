@@ -21,6 +21,8 @@ static void CheckInstalled(const wchar_t* path)
     auto nt = (IMAGE_NT_HEADERS*)(image + ((IMAGE_DOS_HEADER*)image)->e_lfanew);
     CHECK(nt->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64);
     CHECK(ReadSections(image));
+    auto assets = ReadAssets(path);
+    CHECK(assets.inventory >= 0 && assets.logo >= 0 && assets.title >= 0 && assets.logo != assets.title);
     // SEC_IMAGE_NO_EXECUTE supplies section layout but does not fix up absolute pointers.
     // Apply the PE's DIR64 relocations to a private copy of the YYC data pages only.
     const auto& reloc = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
@@ -49,6 +51,8 @@ static void CheckInstalled(const wchar_t* path)
     DimensionTarget width = ResolveWidth(create);
     if (width.error) fprintf(stderr, "Installed image: %s\n", width.error);
     CHECK(width.immediate && Number(width.immediate) == 480 && FindBufferLimit());
+    CHECK(Found(rectangle) && Found(sprite) && Found(scaled));
+    CHECK(FindGml("gml_Object_SCREEN_Other_4") && FindGml("gml_Script_EngageScreenMode") && FindBuiltin("room_goto"));
     g_vh = FindVariable("vh", true);
     DimensionTarget height = SelectDimension(create, true);
     if (height.error) fprintf(stderr, "Installed height: %s\n", height.error);
@@ -279,7 +283,8 @@ static void CheckSelection()
 }
 
 static RValue displayWidth = { 640 }, viewWidth = { 640 }, roomWidth = { 480 };
-static int displayId = 1, viewId = 2, roomWidthId = 3;
+static int displayId = 1, viewId = 2, roomWidthId = 3, modeId = 7;
+static RValue modeValue = { 2 };
 static int cameraCalls, portCalls, originalCalls;
 static double cameraX, portX;
 static RValue viewHeight = { 300 }, roomHeight = { 270 };
@@ -288,6 +293,7 @@ static double cameraY, portY;
 
 static RValue* ReadGlobal(void*, int id)
 {
+    if (id == modeId) return &modeValue;
     if (id == heightId) return &viewHeight;
     CHECK(id == displayId || id == viewId);
     return id == displayId ? &displayWidth : &viewWidth;
@@ -304,7 +310,7 @@ static bool ReadRoom(void*, int id, int index, RValue* out)
 
 static RValue* RecordCamera(void*, void*, RValue* result, int argc, RValue** args)
 {
-    CHECK(argc == 3 && args[0]->kind == 7);
+    CHECK(argc == 3 && (args[0]->kind == 7 || args[0]->kind == 10));
     CHECK(args[1]->kind == KindReal && args[1]->real == 0 && args[2]->kind == KindReal);
     int property;
     memcpy(&property, &args[0]->real, sizeof(property));
@@ -322,10 +328,10 @@ static void RecordPort(RValue*, void*, void*, int argc, RValue* args)
     portX = args[1].real;
 }
 
-static void SetCamera(double requested, double expected)
+static void SetCamera(double requested, double expected, unsigned kind = 7)
 {
     RValue result = {}, property = {}, index = {}, x = { requested };
-    property.kind = 7;
+    property.kind = kind;
     RValue* args[] = { &property, &index, &x };
     cameraCalls = portCalls = originalCalls = 0;
     CHECK(CentredViewSet(nullptr, nullptr, &result, 3, args) == &result);
@@ -356,24 +362,56 @@ static void CheckRooms()
     g_roomWidthId = &roomWidthId;
     g_readBuiltin = ReadRoom;
     g_viewSet = RecordCamera;
+    static double portWidth = 640;
+    g_portW = [](RValue* out, void*, void*, int argc, RValue* args)
+    {
+        CHECK(argc == 1 && args[0].real == 0);
+        out->real = portWidth;
+    };
     g_setXport = RecordPort;
     g_screenEndStep = [](void*, void*) { CHECK(!cameraCalls && !portCalls); ++originalCalls; };
 #ifdef PROBE
     g_nextProbe = ULLONG_MAX;
 #endif
+    g_modeId = &modeId;
+    g_applyMode = [](void*, void*, RValue* result, int, RValue**)
+    {
+        CHECK(modeValue.real == 1);
+        return result;
+    };
+    RValue modeResult{};
+    CHECK(WindowMode(nullptr, nullptr, &modeResult, 0, nullptr) == &modeResult);
+    CHECK(modeValue.real == 2);
+    modeValue.real = 1;
+    WindowMode(nullptr, nullptr, &modeResult, 0, nullptr);
+    CHECK(modeValue.real == 1);
+    puts("PASS fullscreen routed to Window Max with the original selection preserved");
     SetCamera(0, -80);
-    EndStep("room 480", -80, 0);
+    SetCamera(-160, -80, 10);
+    auto menu = MenuLayout(1440, 270);
+    CHECK(menu.toReference({ 480, 0 }).x == 0 && menu.toReference({ 960, 270 }).x == 480);
+    CHECK(!menu.toReference({ 479, 135 }).valid());
+    CHECK(MenuLayout(645, 270).pixels.x == 82);
+    CHECK(MenuLayout(480, 300).toReference({ 0, 15 }).y == 0);
+    EndStep("room 480", -80, NAN);
     roomWidth.real = 960;
     SetCamera(30, 30);
     CHECK(std::isnan(g_centredX));
-    EndStep("room 960", NAN, 0);
+    EndStep("room 960", NAN, NAN);
     viewWidth.real = 480;
+    roomWidth.real = 540;
+    SetCamera(20, 20);
+    EndStep("horizontal zoom with full port", NAN, NAN);
+    roomWidth.real = 960;
+    portWidth = 480;
     EndStep("cutscene", NAN, 80);
     roomWidth.kind = 1;
     EndStep("invalid room", NAN, NAN);
     roomWidth.kind = KindReal;
     viewWidth.real = 640;
+    portWidth = 640;
     EndStep("recovery", NAN, 0);
+    EndStep("leave unmodified port alone", NAN, NAN);
 
     g_expected = SizeFor(16, 10);
     displayWidth.real = viewWidth.real = 480;
@@ -399,7 +437,7 @@ static void CheckRooms()
     CHECK(cameraY == -15 && y.real == -30);
     cameraY = NAN;
     portY = 0;
-    EndStep("short room", NAN, 0);
+    EndStep("short room", NAN, NAN);
     CHECK(cameraY == -15 && portY == 0);
     roomHeight.real = 768;
     y.real = 2;
@@ -407,14 +445,14 @@ static void CheckRooms()
     CHECK(cameraY == 2);
     cameraY = NAN;
     viewHeight.real = 270;
-    EndStep("zoom with full viewport", NAN, 0);
+    EndStep("zoom with full viewport", NAN, NAN);
     CHECK(std::isnan(cameraY) && portY == 0);
     portHeight = 270;
-    EndStep("short viewport", NAN, 0);
+    EndStep("short viewport", NAN, NAN);
     CHECK(std::isnan(cameraY) && portY == 15);
     viewHeight.real = 300;
     portHeight = 300;
-    EndStep("tall gameplay", NAN, 0);
+    EndStep("tall gameplay", NAN, NAN);
     CHECK(std::isnan(cameraY) && portY == 0);
     CHECK(MenuShiftY() == 0);
     g_menuYReady = true;

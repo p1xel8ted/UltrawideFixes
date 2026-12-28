@@ -5,12 +5,15 @@
 #include <cstring>
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
+#include "../Native/NativeDisplay.h"
 
 // Hyper Light Drifter ultrawide fix.
 // The game is GameMaker compiled to native code. Its scripts, GameMaker's own functions and its
 // global variables are all found by name when the game starts, so an update that only moves code
 // around does not break this.
 
+#include "Assets.h"
+static Assets g_assets;
 static char g_iniPath[MAX_PATH];
 
 // One GameMaker value: a number, or a pointer to a string or array, with its kind after it.
@@ -83,7 +86,7 @@ static int FindStrings(const char* text, uint64_t* found, int max)
 
 // The game keeps {name, value} pairs in its data. Finds the pair for this name whose value passes the test.
 template <typename Test>
-static uint64_t* FindPair(const char* name, Test test, bool unique = false)
+static uint64_t* FindPair(const char* name, Test test, bool unique = true)
 {
     uint64_t* match = nullptr;
     uint64_t strings[9];
@@ -115,7 +118,7 @@ static void* FindGml(const char* name)
 }
 
 // Where the game keeps the id of a global variable. The ids are filled in when the game starts.
-static int* FindVariable(const char* name, bool unique = false)
+static int* FindVariable(const char* name, bool unique = true)
 {
     uint64_t* pair = FindPair(name, [](uint64_t value) { return (value >> 32) == 0; }, unique);
     if (pair == nullptr) Log("Variable %s not found", name);
@@ -128,8 +131,10 @@ static int32_t Relative(const uint8_t* p) { int32_t value; memcpy(&value, p, 4);
 // lea rdx, <function>; ... lea rcx, "<name>"; ... call.
 static BuiltinFn FindBuiltin(const char* name)
 {
-    uint64_t strings[4];
-    int count = FindStrings(name, strings, 4);
+    BuiltinFn found = nullptr;
+    uint64_t strings[5];
+    int count = FindStrings(name, strings, 5);
+    if (count == 5) return nullptr;
     uint8_t* end = g_text.start + g_text.size - 16;
     for (uint8_t* p = g_text.start + 24; p < end; p++)
     {
@@ -143,13 +148,15 @@ static BuiltinFn FindBuiltin(const char* name)
             if (q[0] == 0x48 && q[1] == 0x8D && q[2] == 0x15)
             {
                 uint64_t function = (uint64_t)q + 7 + Relative(q + 3);
-                if (g_text.Contains(function)) return (BuiltinFn)function;
+                if (!g_text.Contains(function) || found) return nullptr;
+                found = (BuiltinFn)function;
+                break;
             }
         }
     }
 
-    Log("GameMaker function %s not found", name);
-    return nullptr;
+    if (!found) Log("GameMaker function %s not found", name);
+    return found;
 }
 
 // The object that holds the game's global variables. Compiled code reaches it the same way
@@ -158,24 +165,26 @@ static void** g_globals;
 
 static bool FindGlobals()
 {
+    g_globals = nullptr;
     uint8_t* end = g_text.start + g_text.size - 20;
     for (uint8_t* p = g_text.start; p < end; p++)
     {
         if (p[0] == 0x48 && p[1] == 0x8B && p[2] == 0x0D && p[7] == 0x8B && p[8] == 0x15
             && p[13] == 0x48 && p[14] == 0x8B && p[15] == 0x01 && p[16] == 0xFF && p[17] == 0x50 && p[18] == 0x08)
         {
-            g_globals = (void**)((uint64_t)p + 7 + Relative(p + 3));
-            return true;
+            auto address = (uintptr_t)p + 7 + Relative(p + 3);
+            if (address % alignof(void*) || !g_data.Contains(address) || !g_data.Contains(address + 7)) continue;
+            if (g_globals && (uintptr_t)g_globals != address) return false;
+            g_globals = (void**)address;
         }
     }
 
-    Log("The game's global variables were not found");
-    return false;
+    return g_globals != nullptr;
 }
 
 static RValue* Global(int* id)
 {
-    void* globals = *g_globals;
+    void* globals = g_globals ? *g_globals : nullptr;
     if (globals == nullptr || id == nullptr) return nullptr;
     typedef RValue* (*GetFn)(void* self, int id);
     return (*(GetFn**)globals)[1](globals, *id);
@@ -187,11 +196,14 @@ static double GlobalReal(int* id)
     return value != nullptr && (value->kind & 0xFFFFFF) == KindReal ? value->real : NAN;
 }
 
+#ifdef PROBE
 template <typename T>
 static bool Hook(void* target, T replacement, T* original)
 {
     return target != nullptr && MH_CreateHook(target, (void*)replacement, (void**)original) == MH_OK && MH_EnableHook(target) == MH_OK;
 }
+
+#endif
 
 static HWND g_window;
 
@@ -199,7 +211,9 @@ static BOOL CALLBACK FindWindowOfGame(HWND window, LPARAM)
 {
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
-    if (process == GetCurrentProcessId() && IsWindowVisible(window) && GetWindow(window, GW_OWNER) == nullptr)
+    RECT r{};
+    if (process == GetCurrentProcessId() && IsWindowVisible(window) && GetClientRect(window, &r) &&
+        r.right >= 320 && r.bottom >= 180 && !(GetWindowLongW(window, GWL_STYLE) & WS_CHILD))
     {
         g_window = window;
         return FALSE;
@@ -213,7 +227,8 @@ static HWND GameWindow()
     if (g_window == nullptr || !IsWindow(g_window))
     {
         g_window = nullptr;
-        EnumWindows(&FindWindowOfGame, 0);
+        if (FindWindowOfGame(GetActiveWindow(), 0))
+            EnumDesktopWindows(GetThreadDesktop(GetCurrentThreadId()), &FindWindowOfGame, 0);
     }
 
     return g_window;
@@ -224,6 +239,7 @@ static int* g_vh;
 static int g_inMenus;
 static int* g_mouseXId;
 static int* g_mouseYId;
+static int* g_viewWidth;
 static int* g_viewHeight;
 static int* g_roomHeightId;
 static BuiltinFn g_setYport;
@@ -247,7 +263,8 @@ static int* g_roomWidthId;
 // Found from the code that reads room_width: mov edx, [id]; ... mov r8d, 0x80000000; call <reader>.
 static bool FindBuiltinReader()
 {
-    uint8_t* end = g_text.start + g_text.size - 40;
+    g_readBuiltin = nullptr;
+    uint8_t* end = g_text.start + g_text.size - 44;
     for (uint8_t* p = g_text.start; p < end && g_roomWidthId; p++)
     {
         if (p[0] != 0x8B || p[1] != 0x15 || (uint64_t)p + 6 + Relative(p + 2) != (uint64_t)g_roomWidthId) continue;
@@ -255,21 +272,22 @@ static bool FindBuiltinReader()
         {
             if (q[0] == 0x41 && q[1] == 0xB8 && q[2] == 0 && q[3] == 0 && q[4] == 0 && q[5] == 0x80 && q[6] == 0xE8)
             {
-                g_readBuiltin = (ReadBuiltinFn)((uint64_t)q + 11 + Relative(q + 7));
-                return true;
+                auto address = (uintptr_t)q + 11 + Relative(q + 7);
+                if (!g_text.Contains(address) || (g_readBuiltin && address != (uintptr_t)g_readBuiltin)) return false;
+                g_readBuiltin = (ReadBuiltinFn)address;
+                break;
             }
         }
     }
 
-    Log("The reader for GameMaker's own variables was not found");
-    return false;
+    return g_readBuiltin != nullptr;
 }
 
 static double BuiltinReal(void* self, int* id)
 {
     RValue value = {};
     if (g_readBuiltin == nullptr || id == nullptr) return NAN;
-    g_readBuiltin(self, *id, (int)0x80000000, &value);
+    if (!g_readBuiltin(self, *id, INT_MIN, &value)) return NAN;
     return (value.kind & 0xFFFFFF) == KindReal ? value.real : NAN;
 }
 
@@ -288,11 +306,13 @@ static double ShortRoomY(void* self, double height)
 // side. Those rooms (logos, title, cutscenes) get the camera centred on them.
 static RValue* CentredViewSet(void* self, void* other, RValue* result, int argc, RValue** args)
 {
-    if (argc < 3 || (args[0]->kind & 0xFFFFFF) == KindReal)
+    if (argc != 3 || !args || !args[0] || !args[1] || !args[2] || ((args[0]->kind & 0xFFFFFF) != 7 && (args[0]->kind & 0xFFFFFF) != 10) ||
+        (args[1]->kind & 0xFFFFFF) != KindReal || args[1]->real != 0 ||
+        (args[2]->kind & 0xFFFFFF) != KindReal || !std::isfinite(args[2]->real))
         return g_viewSet(self, other, result, argc, args);
     int property;
     memcpy(&property, &args[0]->real, sizeof(property));
-    if (property == 1 && TallerView() && args[1]->real == 0 && (args[2]->kind & 0xFFFFFF) == KindReal)
+    if (property == 1 && TallerView())
     {
         RValue y = { ShortRoomY(self, GlobalReal(g_viewHeight)) };
         if (std::isfinite(y.real))
@@ -304,14 +324,13 @@ static RValue* CentredViewSet(void* self, void* other, RValue* result, int argc,
     if (property == 0)
     {
         double roomWidth = BuiltinReal(self, g_roomWidthId);
-        double viewWidth = GlobalReal(g_vw);
-        bool known = (args[2]->kind & 0xFFFFFF) == KindReal;
+        double viewWidth = GlobalReal(g_viewWidth);
         g_centredX = NAN;
 
         // A room, or a stretch of one the camera is held to, can be narrower than the wide
         // view. The game then lines the view's right edge up with the end of it, which puts
         // the left edge past the start by twice what centring needs.
-        if (known && args[2]->real < 0)
+        if (args[2]->real < 0)
         {
             g_centredX = std::floor(args[2]->real / 2);
         }
@@ -385,7 +404,6 @@ static void DrawSurfaceStretchedHook(RValue* result, void* self, void* other, in
 }
 
 static BuiltinFn g_setXport;
-static int* g_viewWidth;
 static EventFn g_screenEndStep;
 
 #ifdef PROBE
@@ -414,16 +432,16 @@ static void MoveDrawing(void* self, void* other, double x, double y)
     g_matrixSet(&result, self, other, 2, world);
 }
 
-static double MenuShift()
+static NativeDisplay::Mapping MenuLayout(double width, double height)
 {
-    double wide = GlobalReal(g_vw);
-    return std::isnan(wide) || wide <= 480.0 ? 0 : std::floor((wide - 480.0) / 2);
+    NativeDisplay::Rect canvas{ 0, 0, 480, 270 };
+    if (!std::isfinite(width) || width < 480) width = 480;
+    if (!std::isfinite(height) || height < 270) height = 270;
+    return { canvas, { std::floor((width - 480) / 2), std::floor((height - 270) / 2), 480, 270 } };
 }
 
-static double MenuShiftY()
-{
-    return g_menuYReady ? std::floor((g_expected.height - NativeSize.height) / 2) : 0;
-}
+static double MenuShift() { return MenuLayout(GlobalReal(g_vw), 270).pixels.x; }
+static double MenuShiftY() { return g_menuYReady ? MenuLayout(480, g_expected.height).pixels.y : 0; }
 
 #ifdef PROBE
 // A few lines every 5 seconds.
@@ -456,7 +474,7 @@ static void MenuRectangleHook(float x1, float y1, float x2, float y2, bool outli
     if (across > 0 && x1 <= 0 && x2 >= 479)
     {
         x1 -= (float)across;
-        x2 += (float)across;
+        x2 += (float)(GlobalReal(g_vw) - 480 - across);
     }
     if (g_inMenus == 1 && TallerView() && y1 <= 0 && y2 >= 269 && x1 <= 0 && x2 >= 479)
     {
@@ -465,22 +483,6 @@ static void MenuRectangleHook(float x1, float y1, float x2, float y2, bool outli
     }
 
     g_drawRectangle(x1, y1, x2, y2, outline);
-}
-
-// GameMaker's own rectangle drawing, as compiled code calls it:
-// sub rsp, 58h; movzx eax, byte [rsp+80h]; mov [rsp+40h], al; mov eax, [colour]; ...
-static void* FindDrawRectangle()
-{
-    static const uint8_t start[] = { 0x48, 0x83, 0xEC, 0x58, 0x0F, 0xB6, 0x84, 0x24, 0x80, 0x00, 0x00, 0x00, 0x88, 0x44, 0x24, 0x40, 0x8B, 0x05 };
-    static const uint8_t rest[] = { 0x89, 0x44, 0x24, 0x38, 0x89, 0x44, 0x24, 0x30, 0x89, 0x44, 0x24, 0x28, 0x89, 0x44, 0x24, 0x20, 0xE8 };
-    uint8_t* end = g_text.start + g_text.size - 48;
-    for (uint8_t* p = g_text.start; p < end; p++)
-    {
-        if (memcmp(p, start, sizeof(start)) == 0 && memcmp(p + sizeof(start) + 4, rest, sizeof(rest)) == 0) return p;
-    }
-
-    Log("GameMaker's rectangle drawing was not found");
-    return nullptr;
 }
 
 // The menus darken the game behind them with a sprite 480 wide. It is stretched to cover
@@ -513,7 +515,19 @@ static bool IsMenuBackdrop(void* self, int sprite, float x, float y)
 
 static void MenuSpriteExtHook(void* self, int sprite, float image, float x, float y, float xscale, float yscale, float angle, int colour, float alpha)
 {
-    if (IsMenuBackdrop(self, sprite, x, y))
+    if (sprite >= 0 && sprite == g_assets.inventory && !g_inMenus && x == 0 && y == 0 && angle == 0)
+    {
+        static GameSize last{};
+        if (last.width != g_expected.width || last.height != g_expected.height)
+        {
+            Log("Inventory background at %g,%g, scale %g,%g for %gx%g.", x, y, xscale, yscale,
+                g_expected.width, g_expected.height);
+            last = g_expected;
+        }
+        xscale *= float(g_expected.width / 480);
+        yscale *= float(g_expected.height / 270);
+    }
+    else if (IsMenuBackdrop(self, sprite, x, y))
     {
         x -= (float)MenuShift();
         y -= (float)MenuShiftY();
@@ -546,7 +560,7 @@ static void MenuTextHook(RValue* result, void* self, void* other, int argc, RVal
 {
     if (g_inMenus == 1 && argc >= 3 && argc <= 8)
     {
-        double x = (args[0].kind & 0xFFFFFF) == KindReal && args[0].real > 480 ? MenuShift() * 2 : 0;
+        double x = (args[0].kind & 0xFFFFFF) == KindReal && args[0].real > 480 ? g_expected.width - 480 : 0;
         double y = (args[1].kind & 0xFFFFFF) == KindReal && args[1].real > 270 ? g_expected.height - 270 : 0;
         if (x || y)
         {
@@ -561,34 +575,6 @@ static void MenuTextHook(RValue* result, void* self, void* other, int argc, RVal
     g_drawText(result, self, other, argc, args);
 }
 
-// GameMaker's own draw_sprite, as compiled code calls it, found by how it starts.
-static void* FindDrawSprite()
-{
-    static const uint8_t start[] = { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0x29, 0x74, 0x24, 0x30, 0x0F, 0x57, 0xC0, 0x0F, 0x2F, 0xC2, 0x8B, 0xDA, 0x0F, 0x29, 0x7C, 0x24, 0x20, 0x0F, 0x28, 0xF2, 0x0F, 0x28, 0xFB, 0x76, 0x10 };
-    uint8_t* end = g_text.start + g_text.size - sizeof(start);
-    for (uint8_t* p = g_text.start; p < end; p++)
-    {
-        if (memcmp(p, start, sizeof(start)) == 0) return p;
-    }
-
-    Log("GameMaker's plain sprite drawing was not found");
-    return nullptr;
-}
-
-// GameMaker's own draw_sprite_ext, as compiled code calls it, found by how it starts.
-static void* FindDrawSpriteExt()
-{
-    static const uint8_t start[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x70, 0x0F, 0x29, 0x74, 0x24, 0x60, 0x0F, 0x57, 0xC0, 0x0F, 0x2F, 0xC2, 0x8B, 0xDA, 0x48, 0x8B, 0xF9, 0x0F, 0x29, 0x7C, 0x24, 0x50, 0x0F, 0x28, 0xF2, 0x0F, 0x28, 0xFB };
-    uint8_t* end = g_text.start + g_text.size - sizeof(start);
-    for (uint8_t* p = g_text.start; p < end; p++)
-    {
-        if (memcmp(p, start, sizeof(start)) == 0) return p;
-    }
-
-    Log("GameMaker's sprite drawing was not found");
-    return nullptr;
-}
-
 static void MenusDrawHook(void* self, void* other)
 {
     double across = MenuShift();
@@ -601,7 +587,7 @@ static void MenusDrawHook(void* self, void* other)
 
     // Edge-anchored items also need the original view extent during this draw.
     RValue* extent = Global(TallerView() ? g_viewHeight : g_viewWidth);
-    bool adjust = extent && (extent->kind & 0xFFFFFF) == KindReal;
+    bool adjust = extent && extent->kind == KindReal && std::isfinite(extent->real);
     double saved = adjust ? extent->real : 0;
     if (adjust) extent->real = TallerView() ? NativeSize.height : NativeSize.width;
     MoveDrawing(self, other, across, down);
@@ -609,19 +595,33 @@ static void MenusDrawHook(void* self, void* other)
     g_menusDraw(self, other);
     g_inMenus = 0;
     MoveDrawing(self, other, 0, 0);
-    if (adjust) extent->real = saved;
+    if (adjust)
+    {
+        extent = Global(TallerView() ? g_viewHeight : g_viewWidth);
+        if (extent && extent->kind == KindReal && extent->real == (TallerView() ? NativeSize.height : NativeSize.width))
+            extent->real = saved;
+    }
 }
 
 // The menus work out where the mouse is in their End Step. They are told a position moved
 // back by as much as their drawing is moved across, so hovering, clicking and the pointer
 // they draw all line up with the real mouse.
+static bool g_menuInput;
 static bool MenuMouseRead(void* self, int id, int index, RValue* out)
 {
     bool read = g_readBuiltin(self, id, index, out);
-    if (read && g_inMenus == 2 && (out->kind & 0xFFFFFF) == KindReal)
+    if (read && g_inMenus == 2 && (out->kind & 0xFFFFFF) == KindReal && std::isfinite(out->real))
     {
-        if (g_mouseXId && id == *g_mouseXId) out->real -= MenuShift();
-        if (g_mouseYId && id == *g_mouseYId) out->real -= MenuShiftY();
+        bool x = g_mouseXId && id == *g_mouseXId;
+        bool y = g_menuYReady && g_mouseYId && id == *g_mouseYId;
+        if (x || y)
+        {
+            auto layout = MenuLayout(GlobalReal(g_vw), g_menuYReady ? g_expected.height : 270);
+            g_menuInput = true;
+            auto local = layout.toReference(x ? NativeDisplay::Point{ out->real, 0 } : NativeDisplay::Point{ 0, out->real },
+                                            NativeDisplay::Outside::Allow);
+            out->real = x ? local.x : local.y;
+        }
     }
 #ifdef PROBE
     // Test runs can park the mouse the menus see, so key presses pick the items.
@@ -634,45 +634,42 @@ static bool MenuMouseRead(void* self, int id, int index, RValue* out)
 
 static void MenusEndStepHook(void* self, void* other)
 {
+    g_menuInput = false;
     g_inMenus = 2;
     g_menusEndStep(self, other);
     g_inMenus = 0;
 }
 
-// Camera zoom changes the view height independently of the output viewport.
-// Center only a genuinely smaller viewport, then release our offset on recovery.
-static void CentrePortY(void* self, void* other)
+// A zoom changes the view independently of the viewport. Only offset a
+// smaller output port and release our offset when it returns to full size.
+static BuiltinFn g_portW;
+static double Measure(BuiltinFn fn, void* self, void* other, int count = 0, double argument = 0);
+static void CentrePort(void* self, void* other, BuiltinFn get, BuiltinFn set, double canvas, bool& shifted)
 {
-    static bool shifted = false;
-    if (!g_getPortHeight || !g_setYport || (!TallerView() && !shifted)) return;
-    RValue result = {}, port[2] = {};
-    if (TallerView())
-    {
-        RValue height = {};
-        g_getPortHeight(&height, self, other, 1, port);
-        double pixels;
-        if ((height.kind & 0xFFFFFF) == KindReal) pixels = height.real;
-        else if ((height.kind & 0xFFFFFF) == 7)
-        {
-            int value;
-            memcpy(&value, &height.real, sizeof(value));
-            pixels = value;
-        }
-        else return;
-        if (!std::isfinite(pixels) || pixels <= 0) return;
-        if (pixels < g_expected.height) port[1].real = std::floor((g_expected.height - pixels) / 2);
-    }
-    if (port[1].real == 0 && !shifted) return;
-    g_setYport(&result, self, other, 2, port);
-    shifted = port[1].real > 0;
+    if (!set || !get) return;
+    double pixels = Measure(get, self, other, 1);
+    if (!std::isfinite(pixels) || pixels <= 0 || !std::isfinite(canvas)) return;
+    double offset = pixels < canvas ? std::floor((canvas - pixels) / 2) : 0;
+    if (!offset && !shifted) return;
+    RValue result{}, port[] = { {}, { offset } };
+    set(&result, self, other, 2, port);
+    shifted = offset > 0;
 }
+
+static bool g_auto;
+static void UpdateDisplay(void* self, void* other);
+static void ReportDisplay(void* self, void* other);
 
 // Run after the game has moved the camera each frame.
 static void ScreenEndStepHook(void* self, void* other)
 {
+    if (g_auto) UpdateDisplay(self, other);
     g_screenEndStep(self, other);
 
-    CentrePortY(self, other);
+
+    static bool shiftedX, shiftedY;
+    if (TallerView() || shiftedY)
+        CentrePort(self, other, g_getPortHeight, g_setYport, g_expected.height, shiftedY);
     if (TallerView())
     {
         double height = GlobalReal(g_viewHeight);
@@ -696,16 +693,9 @@ static void ScreenEndStepHook(void* self, void* other)
     double wide = GlobalReal(g_vw);
     double view = GlobalReal(g_viewWidth);
     double roomWidth = BuiltinReal(self, g_roomWidthId);
-    if (std::isnan(wide) || std::isnan(view) || std::isnan(roomWidth)) return;
-
-    // A cutscene that sets its own narrower view is drawn into the middle of the picture.
-    if (g_setXport != nullptr)
-    {
-        RValue result = {};
-        RValue port[2] = {};
-        port[1].real = view < wide ? std::floor((wide - view) / 2) : 0;
-        g_setXport(&result, self, other, 2, port);
-    }
+    if (!std::isfinite(wide) || !std::isfinite(view) || !std::isfinite(roomWidth)) return;
+    if (wide > NativeSize.width || shiftedX)
+        CentrePort(self, other, g_portW, g_setXport, wide, shiftedX);
 
     if (roomWidth < view && !std::isnan(g_centredX))
     {
@@ -717,6 +707,8 @@ static void ScreenEndStepHook(void* self, void* other)
         g_viewSet(self, other, &result, 3, args);
     }
 
+    if (self) ReportDisplay(self, other);
+    g_menuInput = false;
 #ifdef PROBE
     ProbeEndStep(self, other);
 #endif
@@ -741,11 +733,15 @@ static void ScreenSize(int* width, int* height)
 #ifdef PROBE
     if (ProbeSize(width, height)) return;
 #endif
-    HMONITOR monitor = MonitorFromWindow(GameWindow(), MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info = { sizeof(info) };
-    GetMonitorInfoA(monitor, &info);
-    *width = info.rcMonitor.right - info.rcMonitor.left;
-    *height = info.rcMonitor.bottom - info.rcMonitor.top;
+    RECT client{};
+    if (GetClientRect(GameWindow(), &client) && client.right > 0 && client.bottom > 0)
+    {
+        *width = client.right;
+        *height = client.bottom;
+        return;
+    }
+    *width = 480;
+    *height = 270;
 }
 
 #include "CreateWidth.h"
@@ -778,7 +774,7 @@ static bool BufferWritable()
 static bool SetCreateSize(GameSize size)
 {
     if (!g_createWidth || !g_bufferLimit || !std::isfinite(size.width) || !std::isfinite(size.height) ||
-        size.width < 480 || size.height < 270 || (size.width != 480 && size.height != 270)) return false;
+        size.width < 480 || size.height < 270 || size.width > 4096 || size.height > 4096 || (size.width != 480 && size.height != 270)) return false;
     bool changeWidth = size.width != g_expected.width;
     bool changeHeight = size.height != g_expected.height;
     if (changeHeight && !g_createHeight)
@@ -831,6 +827,10 @@ static bool SetCreateSize(GameSize size)
     return true;
 }
 
+static Target rectangle{ "Menu shade", "48 83 EC 58 0F B6 84 24 80 00 00 00 88 44 24 40 8B 05 ?? ?? ?? ?? 89 44 24 38 89 44 24 30 89 44 24 28 89 44 24 20 E8" };
+static Target sprite{ "Menu sprite", "40 53 48 83 EC 40 0F 29 74 24 30 0F 57 C0 0F 2F C2 8B DA 0F 29 7C 24 20 0F 28 F2 0F 28 FB 76 ??" };
+static Target scaled{ "Scaled menu sprite", "48 89 5C 24 08 57 48 83 EC 70 0F 29 74 24 60 0F 57 C0 0F 2F C2 8B DA 48 8B F9 0F 29 7C 24 50 0F 28 F2 0F 28 FB" };
+
 static bool FindBufferLimit()
 {
     // Two adjacent, unflagged GameMaker reals, including their type tags.
@@ -838,15 +838,218 @@ static bool FindBufferLimit()
     Target buffer = { "1920x1080 buffer limit",
         "00 00 00 00 00 00 9E 40 00 00 00 00 00 00 00 00 "
         "00 00 00 00 00 E0 90 40 00 00 00 00 00 00 00 00", true };
-    Target* targets[] = { &buffer };
-    FindTargets(targets, 1);
-    LogTargets(targets, 1);
+    Target* targets[] = { &buffer, &rectangle, &sprite, &scaled };
+    FindTargets(targets, _countof(targets));
+    LogTargets(targets, _countof(targets));
     g_bufferLimit = nullptr;
     uintptr_t address = (uintptr_t)buffer.at;
     if (!Found(buffer) || address % alignof(RValue) || !g_data.Contains(address) ||
         !g_data.Contains(address + 2 * sizeof(RValue) - 1)) return false;
     g_bufferLimit = (RValue*)buffer.at;
     return true;
+}
+
+static int *g_modeId, *g_lastScale, *g_surface;
+static BuiltinFn g_portX, g_portY, g_guiW, g_guiH, g_surfaceW, g_surfaceH;
+static BuiltinFn g_setPortW, g_setPortH, g_resize, g_exists;
+static unsigned g_generation;
+
+static double Measure(BuiltinFn fn, void* self, void* other, int count, double argument)
+{
+    if (!fn || !std::isfinite(argument)) return NAN;
+    RValue result{}, arg{ argument };
+    fn(&result, self, other, count, &arg);
+    switch (result.kind & 0xffffff)
+    {
+        case 0: case 13: return result.real;
+        case 7: return Relative((uint8_t*)&result.real);
+        default: return NAN;
+    }
+}
+
+// SCREEN Create stores a copy of the initial viewport in each room. On room
+// start the runner restores that copy before SCREEN reads the new camera.
+static EventFn g_roomStart;
+static GameSize g_initial = NativeSize;
+
+static void ResizeCamera(void* self, void* other, GameSize size)
+{
+    RValue result{}, index{}, property{}, extent{};
+    property.kind = 7;
+    RValue* values[] = { &property, &index, &extent };
+    for (int axis : { 2, 3 })
+    {
+        memcpy(&property.real, &axis, sizeof(axis));
+        extent.real = axis == 2 ? size.width : size.height;
+        g_viewSet(self, other, &result, 3, values);
+    }
+    RValue args[] = { {}, { size.width } };
+    g_setPortW(&result, self, other, 2, args);
+    args[1].real = size.height;
+    g_setPortH(&result, self, other, 2, args);
+    // A title room can keep its last origin until the next room change.
+    double roomWidth = BuiltinReal(self, g_roomWidthId);
+    double roomHeight = BuiltinReal(self, g_roomHeightId);
+    g_centredX = NAN;
+    for (int axis : { 0, 1 })
+    {
+        double room = axis ? roomHeight : roomWidth;
+        double view = axis ? size.height : size.width;
+        if (!(room > 0 && room <= view)) continue;
+        memcpy(&property.real, &axis, sizeof(axis));
+        extent.real = std::floor((room - view) / 2);
+        if (!axis) g_centredX = extent.real;
+        g_viewSet(self, other, &result, 3, values);
+    }
+}
+
+static void RoomStartHook(void* self, void* other)
+{
+    ++g_generation;
+    if (g_auto && (g_initial.width != g_expected.width || g_initial.height != g_expected.height) &&
+        Measure(g_portW, self, other, 1) == g_initial.width && Measure(g_getPortHeight, self, other, 1) == g_initial.height)
+    {
+        ResizeCamera(self, other, g_expected);
+        Log("Restored the %gx%g viewport on room entry.", g_expected.width, g_expected.height);
+    }
+    g_roomStart(self, other);
+}
+
+static void UpdateDisplay(void* self, void* other)
+{
+    HWND window = GameWindow();
+    RECT r{};
+    if (!window || IsIconic(window) || !GetClientRect(window, &r) || r.right <= 0 || r.bottom <= 0) return;
+    if (r.right == g_screenWidth && r.bottom == g_screenHeight) return;
+    GameSize size = SizeFor(r.right, r.bottom);
+    if (size.width != g_expected.width || size.height != g_expected.height)
+    {
+        RValue* width = Global(g_vw);
+        RValue* height = Global(g_vh);
+        RValue* lastScale = Global(g_lastScale);
+        double surface = GlobalReal(g_surface);
+        if (!width || !height || !lastScale || width->kind || height->kind || lastScale->kind ||
+            width->real != g_expected.width || height->real != g_expected.height ||
+            Measure(g_exists, self, other, 1, surface) != 1) return;
+        if (!SetCreateSize(size))
+        {
+            // Retry only after another resize. An unavailable target will not change between frames.
+            g_screenWidth = r.right;
+            g_screenHeight = r.bottom;
+            return;
+        }
+        Log("Auto: client %ldx%ld, view %.0fx%.0f to %.0fx%.0f.", r.right, r.bottom,
+            width->real, height->real, size.width, size.height);
+        width->real = size.width;
+        height->real = size.height;
+        // SCREEN End Step resizes the application and character surfaces when the scale changes.
+        lastScale->real = -1;
+        RValue result{}, args[] = { { surface }, { size.width }, { size.height } };
+        g_resize(&result, self, other, 3, args);
+        ResizeCamera(self, other, size);
+        ++g_generation;
+    }
+    g_screenWidth = r.right;
+    g_screenHeight = r.bottom;
+}
+
+static void ReportDisplay(void* self, void* other)
+{
+    using namespace NativeDisplay;
+    static Diagnostics display;
+    static double room = -1, mode = -1;
+    static GameSize last{};
+    RECT r{};
+    HWND window = GameWindow();
+    if (!window || IsIconic(window) || !GetClientRect(window, &r) || r.right <= 0 || r.bottom <= 0) return;
+    double current = BuiltinReal(self, g_roomId);
+    double state = GlobalReal(g_modeId);
+    double width = GlobalReal(g_viewWidth), height = GlobalReal(g_viewHeight);
+    auto changed = [](double a, double b) { return a != b && (std::isfinite(a) || std::isfinite(b)); };
+    if (changed(current, room) || changed(state, mode) || changed(width, last.width) || changed(height, last.height))
+    {
+        if (changed(current, room)) ++g_generation;
+        room = current;
+        mode = state;
+        last = { width, height };
+        Log("Room %g (%gx%g), mode %g, view %gx%g, canvas %gx%g.", room, BuiltinReal(self, g_roomWidthId),
+            BuiltinReal(self, g_roomHeightId), mode, width, height, GlobalReal(g_vw), GlobalReal(g_vh));
+    }
+    Frame frame{};
+    frame.client = { 0, 0, double(r.right), double(r.bottom) };
+    frame.rebuild = g_generation;
+    double surface = GlobalReal(g_surface);
+    if (Measure(g_exists, self, other, 1, surface) == 1)
+        frame.render = { 0, 0, Measure(g_surfaceW, self, other, 1, surface), Measure(g_surfaceH, self, other, 1, surface) };
+    Rect gui{ 0, 0, Measure(g_guiW, self, other), Measure(g_guiH, self, other) };
+    // GameMaker reports the previous GUI for one frame after a surface resize.
+    if (gui.valid() && gui.width == GlobalReal(g_vw) && gui.height == GlobalReal(g_vh))
+    {
+        auto output = fitted(frame.client, gui);
+        auto pixels = [&](Rect area)
+        {
+            Point origin = output.toPixels({ area.x, area.y });
+            return Rect{ origin.x, origin.y, area.width * output.pixels.width / gui.width,
+                         area.height * output.pixels.height / gui.height };
+        };
+        frame.viewport = pixels({ Measure(g_portX, self, other, 1), Measure(g_portY, self, other, 1),
+            Measure(g_portW, self, other, 1), Measure(g_getPortHeight, self, other, 1) });
+        auto menu = MenuLayout(GlobalReal(g_vw), GlobalReal(g_vh));
+        frame.menu = { menu.reference, pixels(menu.pixels) };
+        // mouse_x and mouse_y are world coordinates, including camera motion.
+        // Sample the actual client cursor for diagnostics, never a room offset.
+        POINT cursor{};
+        if (g_menuInput && GetCursorPos(&cursor) && ScreenToClient(window, &cursor) && PtInRect(&r, cursor))
+        {
+            frame.input = { double(cursor.x), double(cursor.y) };
+            frame.inputReference = frame.menu.toReference(frame.input, Outside::Allow);
+        }
+    }
+    display.report(frame, Log);
+}
+
+static ScriptFn g_applyMode;
+static RValue* WindowMode(void* self, void* other, RValue* result, int argc, RValue** args)
+{
+    RValue* mode = Global(g_modeId);
+#ifdef PROBE
+    int test = GetPrivateProfileIntA("Probe", "ScreenMode", -1, g_iniPath);
+    if (mode && !mode->kind && (test == 0 || test == 1)) mode->real = test;
+#endif
+    // EngageScreenMode sizes both modes to the display. Only mode 2 asks
+    // the runner for fullscreen. Keep the selection so cycling still works.
+    static bool routed;
+    if (!mode || mode->kind != KindReal || mode->real != 2)
+    {
+        routed = false;
+        return g_applyMode(self, other, result, argc, args);
+    }
+    if (!routed) Log("Routing fullscreen to Window Max.");
+    routed = true;
+    mode->real = 1;
+    auto value = g_applyMode(self, other, result, argc, args);
+    mode = Global(g_modeId);
+    if (mode && mode->kind == KindReal && mode->real == 1) mode->real = 2;
+    return value;
+}
+
+static BuiltinFn g_go;
+static bool g_starting;
+static void StartupRoom(RValue* result, void* self, void* other, int argc, RValue* args)
+{
+    if (g_starting && argc == 1 && args)
+    {
+        const unsigned kind = args->kind & 0xffffff;
+        double room = kind == KindReal ? args->real : NAN;
+        if (kind == 7 || kind == 10) room = Relative((const uint8_t*)args);
+        if (room == g_assets.logo)
+        {
+            RValue title{ double(g_assets.title) };
+            Log("Skipping startup rooms. Loading title room %d.", g_assets.title);
+            return g_go(result, self, other, 1, &title);
+        }
+    }
+    g_go(result, self, other, argc, args);
 }
 
 static EventFn g_screenCreate;
@@ -864,23 +1067,40 @@ static void ScreenCreateHook(void* self, void* other)
     ScreenSize(&g_screenWidth, &g_screenHeight);
     GameSize size = SizeFor(g_screenWidth, g_screenHeight);
 
-    // Aspect=21:9 and the like in the ini sets the shape by hand. Auto uses the monitor's.
+    // Aspect=21:9 and the like in the ini sets the shape by hand. Auto follows the client.
     char aspect[32];
     int across, down;
-    GetPrivateProfileStringA("Display", "Aspect", "Auto", aspect, sizeof(aspect), g_iniPath);
-    if (sscanf_s(aspect, "%d:%d", &across, &down) == 2 && across > 0 && down > 0)
+    char extra;
+    g_auto = false;
+    ++g_generation;
+    if (!GetPrivateProfileStringA("01. Display", "Aspect", "", aspect, sizeof(aspect), g_iniPath))
+        GetPrivateProfileStringA("Display", "Aspect", "Auto", aspect, sizeof(aspect), g_iniPath);
+    if (sscanf_s(aspect, "%6d:%6d%c", &across, &down, &extra, 1u) == 2 && across > 0 && down > 0)
     {
         Log("Display Aspect=%d:%d", across, down);
         size = SizeFor(across, down);
     }
-    else Log("Display Aspect=Auto");
+    else
+    {
+        g_auto = g_portW && g_getPortHeight && g_setPortW && g_setPortH && g_exists && g_surface && g_resize && g_lastScale && g_vh;
+        Log("Display Aspect=Auto. Live resizing %s.", g_auto ? "available" : "unavailable");
+    }
 #ifdef PROBE
-    if (!ProbeWiden()) size = NativeSize;
+    if (!ProbeWiden()) { size = NativeSize; g_auto = false; }
 #endif
     if (!SetCreateSize(size)) return g_screenCreate(self, other);
+    g_initial = size;
     Log("Screen %dx%d, game drawn at %.0fx%.0f, buffer limit %.0fx%.0f", g_screenWidth, g_screenHeight,
         size.width, size.height, g_bufferLimit[0].real, g_bufferLimit[1].real);
+    g_starting = GetPrivateProfileIntA("02. General", "Skip Intro Logos", 1, g_iniPath) != 0;
+    Log("Skip Intro Logos=%d.", int(g_starting));
     g_screenCreate(self, other);
+    g_starting = false;
+}
+
+static Target Entry(const char* name, void* address)
+{
+    return { name, nullptr, false, (BYTE*)address, address ? 1 : 0 };
 }
 
 static void Install(HMODULE self)
@@ -903,66 +1123,110 @@ static void Install(HMODULE self)
         return;
     }
 
+    wchar_t exe[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (n && n < MAX_PATH) g_assets = ReadAssets(exe);
+    Log("Assets: inventory %d, startup logo %d, title %d (-1 means unavailable).",
+        g_assets.inventory, g_assets.logo, g_assets.title);
+    auto event = [](const char* name) { return Entry(name, FindGml(name)); };
+    auto builtin = [](const char* name) { return Entry(name, (void*)FindBuiltin(name)); };
+    g_modeId = FindVariable("screenMode");
+    InstallFeature("Window modes", {
+        Require("screen mode", g_modeId != nullptr),
+        Detour(event("gml_Script_EngageScreenMode"), &WindowMode, &g_applyMode) });
+    InstallFeature("Startup logo", {
+        Require("startup and title rooms", g_assets.logo >= 0 && g_assets.title >= 0),
+        Detour(builtin("room_goto"), &StartupRoom, &g_go) });
     g_vh = FindVariable("vh", true);
-
     void* create = nullptr;
     DimensionTarget width = ResolveWidth(create);
     g_createWidth = width.immediate;
     if (width.error)
     {
         Log("Wide view disabled: %s. Width and buffer unchanged.", width.error);
+        return;
     }
-    else
-    {
-        DimensionTarget height = SelectDimension(create, true);
-        g_createHeight = height.immediate;
-        if (height.error) Log("Taller view disabled: %s.", height.error);
-        else Log("Verified SCREEN Create vh immediate at RVA 0x%tx.", g_createHeight - g_base);
-        Target screen = { "SCREEN Create", nullptr, false, (BYTE*)create, 1 };
-        if (InstallFeature("Wide view", { Require("1920x1080 buffer limit", FindBufferLimit()),
-            Detour(screen, &ScreenCreateHook, &g_screenCreate) }))
-            Log("Wide view ready. Verified SCREEN Create vw immediate at RVA 0x%tx.", g_createWidth - g_base);
-    }
+    DimensionTarget height = SelectDimension(create, true);
+    g_createHeight = height.immediate;
+    if (height.error) Log("Taller view disabled: %s.", height.error);
+    else Log("Verified SCREEN Create vh immediate at RVA 0x%tx.", g_createHeight - g_base);
+    if (!FindBufferLimit()) return;
 
     g_viewWidth = FindVariable("WView_0");
     g_viewHeight = FindVariable("HView_0");
     g_setXport = FindBuiltin("view_set_xport");
     g_setYport = FindBuiltin("view_set_yport");
     g_getPortHeight = FindBuiltin("view_get_hport");
-    if (!Hook(FindGml("gml_Object_SCREEN_Step_2"), &ScreenEndStepHook, &g_screenEndStep)) Log("SCREEN's End Step not hooked");
     g_matrixBuild = FindBuiltin("matrix_build");
     g_matrixSet = FindBuiltin("matrix_set");
     g_mouseXId = FindVariable("mouse_x");
     g_mouseYId = FindVariable("mouse_y");
-    if (!Hook(FindDrawRectangle(), &MenuRectangleHook, &g_drawRectangle)) Log("The menus' dimming box not hooked");
     g_spriteGetWidth = FindBuiltin("sprite_get_width");
     g_spriteGetHeight = FindBuiltin("sprite_get_height");
     g_drawGetAlpha = FindBuiltin("draw_get_alpha");
-    if (!Hook(FindDrawSpriteExt(), &MenuSpriteExtHook, &g_drawSpriteExtDirect)) Log("The menus' backdrop (scaled) not hooked");
-    if (!Hook(FindDrawSprite(), &MenuSpriteHook, &g_drawSpriteDirect)) Log("The menus' backdrop not hooked");
-    if (!Hook(FindBuiltin("draw_text"), &MenuTextHook, &g_drawText)) Log("The menus' text not hooked");
-    if (!Hook(FindGml("gml_Script_hld_video_draw"), &VideoDrawHook, &g_videoDraw)) Log("The intro video's drawing not hooked");
-    if (!Hook(FindBuiltin("draw_surface_stretched"), &DrawSurfaceStretchedHook, &g_drawSurfaceStretched)) Log("draw_surface_stretched not hooked");
-    bool draw = Hook(FindGml("gml_Object_Menus_Draw_64"), &MenusDrawHook, &g_menusDraw);
-    bool step = Hook(FindGml("gml_Object_Menus_Step_2"), &MenusEndStepHook, &g_menusEndStep);
-    if (!draw) Log("The menus' drawing not hooked");
-    if (!step) Log("The menus' End Step not hooked");
+    g_lastScale = FindVariable("lastvscale");
+    g_surface = FindVariable("app_game_surface");
+    g_portW = FindBuiltin("view_get_wport");
+    g_portX = FindBuiltin("view_get_xport");
+    g_portY = FindBuiltin("view_get_yport");
+    g_guiW = FindBuiltin("display_get_gui_width");
+    g_guiH = FindBuiltin("display_get_gui_height");
+    g_surfaceW = FindBuiltin("surface_get_width");
+    g_surfaceH = FindBuiltin("surface_get_height");
+    g_setPortW = FindBuiltin("view_set_wport");
+    g_setPortH = FindBuiltin("view_set_hport");
+    g_resize = FindBuiltin("surface_resize");
+    g_exists = FindBuiltin("surface_exists");
     g_roomId = FindVariable("room");
     g_roomWidthId = FindVariable("room_width");
     g_roomHeightId = FindVariable("room_height");
-    if (FindBuiltinReader())
+    if (!FindBuiltinReader())
     {
-        ReadBuiltinFn reader = g_readBuiltin;
-        if (!Hook(reader, &MenuMouseRead, &g_readBuiltin)) g_readBuiltin = reader;
-        else g_menuYReady = draw && step && g_matrixBuild && g_matrixSet && g_mouseYId && g_viewHeight;
+        Log("Cannot verify a unique GameMaker variable reader.");
+        return;
     }
-    if (!g_menuYReady) Log("Vertical menu and input adjustment unavailable.");
 #ifdef PROBE
-    if (!Hook(FindGml("gml_Script_HLD_view_set"), &ViewSetHook, &g_viewSet)) Log("HLD_view_set not hooked");
-    InstallProbe();
+    auto camera = &ViewSetHook;
 #else
-    if (!Hook(FindGml("gml_Script_HLD_view_set"), &CentredViewSet, &g_viewSet)) Log("HLD_view_set not hooked");
+    auto camera = &CentredViewSet;
 #endif
+    if (!InstallFeature("Camera", {
+        Require("room and view", g_roomWidthId && g_viewWidth && g_setXport && g_portW),
+        Detour(event("gml_Script_HLD_view_set"), camera, &g_viewSet),
+        Detour(event("gml_Object_SCREEN_Other_4"), &RoomStartHook, &g_roomStart),
+        Detour(event("gml_Object_SCREEN_Step_2"), &ScreenEndStepHook, &g_screenEndStep) })) return;
+
+    if (!InstallFeature("Menu layout and input", {
+        Require("matrix and mouse", g_matrixBuild && g_matrixSet && g_mouseXId),
+        Require("sprite dimensions and alpha", g_spriteGetWidth && g_drawGetAlpha),
+        Detour(rectangle, &MenuRectangleHook, &g_drawRectangle),
+        Detour(scaled, &MenuSpriteExtHook, &g_drawSpriteExtDirect),
+        Detour(sprite, &MenuSpriteHook, &g_drawSpriteDirect),
+        Detour(builtin("draw_text"), &MenuTextHook, &g_drawText),
+        Detour(Entry("GameMaker variable reader", (void*)g_readBuiltin), &MenuMouseRead, &g_readBuiltin),
+        Detour(event("gml_Object_Menus_Step_2"), &MenusEndStepHook, &g_menusEndStep),
+        Detour(event("gml_Object_Menus_Draw_64"), &MenusDrawHook, &g_menusDraw) })) return;
+
+    g_menuYReady = g_mouseYId && g_viewHeight && g_roomHeightId && g_setYport && g_getPortHeight && g_spriteGetHeight;
+    if (!g_menuYReady)
+    {
+        g_createHeight = nullptr;
+        Log("Vertical layout unavailable. Leaving height unchanged.");
+    }
+    InstallFeature("Intro video", {
+        Detour(event("gml_Script_hld_video_draw"), &VideoDrawHook, &g_videoDraw),
+        Detour(builtin("draw_surface_stretched"), &DrawSurfaceStretchedHook, &g_drawSurfaceStretched) });
+#ifdef PROBE
+    InstallProbe();
+#endif
+    if (Hook(Entry("SCREEN Create", create), &ScreenCreateHook, &g_screenCreate))
+        Log("Wide view ready. Verified SCREEN Create vw immediate at RVA 0x%tx.", g_createWidth - g_base);
+}
+
+static DWORD WINAPI Start(void* module)
+{
+    Install((HMODULE)module);
+    return 0;
 }
 
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
@@ -974,7 +1238,9 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
         if (!length || length >= MAX_PATH || _stricmp(FileName(exe), "HyperLightDrifter.exe") != 0) return FALSE;
 
         DisableThreadLibraryCalls(module);
-        Install(module);
+        HANDLE worker = CreateThread(nullptr, 0, &Start, module, 0, nullptr);
+        if (!worker) return FALSE;
+        CloseHandle(worker);
     }
 
     return TRUE;
