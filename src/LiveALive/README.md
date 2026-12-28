@@ -10,7 +10,18 @@ Place these files beside `LIVEALIVE-Win64-Shipping.exe` in `LIVEALIVE/Binaries/W
 
 ## Behaviour
 
-The fix extends centred 16:9 perspective cameras horizontally on wide screens and vertically on taller screens. The player interface keeps the game's original bounds. The title background expands after the logo reveal. Chapter selection keeps its original width because the sets end just outside the frame.
+The fix extends centred 16:9 perspective cameras horizontally on wide screens and vertically on taller screens. The title background expands after the logo reveal. Chapter selection keeps its original width because the sets end just outside the frame.
+
+| Shortcut | INI setting | What changes |
+| --- | --- | --- |
+| Ctrl+U | HUDAspect | Width of the battle and field HUD |
+| Ctrl+I | UIAspect | Width of the Present Day fighter selection and tutorial prompts |
+| Ctrl+Plus / Ctrl+Minus | FOVMultiplier | Main battle camera field of view in 0.05 steps from 0.50 to 2.00 |
+| Ctrl+0 | FOVMultiplier | Restore the game's field of view at 1.00 |
+
+The shortcuts save to the INI. You can also edit these three settings while playing. The number pad works for Plus, Minus and 0.
+
+Auto uses the available width. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. The main menu stays centred. Scripted attack cameras retain their own field of view.
 
 Requests for exclusive fullscreen through the game's mode setter use borderless. Windowed requests stay windowed.
 

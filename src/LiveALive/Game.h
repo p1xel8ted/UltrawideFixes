@@ -9,11 +9,21 @@ static Target logo = { "next startup logo", "83 81 D0 02 00 00 01 8B 81 D0 02 00
 static Target world = { "current world", "48 8B 05 ? ? ? ? 48 85 C0 74 ? 48 8B C8 E8 ? ? ? ? FF C8 83 F8 01 0F 96 C0 48 83 C4 20 5B C3" };
 static Target pool = { "map name lookup", "4C 8D 05 ? ? ? ? EB ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 4C 8B C0 C6 05 ? ? ? ? 01 48 8B 44 24 30 48 8B D3 48 C1 E8 20 8D 0C 00 49 03 4C F8 10 E8 ? ? ? ? 83 7E 04 00 74 ? 8B 53 08 48 89 6C 24 38" };
 static Target events = { "UI events", "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ? ? ? ? 48 8D 6C 24 30 48 89 9D ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C5 48 89 85 ? ? ? ? 8B 41 0C 45 33 F6 3B 05 ? ? ? ? 4D 8B F8 48 8B F2 4C 8B E1" };
-static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events };
+static Target cameraManager = { "player camera manager", "48 83 EC 28 E8 ? ? ? ? 48 85 C0 74 0C 48 8B 80 B8 02 00 00 48 83 C4 28 C3 48 83 C4 28 C3" };
+static Target viewTargets = { "current and pending view targets", "48 83 B9 A0 14 00 00 00 48 8B F9 74 ? 48 8B 91 20 02 00 00 48 81 C1 A0 14 00 00 E8 ? ? ? ? 48 8B 87 A0 14 00 00 48 85 C0 75 ? 48 8B 97 20 02 00 00 48 8D 8F 90 0E 00 00 E8 ? ? ? ? 48 8B 87 90 0E 00 00" };
+static Target layer = { "player UI layout", "84 C0 0F 84 ? ? ? ? 49 8B 46 70 48 8D 54 24 50 0F 28 75 20 48 8B 88 E0 00 00 00 48 8B 01 FF 50 18" };
+static Target rootWidget = { "widget tree root", "48 8B 81 D8 01 00 00 48 85 C0 74 05 48 8B 40 28 C3 C3" };
+static Target content = { "panel content", "83 B9 10 01 00 00 00 7E ? 48 8B 81 08 01 00 00 48 8B 00 48 85 C0 74 ? 48 8B 40 30 C3 33 C0 C3" };
+static Target setWidth = { "size box width", "48 83 EC 48 80 89 50 01 00 00 01 F3 0F 11 89 30 01 00 00 48 8B 89 20 01 00 00 48 85 C9 74 ? 33 C0 F3 0F 11 4C 24 20" };
+static Target objects = { "live object lookup", "8B 40 0C 3B 05 ? ? ? ? 7D ? 99 0F B7 D2 03 C2 8B C8 0F B7 C0 2B C2 4C 63 C0 48 8B 05 ? ? ? ? C1 F9 10 48 63 C9 48 8B 14 C8 4B 8D 0C 40 4C 8D 04 CA EB ? 4C 8B C6 41 8B 40 08 0F BA E0 1E" };
+static Target childAt = { "panel child by index", "85 D2 78 ? 3B 91 10 01 00 00 7D ? 48 8B 81 08 01 00 00 48 63 D2 48 8B 04 D0 48 85 C0 74 ? 48 8B 40 30 C3 33 C0 C3" };
+static Target translate = { "widget translation", "48 89 91 90 00 00 00 E9 ? ? ? ? CC CC CC CC 89 91 24 01 00 00 44 89 81 28 01 00 00" };
+static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate };
+#include "Controls.h"
 static BYTE* currentWorld;
 static BYTE* names;
 static void (*processEvent)(BYTE*, BYTE*, void*);
-static thread_local bool watchingTitle, titleVisible;
+static thread_local bool watchingTitle, titleVisible, selection = true;
 
 template<size_t N>
 static bool Named(const BYTE* obj, const char (&text)[N])
@@ -28,8 +38,92 @@ static bool Named(const BYTE* obj, const char (&text)[N])
     const unsigned header = *reinterpret_cast<const unsigned short*>(entry);
     return !(header & 1) && (header >> 6) == N - 1 && !memcmp(entry + 2, text, N - 1);
 }
+static BYTE*** chunks;
+static int* objectCount;
+static thread_local int battleIndex = -1, fieldIndex = -1;
+static thread_local int tutorialIndex = -1, fighterIndex = -1;
+static thread_local bool tutorial, opponents;
+
+// Resolve again on the game thread. Unreal can destroy and replace a screen between layouts.
+template<size_t N>
+static BYTE* LivePanel(int index, const char (&expected)[N])
+{
+    if (!chunks || !*chunks || !objectCount || index < 0 || index >= *objectCount || index >= 0x1000000) return nullptr;
+    BYTE* chunk = (*chunks)[index >> 16];
+    if (!chunk) return nullptr;
+    BYTE* item = chunk + (index & 65535) * 24;
+    if (*reinterpret_cast<unsigned*>(item + 8) & 0x60000000) return nullptr;
+    BYTE* obj = *reinterpret_cast<BYTE**>(item);
+    if (!obj || *reinterpret_cast<int*>(obj + 12) != index ||
+        (*reinterpret_cast<unsigned*>(obj + 8) & 0x18010) || !Named(obj, expected) ||
+        !Named(*reinterpret_cast<BYTE**>(obj + 16), expected)) return nullptr;
+    return obj;
+}
+static void Layout(BYTE* obj, int width, const char* label)
+{
+    if (!obj || !Found(rootWidget) || !Found(content) || !Found(setWidth)) return;
+    auto root = reinterpret_cast<BYTE*(*)(BYTE*)>(rootWidget.at)(obj);
+    if (!root || !Named(*reinterpret_cast<BYTE**>(root + 16), "ScaleBox")) return;
+    auto box = reinterpret_cast<BYTE*(*)(BYTE*)>(content.at)(root);
+    if (!box || !Named(*reinterpret_cast<BYTE**>(box + 16), "SizeBox")) return;
+    const float current = *reinterpret_cast<float*>(box + 0x130);
+    if (current == width || !(current >= 1920 && current <= 5760) ||
+        *reinterpret_cast<float*>(box + 0x134) != 1080 || (box[0x150] & 3) != 3) return;
+    reinterpret_cast<void(*)(BYTE*,float)>(setWidth.at)(box, float(width));
+    Log("%s %.0f to %d, read back %.0f",label,current,width,*reinterpret_cast<float*>(box + 0x130));
+}
+// Keep the lighting, fade and blur full-width. Only the two edge guides move.
+struct Translation { float x, y; };
+static void MoveGuides(BYTE* panel, float inset, int depth = 0)
+{
+    if (!panel || !Named(*reinterpret_cast<BYTE**>(panel + 16), "CanvasPanel")) return;
+    auto getChild = reinterpret_cast<BYTE*(*)(BYTE*, int)>(childAt.at);
+    for (int i = 0; i < 64; ++i)
+    {
+        BYTE* child = getChild(panel, i);
+        if (!child) break;
+        BYTE* type = *reinterpret_cast<BYTE**>(child + 16);
+        if (!depth && Named(type, "CanvasPanel"))
+        {
+            MoveGuides(child, inset, 1);
+            continue;
+        }
+        const bool left = Named(child, "NaviGuide") && Named(type, "WB_Menu_NavigationGuide_C");
+        const bool right = (Named(child, "InputGuide") || Named(child, "WB_OperationGuideList")) &&
+            Named(type, "WB_OperationGuideList_C");
+        if (!left && !right) continue;
+        const auto& current = *reinterpret_cast<const Translation*>(child + 0x90);
+        const float x = left ? inset : -inset;
+        if (current.x == x || current.y != 0 || !(fabsf(current.x) <= 1920)) continue;
+        reinterpret_cast<void(*)(BYTE*, Translation)>(translate.at)(child, { x, 0 });
+        // The opening animation can rewrite both translations every frame.
+        static thread_local float last[2]{};
+        if (last[left] != current.x)
+        {
+            Log("%s prompt offset %.1f, read back %.1f.", left ? "Left" : "Right", x, current.x);
+            last[left] = current.x;
+        }
+    }
+}
+
 static void Event(BYTE* obj, BYTE* fn, void* args)
 {
+    if (Named(obj, "WB_BattleMain_C")) { battleIndex = *reinterpret_cast<int*>(obj + 12); }
+    else if (Named(obj, "WB_FieldMainWidget_C")) { fieldIndex = *reinterpret_cast<int*>(obj + 12); }
+    else if (Named(fn, "OnOpeningWindow") || Named(fn, "OnClosingWindow"))
+    {
+        bool open = Named(fn, "OnOpeningWindow");
+        if (Named(obj, "WB_TutorialWindow_C"))
+        {
+            tutorial = open;
+            tutorialIndex = *reinterpret_cast<int*>(obj + 12);
+        }
+        if (Named(obj, "WB_Gendai_CharacterSelectMain_C"))
+        {
+            opponents = open;
+            fighterIndex = *reinterpret_cast<int*>(obj + 12);
+        }
+    }
     if (watchingTitle && Named(obj, "WB_Title_C"))
     {
         if (Named(fn, "OnAnimationFinished_FadeIn"))
@@ -55,7 +149,6 @@ static bool KeepBounds(bool wider)
     if (!ReadProcessMemory(process, currentWorld, &object, sizeof(object), nullptr) || !object ||
         !ReadProcessMemory(process, (void*)(object + 0x18), &id, sizeof(id), nullptr)) return true;
     static thread_local unsigned previous = UINT_MAX;
-    static thread_local bool selection = true;
     if (id != previous)
     {
         const BYTE* level = reinterpret_cast<const BYTE*>(object);
@@ -99,9 +192,8 @@ static void (*calculate)(BYTE*, BYTE, void*, ProjectionData*);
 static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* data)
 {
     calculate(view, axis, viewport, data);
-    // Slate asks for the same projection to place the player layer. Keep its original bounds.
     void* caller{};
-    if (CaptureStackBackTrace(2, 1, &caller, nullptr) != 1 || caller != scene.at) return;
+    if (CaptureStackBackTrace(2, 1, &caller, nullptr) != 1) return;
     const RECT full = data->full, fit = data->fitted;
     if (full.left || full.top || full.right <= 0 || full.bottom <= 0 ||
         full.right > 65536 || full.bottom > 65536 || fit.left < 0 || fit.top < 0 ||
@@ -110,8 +202,70 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     float* m = data->m;
     const float aspect = float(w) / h;
     const bool constrained = (view[0x30] & 1) != 0;
+    if (!constrained) return;
+    static thread_local bool battle, picker, menu, field;
+    if (caller == scene.at)
+    {
+        available = min(5760, max(1920, int(1080.f * full.right / full.bottom + .5f)));
+        BYTE* context = *reinterpret_cast<BYTE**>(currentWorld);
+        BYTE* manager = context && Found(cameraManager) && Found(viewTargets) ?
+            reinterpret_cast<BYTE*(*)(BYTE*,int)>(cameraManager.at)(context, 0) : nullptr;
+        BYTE* actor = manager ? *reinterpret_cast<BYTE**>(manager + 0xe90) : nullptr;
+        bool stable = manager && !*reinterpret_cast<BYTE**>(manager + 0x14a0);
+        bool active = stable && Named(actor,"BP_BattleMainCamera");
+        bool selecting = Named(actor,"CharacterSelect_MainCamera");
+        bool main = Named(actor,"BP_MainMenuCamera");
+        bool roaming = stable && Named(actor,"BP_FieldCamera_C");
+        if (battle != active || picker != selecting || menu != main || field != roaming)
+        {
+            Log("Battle %d, fighter select %d, main menu %d, field %d.",active,selecting,main,roaming);
+            battle = active;
+            picker = selecting;
+            menu = main;
+            field = roaming;
+        }
+        static bool started;
+        if (!started && GetActiveWindow())
+        {
+            started = true;
+            HHOOK focus = SetWindowsHookExW(WH_CALLWNDPROC, FocusChanged, nullptr, GetCurrentThreadId());
+            if (!focus || !SetWindowsHookExW(WH_GETMESSAGE, Controls, nullptr, GetCurrentThreadId()))
+            {
+                Log("Shortcuts unavailable. Windows error %lu.", GetLastError());
+                if (focus) UnhookWindowsHookEx(focus);
+            }
+            else { Log("Ctrl+U HUD, Ctrl+I prompts, Ctrl+Plus/Minus/0 battle FOV."); }
+        }
+        settings.Read();
+    }
+    // Use the same projection for world-space markers and the rendered scene.
+    const int fov = battle && !tutorial ? settings.fov : 100;
+    if (fov != 100 && m[11] == 1 && m[15] == 0 && m[0] > 0 && m[5] > 0)
+    {
+        constexpr float maxHalfAngle = 1.52716f; // Keep the perspective below 175 degrees.
+        const float adjusted = 1.f / tanf(min(maxHalfAngle, atanf(1.f / m[5]) * fov / 100.f));
+        m[0] *= adjusted / m[5];
+        m[5] = adjusted;
+    }
+    if (Found(layer) && caller == layer.at && !watchingTitle && !selection)
+    {
+        data->fitted = full;
+        if (Found(rootWidget) && Found(childAt) && Found(translate))
+        {
+            auto root = reinterpret_cast<BYTE*(*)(BYTE*)>(rootWidget.at);
+            float inset = (available - Settings::Width(settings.ui, available)) * .5f;
+            if (auto obj = LivePanel(fighterIndex, "WB_Gendai_CharacterSelectMain_C"))
+                MoveGuides(root(obj), opponents ? inset : 0);
+            if (auto obj = LivePanel(tutorialIndex, "WB_TutorialWindow_C"))
+                MoveGuides(root(obj), tutorial ? inset : 0);
+        }
+        int width = Settings::Width(settings.hud, available);
+        Layout(LivePanel(battleIndex, "WB_BattleMain_C"), width, "Battle");
+        Layout(LivePanel(fieldIndex, "WB_FieldMainWidget_C"), width, "Field");
+    }
+    if (caller != scene.at) return;
     // Extend the short dimension of a centred 16:9 camera. Leave deliberate crops alone.
-    if (constrained && (w == full.right || h == full.bottom) && !KeepBounds(w < full.right) &&
+    if ((w == full.right || h == full.bottom) && !KeepBounds(w < full.right) &&
         abs(w * 9 - h * 16) <= 32 && abs(fit.left + fit.right - full.right) <= 1 &&
         abs(fit.top + fit.bottom - full.bottom) <= 1 && m[11] == 1 && m[15] == 0 &&
         m[0] > 0 && m[5] > 0 && fabsf(m[5] / m[0] - aspect) <= 2.f / h)
@@ -135,9 +289,11 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         frame.client = { 0, 0, double(client.right), double(client.bottom) };
     }
     static thread_local RECT lastInput{}, lastOutput{};
-    if (!EqualRect(&lastInput, &fit) || !EqualRect(&lastOutput, &out))
+    static thread_local int lastFov;
+    if (lastFov != fov || !EqualRect(&lastInput, &fit) || !EqualRect(&lastOutput, &out))
     {
-        Log("Camera %dx%d constrained=%d axis=%u, output %.0fx%.0f, scales %.4f %.4f.", w, h, constrained, axis, frame.viewport.width, frame.viewport.height, m[0], m[5]);
+        Log("Camera %dx%d axis=%u, output %.0fx%.0f, FOV %d%%, scales %.4f %.4f.", w, h, axis, frame.viewport.width, frame.viewport.height, fov, m[0], m[5]);
+        lastFov = fov;
         lastInput = fit;
         lastOutput = out;
     }
@@ -148,15 +304,17 @@ static void InstallGameFeatures(HMODULE module)
 {
     currentWorld = AddressIn(world, 3, 8);
     names = AddressIn(pool, 3, 16 + 8192 * 8);
+    chunks = reinterpret_cast<BYTE***>(AddressIn(objects, 30, 8));
+    objectCount = reinterpret_cast<int*>(AddressIn(objects, 5, 4));
+    const DWORD length = GetModuleFileNameW(module, ini, MAX_PATH);
+    if (!length || length >= MAX_PATH || length < 4) return;
+    wcscpy_s(ini + length - 4, 5, L".ini");
+    settings.Read(true);
     InstallFeature("Camera", { Require(bounds), Require(matrix), Require(scene),
         Require("world and name table", currentWorld && names && names == AddressIn(pool, 12, 16)),
         Require("projection layout", Found(projection) && projection.at + 0x55 == bounds.at && projection.at + 0x260 == matrix.at),
         Detour(events, &Event, &processEvent), Detour(projection, &Calculate, &calculate) });
     InstallFeature("Borderless", { Detour(mode, &SetMode, &setMode) });
-    wchar_t ini[MAX_PATH]{};
-    const DWORD length = GetModuleFileNameW(module, ini, MAX_PATH);
-    if (!length || length >= MAX_PATH || length < 4) return;
-    wcscpy_s(ini + length - 4, 5, L".ini");
     const bool skip = GetPrivateProfileIntW(L"02. General", L"SkipIntro", 1, ini) != 0;
     Log("SkipIntro %s.", skip ? "on" : "off");
     if (skip) { InstallFeature("Skip logos", { Detour(logo, &NextLogo, &nextLogo) }); }
