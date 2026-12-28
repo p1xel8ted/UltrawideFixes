@@ -1,0 +1,121 @@
+#include "../../MVCI/minhook/include/MinHook.h"
+#include "../NativeFix.h"
+#include <cassert>
+#include <string>
+
+static void Check(const char* pattern, std::initializer_list<BYTE> input, int hits, int last = -1)
+{
+    BYTE data[32] = {};
+    memcpy(data, input.begin(), input.size());
+    Target t = { "sample", pattern, false, data };
+    CountMatches(t, data, data + input.size());
+    assert(!t.error && t.matches == hits && Found(t) == (hits == 1));
+    assert(t.at == (last < 0 ? nullptr : data + last));
+}
+
+static void Invalid(const char* pattern)
+{
+    BYTE data[256] = {};
+    Target t = { "invalid", pattern, false, data, 1 };
+    CountMatches(t, data, data + sizeof(data));
+    assert(t.error && !t.at && !t.matches && !Found(t));
+}
+
+static void Point(BYTE* operand, BYTE* dest)
+{
+#ifdef _WIN64
+    LONG value = (LONG)(dest - (operand + 4));
+#else
+    DWORD value = (DWORD)dest;
+#endif
+    memcpy(operand, &value, 4);
+}
+
+void TestTargets()
+{
+    Check("? A1", { 0, 161 }, 1, 0);
+    Check("? A1", { 19, 161 }, 1, 0);
+    Check("? A1", { 0, 161, 19, 161 }, 2, 2);
+    Check(" ? ?? a1\t? 04 ", { 0, 15, 1, 161, 8, 4 }, 1, 1);
+    Check("01 ? 03", { 1, 2, 4, 1, 0, 3 }, 1, 3);
+    Check("01 ? 03", { 1, 2, 4 }, 0);
+    Check("01 ? 03", { 1, 2 }, 0);
+    Check("01 ? 01", { 1, 1, 1, 1, 1 }, 3, 2);
+    Check("00", { 0, 1, 0 }, 2, 2);
+    for (auto p : { "", " \t", "?", "?? ?", "0", "0G", "FF?", "0x01", "000", "??A", "?2", "11 ???", "-1" })
+        Invalid(p);
+    Invalid(nullptr);
+    std::string full;
+    for (int i = 0; i < 128; ++i) full += "00 ";
+    BYTE zeros[128] = {};
+    Target exact = { "limit", full.c_str() };
+    CountMatches(exact, zeros, zeros + sizeof(zeros));
+    assert(Found(exact));
+    Invalid((full + "11").c_str());
+
+    alignas(16) BYTE image[2048] = {};
+    g_base = image;
+    ((IMAGE_DOS_HEADER*)image)->e_lfanew = 128;
+    auto nt = (IMAGE_NT_HEADERS*)(image + 128);
+    nt->OptionalHeader.SizeOfImage = sizeof(image);
+    nt->FileHeader.SizeOfOptionalHeader = sizeof(nt->OptionalHeader);
+    nt->FileHeader.NumberOfSections = 3;
+    auto section = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < 3; ++i)
+    {
+        section[i].VirtualAddress = 1024 + i * 128;
+        section[i].Misc.VirtualSize = 128;
+        section[i].Characteristics = i ? IMAGE_SCN_CNT_INITIALIZED_DATA : IMAGE_SCN_MEM_EXECUTE;
+        image[section[i].VirtualAddress] = 17;
+    }
+    section[2].Characteristics |= IMAGE_SCN_MEM_DISCARDABLE;
+    BYTE* code = image + 1024;
+    BYTE* data = code + 128;
+    Target a = { "code", "11" }, b = { "data", "11", true };
+    Target* list[] = { &a, &b };
+    FindTargets(list, 2);
+    assert(Found(a) && a.at == code && Found(b) && b.at == data);
+    code[127] = 17;
+    data[0] = 0;
+    FindTargets(list, 2);
+    assert(!a.at && a.matches == 2 && !b.at && !b.matches);
+    section[2].Characteristics = IMAGE_SCN_MEM_EXECUTE;
+    FindTargets(list, 2);
+    assert(!a.at && a.matches == 3);
+    section[2].VirtualAddress = sizeof(image) - 1;
+    FindTargets(list, 2);
+    assert(a.error && !a.at);
+    section[2].VirtualAddress = 1280;
+
+    const wchar_t text[] = L"sample";
+    section[0].Misc.VirtualSize = section[2].Misc.VirtualSize = 5;
+    memcpy(image + 800, text, sizeof(text));
+    Target ref = { "reference", "11 ? ? ? ?", false, nullptr, 0, text, 1 };
+    Target* refs[] = { &ref };
+    Point(code + 1, image + 800);
+    Point(code + 257, data);
+    FindTargets(refs, 1);
+    assert(Found(ref) && ref.at == code && ref.rejectedReferences == 1);
+    assert(AddressIn(ref, 1, sizeof(text)) == image + 800);
+    assert(!AddressIn(ref, -1) && !AddressIn(ref, 2) && !AddressIn(ref, INT_MAX));
+    assert(!AddressIn(ref, 1, SIZE_MAX) && !AddressIn(ref, 1, 0));
+    Point(code + 1, image + sizeof(image) - 1);
+    assert(AddressIn(ref, 1) && !AddressIn(ref, 1, 2));
+    FindTargets(refs, 1);
+    assert(!ref.at && ref.rejectedReferences == 2);
+    Point(code + 1, image + 800);
+    Point(code + 257, image + 800);
+    FindTargets(refs, 1);
+    assert(ref.matches == 2 && !ref.at);
+    ref.displacement = INT_MAX;
+    FindTargets(refs, 1);
+    assert(ref.error && !ref.at);
+    ref.displacement = -1;
+    FindTargets(refs, 1);
+    assert(ref.error && !ref.at);
+    ref.displacement = 1;
+    ref.at = image + sizeof(image) - 2;
+    ref.matches = 1;
+    ref.error = nullptr;
+    assert(!AddressIn(ref, 1));
+}

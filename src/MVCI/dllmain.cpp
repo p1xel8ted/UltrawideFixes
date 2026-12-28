@@ -507,32 +507,12 @@ static void InstallGameHooks()
 
     // The camera, the resolution command and the map loading work as one: the camera needs to know
     // which map is up.
-    if (!Found(ConsoleCommand) || !Found(ViewPoint) || !Found(LoadMap))
-    {
-        Log("The fix is off: it needs \"%s\", \"%s\" and \"%s\", and not all were found. Nothing in the game was changed",
-            ConsoleCommand.name, ViewPoint.name, LoadMap.name);
-        return;
-    }
-
-    if (!Hook(ConsoleCommand, &ConsoleCommandHook, &g_consoleCommand) || !Hook(ViewPoint, &ViewPointHook, &g_viewPoint)
-        || !Hook(LoadMap, &LoadMapHook, &g_loadMap))
-    {
-        // A later failure must not leave a partial set of game hooks running.
-        // Keep the time hook intact if this is the delayed installation path.
-        bool restored = true;
-        Target* required[] = { &ConsoleCommand, &ViewPoint, &LoadMap };
-        for (Target* target : required)
-        {
-            MH_STATUS result = MH_DisableHook(target->at);
-            if (result != MH_OK && result != MH_ERROR_DISABLED && result != MH_ERROR_NOT_CREATED)
-            {
-                restored = false;
-                Log("Could not disable \"%s\": %s", target->name, MH_StatusToString(result));
-            }
-        }
-        Log(restored ? "The fix is off: a required hook failed" : "A required hook failed and some hooks may still be active");
-        return;
-    }
+    // The timing hook belongs to WaitForGameCode and stays independent.
+    if (!InstallFeature("Wider picture", {
+        Detour(ConsoleCommand, &ConsoleCommandHook, &g_consoleCommand),
+        Detour(ViewPoint, &ViewPointHook, &g_viewPoint),
+        Detour(LoadMap, &LoadMapHook, &g_loadMap)
+    })) return;
 
     g_hooked = true;
     Log("Wider picture: on. Monitor resolution: %s. Skip intro: %s", g_monitorResolution ? "on" : "off (setting)", g_skipIntro ? "on" : "off (setting)");
@@ -540,7 +520,12 @@ static void InstallGameHooks()
     bool on = Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
     Log("Borderless for the engine's own fullscreen: %s", on ? "on" : "off, the game's code was not found or could not be hooked");
 
-    on = Found(MenuAnchors) && (g_nameList = AddressIn(NameListUse, 3)) != nullptr && Hook(MenuAnchors, &MenuAnchorsHook, &g_menuAnchors);
+    g_nameList = AddressIn(NameListUse, 3, sizeof(BYTE***));
+    on = InstallFeature("UI aspect", {
+        Require(NameListUse),
+        Require("name list pointer", g_nameList != nullptr),
+        Detour(MenuAnchors, &MenuAnchorsHook, &g_menuAnchors)
+    });
     Log("UI aspect, hidden logos and centred button hints: %s", on ? "on" : "off, \"menu area\" or \"name list\" was not found or could not be used");
 }
 

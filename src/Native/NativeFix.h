@@ -48,120 +48,211 @@ struct Target
     bool inData;
     BYTE* at;
     int matches;
-    // Optional UTF-16 string referenced by a RIP-relative instruction in this pattern.
+    // Optional UTF-16 string referenced by an x64 RIP-relative or x86 absolute operand.
     const wchar_t* referencedText;
     int displacement;
+    const char* error;
+    unsigned rejectedReferences;
 };
 
-static void CountMatches(Target& target, BYTE* from, BYTE* to)
+struct NativePattern
 {
     BYTE bytes[128];
     bool any[128];
     int length = 0;
-    for (const char* text = target.bytes; *text != '\0' && length < 128; length++)
-    {
-        any[length] = *text == '?';
-        bytes[length] = any[length] ? 0 : (BYTE)strtoul(text, nullptr, 16);
-        while (*text != '\0' && *text != ' ') text++;
-        while (*text == ' ') text++;
-    }
+    int anchor = -1;
+};
 
-    for (BYTE* at = from; at + length <= to; at++)
-    {
-        at = (BYTE*)memchr(at, bytes[0], to - length - at + 1);
-        if (at == nullptr) return;
+static int HexDigit(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
 
-        int same = 1;
-        while (same < length && (any[same] || at[same] == bytes[same])) same++;
-        if (same < length) continue;
-#ifdef _WIN64
-        if (target.referencedText != nullptr)
+static const char* ParsePattern(const Target& target, NativePattern& pattern)
+{
+    const char* p = target.bytes;
+    if (!p) return "missing pattern";
+    while (*p)
+    {
+        p += strspn(p, " \t\r\n");
+        if (!*p) break;
+        if (pattern.length == _countof(pattern.bytes)) return "pattern exceeds 128 bytes";
+        int i = pattern.length++;
+        pattern.any[i] = *p == '?';
+        if (pattern.any[i])
         {
-            int offset = target.displacement;
-            if (offset < 0 || offset + 4 > length) continue;
-            LONGLONG rva = (at - g_base) + offset + 4 + (LONGLONG)*(int*)(at + offset);
-            size_t bytesNeeded = (wcslen(target.referencedText) + 1) * sizeof(wchar_t);
-            if (rva < 0 || rva + bytesNeeded > g_imageSize ||
-                memcmp(g_base + rva, target.referencedText, bytesNeeded) != 0) continue;
+            ++p;
+            if (*p == '?') ++p;
         }
-#endif
+        else
+        {
+            int high = HexDigit(*p++);
+            int low = HexDigit(*p);
+            if (high < 0 || low < 0) return "expected two hex digits or a wildcard";
+            ++p;
+            pattern.bytes[i] = (BYTE)(high * 16 + low);
+            if (pattern.anchor < 0) pattern.anchor = i;
+        }
+        if (*p && !strchr(" \t\r\n", *p)) return "missing token separator";
+    }
+    if (!pattern.length) return "empty pattern";
+    if (pattern.anchor < 0) return "pattern has no fixed byte";
+    if (target.referencedText && (target.displacement < 0 || target.displacement > pattern.length - 4))
+        return "text operand outside pattern";
+    return nullptr;
+}
 
-        target.matches++;
+// A reference can land in a gap or discarded page even inside SizeOfImage.
+static bool ReadableImageRange(LONGLONG rva, size_t size)
+{
+    if (!g_base || rva < 0 || rva >= g_imageSize || !size || size > g_imageSize - (DWORD)rva) return false;
+    BYTE* p = g_base + rva;
+    while (size)
+    {
+        MEMORY_BASIC_INFORMATION page;
+        if (!VirtualQuery(p, &page, sizeof(page)) || page.State != MEM_COMMIT ||
+            (page.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || page.Protect == PAGE_EXECUTE) return false;
+        size_t available = page.RegionSize - (p - (BYTE*)page.BaseAddress);
+        if (size <= available) return true;
+        p += available;
+        size -= available;
+    }
+    return true;
+}
+
+// The four-byte operand ends the instruction. x86 stores an absolute address, x64 a signed displacement.
+static BYTE* NativeReference(BYTE* start, int offset, size_t size)
+{
+    ULONG_PTR startRva = (ULONG_PTR)start - (ULONG_PTR)g_base;
+    if (offset < 0 || startRva >= g_imageSize) return nullptr;
+    LONGLONG operand = (LONGLONG)startRva + offset;
+    if (!ReadableImageRange(operand, 4)) return nullptr;
+#ifdef _WIN64
+    LONG delta;
+    memcpy(&delta, g_base + operand, 4);
+    LONGLONG rva = operand + 4 + delta;
+#else
+    DWORD absolute;
+    memcpy(&absolute, g_base + operand, 4);
+    LONGLONG rva = (LONGLONG)absolute - (ULONG_PTR)g_base;
+#endif
+    return ReadableImageRange(rva, size) ? g_base + rva : nullptr;
+}
+
+static void ScanPattern(Target& target, const NativePattern& pattern, BYTE* from, BYTE* to)
+{
+    if (!from || to < from || to - from < pattern.length) return;
+    BYTE* next = from + pattern.anchor;
+    BYTE* end = to - (pattern.length - 1 - pattern.anchor);
+    while (next < end)
+    {
+        BYTE* hit = (BYTE*)memchr(next, pattern.bytes[pattern.anchor], end - next);
+        if (!hit) break;
+        next = hit + 1;
+        BYTE* at = hit - pattern.anchor;
+        int i = pattern.anchor + 1;
+        while (i < pattern.length && (pattern.any[i] || at[i] == pattern.bytes[i])) ++i;
+        if (i != pattern.length) continue;
+        if (target.referencedText)
+        {
+            size_t size = (wcslen(target.referencedText) + 1) * sizeof(wchar_t);
+            BYTE* text = NativeReference(at, target.displacement, size);
+            if (!text || memcmp(text, target.referencedText, size))
+            {
+                ++target.rejectedReferences;
+                continue;
+            }
+        }
+        ++target.matches;
         target.at = at;
     }
 }
 
-// Looks through the game for every target, counting how often each one turns up.
-static void FindTargets(Target* const* targets, size_t count)
+// Range callers may walk backwards from the last hit. Only Found authorises use as a target.
+static inline void CountMatches(Target& target, BYTE* from, BYTE* to)
 {
-    IMAGE_NT_HEADERS* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
-    IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(headers);
-    g_imageSize = headers->OptionalHeader.SizeOfImage;
-    for (size_t t = 0; t < count; t++)
+    NativePattern pattern;
+    target.error = ParsePattern(target, pattern);
+    if (target.error || !target.matches)
     {
-        targets[t]->matches = 0;
+        target.at = nullptr;
+        target.matches = 0;
+        target.rejectedReferences = 0;
     }
-
-    for (int i = 0; i < headers->FileHeader.NumberOfSections; i++, section++)
-    {
-        bool code = (section->Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0;
-        bool data = !code && (section->Characteristics & IMAGE_SCN_CNT_INITIALIZED_DATA) != 0
-            && (section->Characteristics & IMAGE_SCN_MEM_DISCARDABLE) == 0;
-        BYTE* from = g_base + section->VirtualAddress;
-        for (size_t t = 0; t < count; t++)
-        {
-            if (targets[t]->inData ? data : code)
-            {
-                CountMatches(*targets[t], from, from + section->Misc.VirtualSize);
-            }
-        }
-    }
+    if (!target.error) ScanPattern(target, pattern, from, to);
 }
 
 static bool Found(const Target& target)
 {
-    return target.matches == 1;
+    return !target.error && target.matches == 1 && target.at;
 }
 
-// One line per target: where it was found, or how many times its bytes turned up.
+static void FindTargets(Target* const* targets, size_t count)
+{
+    IMAGE_NT_HEADERS* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
+    g_imageSize = headers->OptionalHeader.SizeOfImage;
+    for (size_t t = 0; t < count; ++t)
+    {
+        Target& target = *targets[t];
+        target.at = nullptr;
+        target.matches = 0;
+        target.rejectedReferences = 0;
+        NativePattern pattern;
+        target.error = ParsePattern(target, pattern);
+        if (target.error) continue;
+
+        IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(headers);
+        for (int i = 0; i < headers->FileHeader.NumberOfSections; ++i, ++section)
+        {
+            DWORD flags = section->Characteristics;
+            bool code = (flags & IMAGE_SCN_MEM_EXECUTE) != 0;
+            bool data = !code && (flags & IMAGE_SCN_CNT_INITIALIZED_DATA) && !(flags & IMAGE_SCN_MEM_DISCARDABLE);
+            if (!(target.inData ? data : code)) continue;
+            DWORD size = section->Misc.VirtualSize;
+            if (!size) continue;
+            if (!ReadableImageRange(section->VirtualAddress, size))
+            {
+                target.error = "cannot verify uniqueness in unreadable section";
+                break;
+            }
+            BYTE* from = g_base + section->VirtualAddress;
+            ScanPattern(target, pattern, from, from + size);
+        }
+        if (!Found(target)) target.at = nullptr;
+    }
+}
+
 static void LogTargets(Target* const* targets, size_t count)
 {
     for (size_t t = 0; t < count; t++)
     {
         const Target& target = *targets[t];
-        if (Found(target)) Log("Found \"%s\" at +0x%llX", target.name, (unsigned long long)(target.at - g_base));
+        if (target.error) Log("Rejected \"%s\": %s", target.name, target.error);
+        else if (Found(target)) Log("Found \"%s\" at +0x%llX (1 match)", target.name, (unsigned long long)(target.at - g_base));
         else Log("Not found: \"%s\" (%d matches, exactly 1 needed)", target.name, target.matches);
+        if (target.rejectedReferences)
+            Log("\"%s\": %u invalid or different text references", target.name, target.rejectedReferences);
     }
 }
 
-template <typename Fn>
-static bool Hook(const Target& target, Fn hook, Fn* original)
-{
-    if (!Found(target)) return false;
+#include "NativeFeature.h"
 
-    MH_STATUS status = MH_CreateHook(target.at, (void*)hook, (void**)original);
-    if (status == MH_OK) status = MH_EnableHook(target.at);
-    Log("Hook on \"%s\" at +0x%llX: %s", target.name, (unsigned long long)(target.at - g_base), status == MH_OK ? "set" : MH_StatusToString(status));
-    return status == MH_OK;
-}
-
-// The address an instruction in a found target refers to. offset is where the instruction's 4
-// address bytes start, counted from the target; they must be the instruction's last bytes.
-static BYTE* AddressIn(const Target& target, int offset)
+// Pass the complete size of the data that will be read.
+static BYTE* AddressIn(const Target& target, int offset, size_t size = 1)
 {
     if (!Found(target)) return nullptr;
-
-#ifdef _WIN64
-    BYTE* address = target.at + offset + 4 + *(int*)(target.at + offset);
-#else
-    BYTE* address = *(BYTE**)(target.at + offset);
-#endif
-    if (address < g_base || address >= g_base + g_imageSize)
+    NativePattern pattern;
+    BYTE* address = nullptr;
+    if (!ParsePattern(target, pattern) && offset >= 0 && offset <= pattern.length - 4)
+        address = NativeReference(target.at, offset, size);
+    if (!address)
     {
-        Log("\"%s\": the address read from the code is outside the game, not used", target.name);
+        Log("\"%s\": invalid operand at %d or unreadable destination (%zu bytes)", target.name, offset, size);
         return nullptr;
     }
-
     Log("\"%s\" points to +0x%llX", target.name, (unsigned long long)(address - g_base));
     return address;
 }
