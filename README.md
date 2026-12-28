@@ -15,7 +15,7 @@ Thank you for supporting the project!
 Expand a section, and click on the game title to access the specific fix.<br/><br/>
 
 <div id="2"/>
-<details><summary>2 (3)</summary>
+<details><summary>2 (4)</summary>
   
 ## [20 Minutes Till Dawn](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/20MinutesTillDawn)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/20MinutesTillDawn/total?label=downloads&style=for-the-badge)
@@ -26,6 +26,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![Static Badge](https://img.shields.io/badge/Pre--Cleanup-265-brightgreen?style=for-the-badge) ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/1000xRESIST/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/18aff997-e390-457f-955a-22e4b809a916) ![main_game2](https://github.com/user-attachments/assets/8fd96991-7081-4553-a78e-66fd17fd242c)
+
+## [2XKO](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/2XKO)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/2XKO/total?label=downloads&style=for-the-badge)
 
 ## [9th Dawn II](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/9thDawnII)
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/9thDawnII/total?label=downloads&style=for-the-badge)
