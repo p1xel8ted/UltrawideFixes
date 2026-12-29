@@ -41,9 +41,10 @@ internal static class Patches
         var sizes = menu.resolutions.ToList();
         var oldCount = sizes.Count;
         var native = Monitor;
-        // Keep the original indices. The game stores an index, not dimensions.
+        // Preserve the game's order for saves made before we recorded dimensions.
         foreach (var size in Screen.resolutions.Where(r => r.width >= 1280 && r.height >= 720).Concat(new[] { native }))
         {
+            if (size.width <= 0 || size.height <= 0) { continue; }
             if (!sizes.Any(r => r.width == size.width && r.height == size.height)) { sizes.Add(size); }
         }
         menu.resolutions = sizes.ToArray();
@@ -57,9 +58,16 @@ internal static class Patches
     [HarmonyPrefix, HarmonyPatch(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.LoadSavedSettings))]
     private static void FirstRun(S_UI_SettingsManager __instance)
     {
-        if (!__instance.splashScreen || S_UI_SettingsManager.settingsInitialized || Plugin.Native.Value)
+        if (!__instance.splashScreen || S_UI_SettingsManager.settingsInitialized) { return; }
+        var sizes = __instance.resolutions;
+        if (sizes.Length == 0)
         {
-            Plugin.LogOnce($"Keeping saved resolution index {PlayerPrefs.GetInt("ResolutionIndexNr", -1)}. Title={__instance.splashScreen}, initialized={S_UI_SettingsManager.settingsInitialized}, monitor already set={Plugin.Native.Value}.");
+            Plugin.LogLine("No resolutions available. Leaving the saved choice alone.");
+            return;
+        }
+        if (Plugin.Native.Value)
+        {
+            RestoreSize(sizes);
             return;
         }
         var native = Monitor;
@@ -76,11 +84,51 @@ internal static class Patches
 
     private static Resolution Monitor => new Resolution { width = Display.main.systemWidth, height = Display.main.systemHeight };
 
+    private static void RestoreSize(Resolution[] sizes)
+    {
+        var saved = PlayerPrefs.GetInt("ResolutionIndexNr", -1);
+        var width = PlayerPrefs.GetInt("KodamaUW.Width", 0);
+        var height = PlayerPrefs.GetInt("KodamaUW.Height", 0);
+        // Respect a newer choice made without the fix, or an older index-only save.
+        var known = saved >= 0 && saved == PlayerPrefs.GetInt("KodamaUW.Index", -1) && width > 0 && height > 0;
+        if (!known && (uint)saved < sizes.Length) { return; }
+        var index = known ? Array.FindIndex(sizes, r => r.width == width && r.height == height) : -1;
+        if (index < 0)
+        {
+            // Use the game's default if available, then the current size or the first supported mode.
+            index = Array.FindIndex(sizes, r => r.width == 1920 && r.height == 1080);
+            if (index < 0) { index = Array.FindIndex(sizes, r => r.width == Screen.width && r.height == Screen.height); }
+            if (index < 0) { index = 0; }
+        }
+        if (index == saved) { return; }
+        // Let LoadSavedSettings update the label, handle Steam Deck and save the final selection.
+        Plugin.LogLine($"Saved resolution {width}x{height} at {saved} maps to {sizes[index].width}x{sizes[index].height} at {index}.");
+        PlayerPrefs.SetInt("ResolutionIndexNr", index);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetResolution))]
+    private static void RememberSize(S_UI_SettingsManager __instance, int index)
+    {
+        // SetResolution saves PlayerPrefs right after writing its index.
+        var size = __instance.resolutions[index];
+        PlayerPrefs.SetInt("KodamaUW.Index", index);
+        PlayerPrefs.SetInt("KodamaUW.Width", size.width);
+        PlayerPrefs.SetInt("KodamaUW.Height", size.height);
+    }
+
     [HarmonyPostfix, HarmonyPatch(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetResolution))]
     private static void Selected(S_UI_SettingsManager __instance, int index)
     {
         var r = __instance.resolutions[index];
         Plugin.LogLine($"Game saved resolution {index}, {r.width}x{r.height} in {Screen.fullScreenMode}.");
+    }
+
+    [HarmonyPostfix, HarmonyPatch(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.LoadSavedSettings))]
+    private static void LogRestoredSize(S_UI_SettingsManager __instance)
+    {
+        if (!__instance.splashScreen || __instance.resolutions.Length == 0) { return; }
+        var menu = __instance.resolutionDropdown;
+        Plugin.LogLine($"Resolution menu shows '{menu.captionText?.text}' at {menu.value} after loading settings.");
     }
 
     private static string lastReason;
