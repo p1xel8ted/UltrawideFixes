@@ -6,19 +6,21 @@ public class Plugin : BasePlugin
     private const string PluginGuid = "p1xel8ted.yesyourgracesnowfall.ultrawide";
     private const string PluginName = "Yes Your Grace Snowfall Ultra-Wide";
     private const string PluginVersion = "0.1.0";
-    internal static ManualLogSource Logger;
+    private static ManualLogSource logger;
+    private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+    internal static void Info(string message) => logger.LogInfo($"[{Clock.Elapsed.TotalSeconds:F2}s] {message}");
     internal static ConfigEntry<string> Ui, Hud, Limit;
     internal static ConfigEntry<bool> Skip, Native;
     internal static ConfigEntry<float> Fov;
 
     public override void Load()
     {
-        Logger = Log;
+        logger = Log;
+        LogHeader.Write(PluginName, PluginVersion);
         var display = Display.main;
-        Log.LogInfo($"{PluginName} {PluginVersion}, Snowfall {Application.version}, Unity {Application.unityVersion}, {SystemInfo.operatingSystem}, {SystemInfo.graphicsDeviceName}, {SystemInfo.graphicsDeviceType}, {display.systemWidth}x{display.systemHeight}, {Screen.currentResolution}.");
         var ratios = new[] { "Auto", "16:9", "21:9", "32:9", "48:9" }
             .Where(x => x == "Auto" || Layout.Ratio(x) <= (float)display.systemWidth / display.systemHeight + .001f).ToArray();
-        Ui = Choice("UI Aspect", "Width of menus and conversations. Auto uses the window width.", ratios);
+        Ui = Choice("UI Aspect", "Width of menu controls and dialogue hints. Auto uses the window width.", ratios);
         Hud = Choice("HUD Aspect", "Width of gameplay controls. Auto uses the window width.", ratios);
         Limit = Choice("Frame Rate Limit", "Turn VSync off in the game to use this limit.",
             Screen.resolutions.Select(r => (int)Math.Round(r.refreshRateRatio.value)).Where(r => r > 0)
@@ -27,22 +29,44 @@ public class Plugin : BasePlugin
         Fov = Config.Bind("03. Camera", "FOV Multiplier", 1f, new ConfigDescription(
             "Adjust the view during free movement. Conversations keep their scripted framing.",
             new AcceptableValueRange<float>(.5f, 2f)));
-        Log.LogInfo($"Gameplay field of view multiplier is {Fov.Value}.");
         Effects.Bind(Config);
-        Native = Config.Bind("99. Internal", "Native Resolution Applied", false, "The monitor resolution was saved.");
-        Log.LogInfo($"UI {Ui.Value}, HUD {Hud.Value}, limit {Limit.Value}, skip logos {Skip.Value}, native saved {Native.Value}.");
+        Native = Config.Bind("99. Internal", "Native Resolution Applied", false,
+            new ConfigDescription("Turn off to use your monitor resolution on the next launch.", null, "Advanced"));
+        foreach (var pair in Config)
+        {
+            Info($"Setting [{pair.Key.Section}] {pair.Key.Key} is {pair.Value.BoxedValue}.");
+        }
         Config.SettingChanged += (_, e) =>
         {
-            Log.LogInfo($"{e.ChangedSetting.Definition.Key} changed to {e.ChangedSetting.BoxedValue}.");
-            Layout.Refresh = true;
+            Info($"{e.ChangedSetting.Definition.Key} changed to {e.ChangedSetting.BoxedValue}.");
+            if (e.ChangedSetting == Ui || e.ChangedSetting == Hud || e.ChangedSetting == Skip)
+            {
+                Layout.Refresh = true;
+            }
             if (e.ChangedSetting == Limit) { Patches.ApplyLimit(); }
         };
         AddComponent<Layout>();
-        var harmony = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
-        foreach (var method in harmony.GetPatchedMethods())
+        SceneManager.sceneLoaded += (UnityEngine.Events.UnityAction<Scene, LoadSceneMode>)SceneLoaded;
+        var harmony = new Harmony(PluginGuid);
+        foreach (var type in new[] { typeof(Patches), typeof(Cameras), typeof(Effects) })
         {
-            Log.LogInfo($"Patched {method.DeclaringType?.Name}.{method.Name}.");
+            try
+            {
+                harmony.PatchAll(type);
+            }
+            catch (Exception e)
+            {
+                var error = e.GetBaseException();
+                Info($"Could not finish installing {type.Name} ({error.GetType().Name}). {error.Message.Replace(Paths.GameRootPath, ".").Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "<profile>")}");
+            }
         }
+        LogHeader.Hooks(harmony);
+    }
+
+    private static void SceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        Info($"Loaded scene {scene.name} in {mode} mode.");
+        Layout.Refresh = true;
     }
 
     private ConfigEntry<string> Choice(string key, string help, string[] values) =>

@@ -6,7 +6,7 @@ namespace YesYourGraceSnowfall;
 [HarmonyPatch]
 internal static class Cameras
 {
-    private static (string State, bool Playing, float Factor, float Aspect) lastState;
+    private static (string State, string Shot, bool Playing, float Factor, float Aspect) lastState;
     private static int landscape;
 
     [HarmonyPostfix, HarmonyPatch(typeof(CinemachineBrain), nameof(CinemachineBrain.ProcessActiveCamera))]
@@ -14,21 +14,28 @@ internal static class Cameras
     {
         var camera = __instance.OutputCamera;
         if (!camera || camera.orthographic || camera.targetTexture || camera.aspect <= 0 ||
-            camera.name != "BackendCamera(Clone)" || __instance.ActiveVirtualCamera == null) return;
+            camera.name != "BackendCamera(Clone)") return;
+        var active = __instance.ActiveVirtualCamera;
+        if (active == null) return;
         var lens = __instance.CurrentCameraState;
         if ((lens.BlendHint & CameraState.BlendHintValue.NoLens) != 0) return;
         var state = BAN.StateManager.CurrentState?.GetIl2CppType().Name;
-        var playing = state is "WeekProgressState" or "ThroneState" &&
+        // Room scripts switch to other shots without necessarily changing the game state.
+        var shot = active.Name;
+        var playing = shot is "PlayerCam" or "ThroneCam" && state is "WeekProgressState" or "ThroneState" &&
                       !DialogueManager.isConversationActive && !__instance.IsBlending;
         var factor = playing ? Plugin.Fov.Value : 1f;
         var original = lens.Lens.FieldOfView;
         var correction = Mathf.Max(1f, 16f / 9f / camera.aspect);
-        var angle = 2f * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(original * Mathf.Deg2Rad * .5f) * correction);
-        if (factor != 1 || correction > 1) { camera.fieldOfView = Mathf.Clamp(angle * factor, 1, 170); }
-        var key = (state, playing, factor, camera.aspect);
+        if (factor != 1 || correction > 1)
+        {
+            var angle = 2f * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(original * Mathf.Deg2Rad * .5f) * correction);
+            camera.fieldOfView = Mathf.Clamp(angle * factor, 1, 170);
+        }
+        var key = (state, shot, playing, factor, camera.aspect);
         if (lastState == key) return;
         lastState = key;
-        Plugin.Logger.LogInfo($"Camera in {state}, gameplay {playing}, aspect {camera.aspect}, FOV {original} to {camera.fieldOfView}.");
+        Plugin.Info($"{shot} in {state} at aspect {camera.aspect:F3} uses FOV {original:F2} to {camera.fieldOfView:F2} (gameplay {playing}, multiplier {factor}).");
     }
 
     internal static void ExtendLandscape()
@@ -47,7 +54,7 @@ internal static class Cameras
                 copy.flipX = !source.flipX;
                 copy.transform.position += bounds.center - copy.bounds.center + Vector3.right * sign * bounds.size.x * .999f;
             }
-            Plugin.Logger.LogInfo($"Extended {name} by {bounds.size.x} on each side of the menu.");
+            Plugin.Info($"Extended {name} by {bounds.size.x} on each side of the menu.");
         }
     }
 }

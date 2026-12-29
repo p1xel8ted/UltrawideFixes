@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using UnityEngine.Rendering;
 
 namespace YesYourGraceSnowfall;
@@ -6,11 +7,11 @@ namespace YesYourGraceSnowfall;
 internal static class Effects
 {
     private static readonly Dictionary<string, ConfigEntry<bool>> Settings = new();
-    private static readonly List<VolumeComponent> Tracked = new();
-    private static readonly HashSet<int> Disabled = new();
+    private static readonly Dictionary<IntPtr, ConfigEntry<bool>> ByClass = new();
 
     internal static void Bind(ConfigFile config)
     {
+        // ConfigManager on IL2CPP only lists entries present at startup. Include later chapters.
         string[] names = ["Bloom", "Chromatic Aberration", "Color Adjustments", "Depth Of Field", "Film Grain",
             "Lens Distortion", "Lift Gamma Gain", "Motion Blur", "Shadows Midtones Highlights", "Split Toning",
             "Tonemapping", "Vignette", "White Balance"];
@@ -18,44 +19,23 @@ internal static class Effects
         {
             var entry = config.Bind("04. Post-Processing", name, name != "Depth Of Field", $"Allow the game's {name} effect.");
             Settings.Add(name.Replace(" ", ""), entry);
-            entry.SettingChanged += (_, _) => Apply();
-            Plugin.Logger.LogInfo($"{name} allowed: {entry.Value}.");
+            entry.SettingChanged += (_, _) => ByClass.Clear();
         }
     }
 
-    [HarmonyPostfix, HarmonyPatch(typeof(Volume), nameof(Volume.OnEnable))]
-    private static void Register(Volume __instance)
+    // URP has already checked the profile's active flag. Skip just this blend into the camera stack.
+    [HarmonyPrefix, HarmonyPatch(typeof(VolumeComponent), nameof(VolumeComponent.Override))]
+    private static bool Blend(VolumeComponent __instance)
     {
-        var profile = __instance.profileRef;
-        if (!profile) return;
-        foreach (var effect in profile.components)
+        var type = IL2CPP.il2cpp_object_get_class(__instance.Pointer);
+        if (!ByClass.TryGetValue(type, out var setting))
         {
-            if (!effect || Tracked.Contains(effect)) continue;
-            Tracked.Add(effect);
-            Plugin.Logger.LogInfo($"{profile.name} uses {effect.GetIl2CppType().Name}, active {effect.active}.");
+            var name = __instance.GetIl2CppType().Name;
+            Settings.TryGetValue(name, out setting);
+            ByClass[type] = setting;
+            Plugin.Info(setting == null ? $"Leaving unlisted volume effect {name} alone." :
+                $"The game requested {name}. {(setting.Value ? "Allowing" : "Skipping")} its contribution to the camera.");
         }
-        Apply();
-    }
-
-    private static void Apply()
-    {
-        Tracked.RemoveAll(e => !e);
-        foreach (var effect in Tracked)
-        {
-            var name = effect.GetIl2CppType().Name;
-            if (!Settings.TryGetValue(name, out var setting)) continue;
-            var id = effect.GetInstanceID();
-            if (!setting.Value && effect.active)
-            {
-                Disabled.Add(id);
-                effect.active = false;
-            }
-            else if (setting.Value && Disabled.Remove(id))
-            {
-                effect.active = true;
-            }
-            else { continue; }
-            Plugin.Logger.LogInfo($"{name} active is now {effect.active}.");
-        }
+        return setting?.Value ?? true;
     }
 }
