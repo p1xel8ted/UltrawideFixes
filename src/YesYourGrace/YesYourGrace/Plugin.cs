@@ -25,7 +25,9 @@ public class Plugin : BaseUnityPlugin
     internal static float Height => Mathf.Max(360f, 640f * Screen.height / Mathf.Max(1, Screen.width));
     internal static float HudWidth => Fit(_hudAspect.Value);
     internal static float HintWidth => OpeningTutorial.Active && _hudAspect.Value == "Auto" ? 640f : HudWidth;
-    internal static float UiWidth => Fit(_uiAspect.Value);
+    internal static float UiWidth => _uiAspect.Value == "Auto" && Screen.width * 9 >= Screen.height * 32
+        ? 640f
+        : Fit(_uiAspect.Value);
 
     private static float Aspect(string choice)
     {
@@ -45,7 +47,7 @@ public class Plugin : BaseUnityPlugin
         var widths = new AcceptableValueList<string>(new[] { "Auto" }.Concat(choices.Where(a => Aspect(a) <= monitor + 0.01f)).ToArray());
 
         _uiAspect = Config.Bind("01. Display", "UI Aspect", "Auto",
-            new ConfigDescription("Width of the title menu and dialogue choices. Auto uses the entire window.", widths,
+            new ConfigDescription("Width of the title menu and dialogue choices. Auto centres them at 16:9 on windows 32:9 or wider and uses the full width below 32:9.", widths,
                 new ConfigurationManagerAttributes { Order = 3 }));
         _hudAspect = Config.Bind("01. Display", "HUD Aspect", "Auto",
             new ConfigDescription("Width of tasks, hints and notifications. The resource bar stays together in the middle.", widths,
@@ -75,27 +77,59 @@ public class Plugin : BaseUnityPlugin
             }
         }
         var hooks = new Ultrawide.HookChecks(harmony, Info);
+        hooks.Check(typeof(AC.SceneSettings), nameof(AC.SceneSettings.RunCutsceneOnStart), HarmonyPatchType.Prefix,
+            (Action<AC.SceneSettings>)Patches.SkipSplash, "the startup logos");
+        hooks.Check(typeof(AC.MainCamera), nameof(AC.MainCamera.OnAwake), HarmonyPatchType.Prefix,
+            (Action<AC.MainCamera>)Patches.OpenView, "full screen framing", typeof(bool));
+        hooks.Check(typeof(AC.MainCamera), nameof(AC.MainCamera.ApplyCameraData), HarmonyPatchType.Postfix,
+            (Action<AC.MainCamera, AC.MainCamera.GameCameraData>)Patches.FitHeight, "camera height", typeof(AC.MainCamera.GameCameraData));
+        CheckCameraConstructor(harmony);
+        hooks.Check(typeof(AC.MainCamera), nameof(AC.MainCamera.IsPointInCamera), HarmonyPatchType.Postfix,
+            (WorldPointCheck)Patches.CheckWorldPoint, "interaction inside the painted scene", typeof(Vector2));
+        hooks.Check(typeof(AC.Menu), nameof(AC.Menu.LoadUnityUI), HarmonyPatchType.Postfix,
+            (Action<AC.Menu>)Patches.LoadedMenu, "menu and HUD layout");
         hooks.Check(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), HarmonyPatchType.Prefix,
             (Func<CanvasScaler, bool>)Patches.MatchHeight, "height scaling");
-        foreach (var method in harmony.GetPatchedMethods())
-        {
-            if (method.DeclaringType == typeof(CanvasScaler) && method.Name == nameof(CanvasScaler.HandleScaleWithScreenSize)) continue;
-            Info($"Patched {method.DeclaringType?.FullName}.{method.Name} for {Purpose(method)}.");
-        }
+        hooks.Check(typeof(ObjectReferences), nameof(ObjectReferences.Start), HarmonyPatchType.Postfix,
+            (Action<ObjectReferences>)VideoSettings.GameStarted, "the game's frame rate cap");
+        hooks.Check(typeof(GameOptions), nameof(GameOptions.Start), HarmonyPatchType.Prefix,
+            (Func<GameOptions, bool>)VideoSettings.OpenOptions, "the resolution list");
+        hooks.Check(typeof(GameOptions), nameof(GameOptions.SetFullscreen), HarmonyPatchType.Prefix,
+            (Func<bool, bool>)VideoSettings.ChangeMode, "borderless fullscreen", typeof(bool));
+        hooks.Check(typeof(GameOptions), nameof(GameOptions.SetVSync), HarmonyPatchType.Postfix,
+            (Action)VideoSettings.SaveVSync, "saving VSync", typeof(bool));
         SceneManager.sceneLoaded += OnSceneLoaded;
         AC.EventManager.OnMenuTurnOn += OnMenu;
     }
 
-    private static string Purpose(MethodBase method)
+    private delegate void WorldPointCheck(AC.MainCamera camera, Vector2 point, ref bool result);
+
+    // HookChecks uses GetMethod, which cannot resolve a constructor.
+    private static void CheckCameraConstructor(Harmony harmony)
     {
-        if (method.DeclaringType == typeof(AC.SceneSettings)) return "the startup logos";
-        if (method.DeclaringType == typeof(AC.MainCamera.GameCameraData)) return "scripted camera transitions";
-        if (method.Name == nameof(AC.MainCamera.IsPointInCamera)) return "interaction inside the painted scene";
-        if (method.DeclaringType == typeof(AC.MainCamera)) return "full screen framing";
-        if (method.DeclaringType == typeof(CanvasScaler)) return "height scaling";
-        if (method.DeclaringType == typeof(AC.Menu)) return "menu and HUD layout";
-        if (method.DeclaringType == typeof(ObjectReferences)) return "the game's frame rate cap";
-        return "display settings";
+        Action<AC.MainCamera, AC.MainCamera.GameCameraData> callback = Patches.PreserveZoom;
+        string status;
+        try
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.ExactBinding;
+            var target = typeof(AC.MainCamera.GameCameraData).GetConstructor(flags, null, new[] { typeof(AC.MainCamera) }, null);
+            if (target == null)
+            {
+                status = "Missing target";
+            }
+            else
+            {
+                var postfixes = Harmony.GetPatchInfo(target)?.Postfixes;
+                var registered = postfixes != null && postfixes.Any(p => p.owner == harmony.Id && callback.Method.Equals(p.PatchMethod));
+                status = registered ? "Registered" : "Missing registration";
+            }
+        }
+        catch (Exception ex)
+        {
+            status = $"Unknown registration ({ex.GetType().Name})";
+        }
+        Info($"{status} - Postfix {typeof(Patches).FullName}.{callback.Method.Name} on " +
+             $"{typeof(AC.MainCamera.GameCameraData).FullName}.ctor({typeof(AC.MainCamera).FullName}) for scripted camera transitions (owner {harmony.Id}).");
     }
 
     private void Start()

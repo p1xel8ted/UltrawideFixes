@@ -39,7 +39,7 @@ internal static class VideoSettings
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(ObjectReferences), nameof(ObjectReferences.Start))]
-    private static void GameStarted(ObjectReferences __instance)
+    internal static void GameStarted(ObjectReferences __instance)
     {
         // ObjectReferences sets a 300 FPS cap after the plugin has loaded.
         ApplyLimit("ObjectReferences.Start finished");
@@ -123,7 +123,7 @@ internal static class VideoSettings
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(GameOptions), nameof(GameOptions.Start))]
-    private static bool OpenOptions(GameOptions __instance)
+    internal static bool OpenOptions(GameOptions __instance)
     {
         // The original Start fires the dropdown callback and reapplies both prefab toggles.
         _options = __instance;
@@ -163,7 +163,7 @@ internal static class VideoSettings
     }
 
     [HarmonyPrefix, HarmonyPatch(typeof(GameOptions), nameof(GameOptions.SetFullscreen))]
-    private static bool ChangeMode(bool isFullscreen)
+    internal static bool ChangeMode(bool isFullscreen)
     {
         var mode = isFullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
         Plugin.Info($"Game Options requested a change from {Screen.fullScreenMode} to {mode}.");
@@ -172,7 +172,7 @@ internal static class VideoSettings
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(GameOptions), nameof(GameOptions.SetVSync))]
-    private static void SaveVSync()
+    internal static void SaveVSync()
     {
         ApplyLimit("Game Options changed VSync");
         try

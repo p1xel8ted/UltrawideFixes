@@ -7,7 +7,7 @@ internal static class Patches
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(AC.SceneSettings), nameof(AC.SceneSettings.RunCutsceneOnStart))]
-    private static void SkipSplash(AC.SceneSettings __instance)
+    internal static void SkipSplash(AC.SceneSettings __instance)
     {
         if (__instance.gameObject.scene.name != "MainMenu") return;
         var start = __instance.cutsceneOnStart;
@@ -31,7 +31,7 @@ internal static class Patches
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(AC.MainCamera), nameof(AC.MainCamera.OnAwake))]
-    private static void OpenView(AC.MainCamera __instance)
+    internal static void OpenView(AC.MainCamera __instance)
     {
         // Adventure Creator uses the same setting for the camera, mouse bounds and speech positions.
         var settings = AC.KickStarter.settingsManager;
@@ -47,7 +47,7 @@ internal static class Patches
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(AC.MainCamera), nameof(AC.MainCamera.ApplyCameraData), typeof(AC.MainCamera.GameCameraData))]
-    private static void FitHeight(AC.MainCamera __instance, AC.MainCamera.GameCameraData cameraData)
+    internal static void FitHeight(AC.MainCamera __instance, AC.MainCamera.GameCameraData cameraData)
     {
         if (!cameraData.isOrthographic) return;
         var backdrop = __instance.Camera.GetComponent<Backdrop>();
@@ -59,7 +59,7 @@ internal static class Patches
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(AC.MainCamera.GameCameraData), MethodType.Constructor, typeof(AC.MainCamera))]
-    private static void PreserveZoom(AC.MainCamera mainCamera, AC.MainCamera.GameCameraData __instance)
+    internal static void PreserveZoom(AC.MainCamera mainCamera, AC.MainCamera.GameCameraData __instance)
     {
         // A blend starting without an attached camera takes its initial size from the output.
         var backdrop = mainCamera.Camera.GetComponent<Backdrop>();
@@ -71,7 +71,7 @@ internal static class Patches
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(AC.MainCamera), nameof(AC.MainCamera.IsPointInCamera))]
-    private static void CheckWorldPoint(AC.MainCamera __instance, Vector2 point, ref bool __result)
+    internal static void CheckWorldPoint(AC.MainCamera __instance, Vector2 point, ref bool __result)
     {
         // Offstage props can have active hotspots. This check doesn't affect the UI raycaster.
         if (!__result || !__instance.Camera.orthographic) return;
@@ -84,7 +84,7 @@ internal static class Patches
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(AC.Menu), nameof(AC.Menu.LoadUnityUI))]
-    private static void LoadedMenu(AC.Menu __instance)
+    internal static void LoadedMenu(AC.Menu __instance)
     {
         var canvas = __instance.RuntimeCanvas;
         if (!canvas) return;
