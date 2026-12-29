@@ -19,4 +19,6 @@ For initial generation or regeneration, wrap the existing approved setup run onc
 
 The wrapper checks the inputs before and after the run. A new generation log, fresh DLLs and a fresh loader marker are required to save fingerprints under %LOCALAPPDATA%\UltrawideFixes\Interop. An ordinary launch that reuses files cannot certify them. Keep an old set for inspection when the evidence differs.
 
-The check uses the evaluated project paths and the loader configuration. For nonstandard layouts set GameDataPath and BepInExPath in local Environment.props. Set InteropExpectedAssemblies to a pipe-separated list of required DLL names for games with custom assemblies. Run Test-Provenance.ps1 for the offline tests.
+The check uses the evaluated project paths and the loader configuration. For nonstandard layouts set GameDataPath and BepInExPath in local Environment.props. Set InteropExpectedAssemblies to a pipe-separated list of required DLL names for games with custom assemblies. The project path must agree with the configured BepInEx output path.
+
+Run `pwsh -NoProfile -File src/Interop/Test-Provenance.ps1` for the offline tests.
