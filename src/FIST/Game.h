@@ -62,24 +62,19 @@ static void (*calculate)(BYTE*, BYTE, void*, Framing::View*);
 static void Calculate(BYTE* view, BYTE axis, void* viewport, Framing::View* data)
 {
     calculate(view, axis, viewport, data);
+    // Other scene views have their own viewport and lens.
+    if (_ReturnAddress() != local.at + 26) return;
     if (!view || !data || !Framing::Valid(*data) || view[0x34] != 0 || axis > 2) return;
 
     const int width = data->full.right, height = data->full.bottom;
     const bool constrained = (view[0x30] & 1) != 0;
-    const bool primary = _ReturnAddress() == local.at + 26;
-    static thread_local int percent = 100;
-    HWND window = nullptr;
-    if (primary)
-    {
-        window = Controls::Window();
-        Controls::Read();
-        percent = PlayerView() ? Controls::fov : 100;
-    }
+    HWND window = Controls::Window();
+    Controls::Read();
+    const int percent = PlayerView() ? Controls::fov : 100;
 
     const float originalX = data->m[0], originalY = data->m[5];
     const RECT fitted = data->fitted;
     Framing::Fit(*data, axis, constrained, percent);
-    if (!primary) return;
 
     const int hud = Framing::Width(width, height, Controls::hud, false);
     const int menu = Framing::Width(width, height, Controls::menu, true);

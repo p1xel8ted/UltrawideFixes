@@ -70,6 +70,26 @@ static void TestFraming()
     puts("Framing, FOV and independent menu and HUD widths passed.");
 }
 
+static void TestSeparateView()
+{
+    // The secondary scene view calls the same Unreal function with its own lens.
+    BYTE caller[32]{}, view[0x38]{};
+    local.at = caller;
+    calculate = [](BYTE*, BYTE, void*, Framing::View* data)
+    {
+        data->full = data->fitted = {0, 0, 3200, 600};
+        data->m[0] = data->m[11] = 1.f;
+        data->m[5] = 3200.f / 600;
+    };
+    Framing::View original{}, actual{};
+    calculate(view, 1, nullptr, &original);
+    Calculate(view, 1, nullptr, &actual);
+    assert(!memcmp(&actual, &original, sizeof(actual)));
+    local.at = nullptr;
+    calculate = nullptr;
+    puts("Independent scene projection preserved.");
+}
+
 static void TestInput()
 {
     using namespace Controls;
@@ -336,6 +356,7 @@ int wmain(int argc, wchar_t** argv)
     _set_error_mode(_OUT_TO_STDERR);
     setvbuf(stdout, nullptr, _IONBF, 0);
     TestFraming();
+    TestSeparateView();
     TestInput();
     TestDisplay();
     TestTranslations();
