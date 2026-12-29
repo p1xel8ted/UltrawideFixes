@@ -4,6 +4,9 @@
 #include <initializer_list>
 #include "../MVCI/minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
+#include "../Native/NativeDisplay.h"
+
+static NativeDisplay::MonitorTimer monitor;
 
 #define FIX_VERSION "0.1.0"
 
@@ -575,15 +578,17 @@ static bool Find()
     return true;
 }
 
-static DWORD WINAPI Header(void*)
+static DWORD WINAPI Header(void* module)
 {
     LogGameAndSystem();
     LogWhatIsLoaded();
+    monitor.start(static_cast<HMODULE>(module), L"UnrealWindow", Log);
     return 0;
 }
 
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID reserved)
 {
+    if (reason == DLL_PROCESS_DETACH && !reserved) monitor.stop();
     if (reason != DLL_PROCESS_ATTACH) { return TRUE; }
     char path[MAX_PATH];
     GetModuleFileNameA(nullptr, path, MAX_PATH);
@@ -597,7 +602,7 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
     skip = GetPrivateProfileIntA("General", "SkipIntro", 1, ini) != 0;
     Log("Kena: Bridge of Spirits ultrawide fix " FIX_VERSION ", built " __DATE__ ". Tested game version 2.08. SkipIntro=%d.", skip);
     ReadDisplay();
-    HANDLE thread = CreateThread(nullptr, 0, Header, nullptr, 0, nullptr);
+    HANDLE thread = CreateThread(nullptr, 0, Header, module, 0, nullptr);
     if (thread) { CloseHandle(thread); }
     MH_STATUS status = MH_Initialize();
     if (status == MH_OK) { WaitForGameCode(Find, Targets, _countof(Targets)); }

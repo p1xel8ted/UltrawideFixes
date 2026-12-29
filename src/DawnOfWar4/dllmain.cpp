@@ -4,6 +4,10 @@
 #include <cstring>
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeLog.h"
+#include "../Native/NativeDisplay.h"
+
+static NativeDisplay::MonitorTimer monitor;
+static HMODULE monitorModule;
 
 // Warhammer 40,000: Dawn of War IV ultrawide fix.
 // The game's code is found by class and method name when it starts, so a game update that only
@@ -974,6 +978,7 @@ static bool LoadApi()
 static int InitHook(const char* domainName)
 {
     int result = g_il2cppInit(domainName);
+    monitor.start(monitorModule, L"UnityWndClass", Log);
     if (LoadApi())
     {
         Log("Game code loaded");
@@ -1051,6 +1056,7 @@ static void CALLBACK OnDllLoaded(ULONG reason, const DllLoaded* data, void*)
 static void Install(HMODULE self)
 {
     if (!StartLog(self)) return;
+    monitorModule = self;
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
@@ -1082,8 +1088,9 @@ static void Install(HMODULE self)
     Log("Waiting for the game's code");
 }
 
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID reserved)
 {
+    if (reason == DLL_PROCESS_DETACH && !reserved) monitor.stop();
     if (reason == DLL_PROCESS_ATTACH)
     {
         // Unity's crash handler sits in the same folder and loads this too. Refusing to load

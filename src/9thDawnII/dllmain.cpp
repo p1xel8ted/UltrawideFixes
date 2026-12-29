@@ -2,6 +2,9 @@
 #include <intrin.h>
 #include "../MVCI/minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
+#include "../Native/NativeDisplay.h"
+
+static NativeDisplay::MonitorTimer monitor;
 
 // The SDL launcher and game share an executable. Only the game creates an OpenGL window
 // with SDL_WINDOW_FULLSCREEN_DESKTOP. All locations below are instructions in the game.
@@ -356,6 +359,7 @@ static DWORD WINAPI Install(void* module)
     Log("9th Dawn II Ultrawide 0.1.1, Release x86, built " __DATE__ " " __TIME__ ".");
     LogGameAndSystem();
     LogWhatIsLoaded();
+    monitor.start(self, L"SDL_app", Log);
     g_enabled = GetPrivateProfileIntA("Display", "Enabled", 1, ini) != 0;
     g_nativeScale = GetPrivateProfileIntA("Display", "NativeScale", 0, ini) != 0;
     bool hud = GetPrivateProfileIntA("Display", "CentredHud", 0, ini) != 0;
@@ -429,8 +433,9 @@ static DWORD WINAPI Install(void* module)
     return 0;
 }
 
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID reserved)
 {
+    if (reason == DLL_PROCESS_DETACH && !reserved) monitor.stop();
     if (reason == DLL_PROCESS_ATTACH)
     {
         DisableThreadLibraryCalls(module);

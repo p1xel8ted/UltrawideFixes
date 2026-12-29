@@ -6,6 +6,7 @@
 #include <cstring>
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeLog.h"
+#include "../Native/NativeDisplay.h"
 
 // Castlevania Dominus Collection ultrawide fix.
 // The game's menus and screen layouts are Squirrel scripts, read as text when it starts. Each one
@@ -473,24 +474,22 @@ static void LogSystem()
     Log("Monitor: %lux%lu at %lu Hz, %d connected", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency, GetSystemMetrics(SM_CMONITORS));
 }
 
-// The loader is whichever of the usual stand-in DLLs sits in the game folder and is loaded.
+// Additional local modules outside the common startup list.
 static void LogLoaderAndMods(HMODULE self)
 {
-    static const char* Loaders[] = { "winmm.dll", "dinput8.dll", "version.dll", "dsound.dll", "winhttp.dll", "wininet.dll",
-        "d3d9.dll", "d3d11.dll", "dxgi.dll", "xinput1_3.dll", "xinput9_1_0.dll", "msacm32.dll", "msvfw32.dll", "bink2w64.dll" };
-    const char* loader = "not one of the usual names";
+    static const char* Loaders[] = { "xinput9_1_0.dll", "msacm32.dll", "msvfw32.dll", "bink2w64.dll" };
     for (const char* name : Loaders)
     {
         char path[MAX_PATH];
         HMODULE module = GetModuleHandleA(name);
-        if (module == nullptr || !GetModuleFileNameA(module, path, MAX_PATH)) continue;
-        *strrchr(path, '\\') = '\0';
+        DWORD length = module ? GetModuleFileNameA(module, path, MAX_PATH) : 0;
+        if (!length || length >= MAX_PATH) continue;
+        char* slash = strrchr(path, '\\');
+        if (!slash) continue;
+        *slash = '\0';
         if (_stricmp(path, g_folder) != 0) continue;
-        loader = name;
-        break;
+        Log("Loader: %s", name);
     }
-
-    Log("Loader: %s", loader);
 
     char ours[MAX_PATH], pattern[MAX_PATH];
     GetModuleFileNameA(self, ours, MAX_PATH);
@@ -512,25 +511,17 @@ static void LogLoaderAndMods(HMODULE self)
     if (others == 0) Log("Other mods: none beside this one");
 }
 
-static BOOL CALLBACK FindGameWindow(HWND window, LPARAM result)
-{
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
-    if (process != GetCurrentProcessId() || !IsWindowVisible(window) || GetWindow(window, GW_OWNER) != nullptr) return TRUE;
-    *(HWND*)result = window;
-    return FALSE;
-}
-
 // Writes the game's window size once it has a window, and again whenever it changes.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
+    NativeDisplay::WindowMonitor monitor;
     int lastWidth = 0, lastHeight = 0;
     bool lastWindowed = false;
     for (;;)
     {
         Sleep(1000);
-        HWND window = nullptr;
-        EnumWindows(FindGameWindow, (LPARAM)&window);
+        HWND window = NativeDisplay::findGameWindow(nullptr);
+        monitor.report(window, Log);
         RECT client;
         if (window == nullptr || !GetClientRect(window, &client) || client.right == 0 || client.bottom == 0) continue;
 

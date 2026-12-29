@@ -6,6 +6,44 @@
 
 namespace NativeDisplay
 {
+    // A cached HWND can be recycled by another process. Never fall back to
+    // the foreground window, which may belong to a different game.
+    inline bool gameWindow(HWND window, const wchar_t* expectedClass)
+    {
+        DWORD process = 0;
+        if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()
+            || !IsWindowVisible(window) || GetWindow(window, GW_OWNER) || GetAncestor(window, GA_ROOT) != window
+            || (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return false;
+        // Windows creates visible zero-area input indicator windows in the
+        // process. They must not hide a real game window from the selector.
+        RECT bounds{};
+        if (!GetClientRect(window, &bounds) || bounds.right <= 0 || bounds.bottom <= 0) return false;
+        wchar_t name[256]{};
+        if (!GetClassNameW(window, name, _countof(name))) return false;
+        if (expectedClass) return lstrcmpiW(name, expectedClass) == 0;
+        return lstrcmpW(name, L"#32770") && lstrcmpW(name, L"ConsoleWindowClass");
+    }
+
+    // For fixes that do not receive an HWND from the game. When a launcher
+    // and a game are both candidates, wait for a single unambiguous window.
+    inline HWND findGameWindow(const wchar_t* expectedClass)
+    {
+        struct Search
+        {
+            const wchar_t* expected;
+            HWND found;
+            static BOOL CALLBACK visit(HWND window, LPARAM data)
+            {
+                auto& search = *reinterpret_cast<Search*>(data);
+                if (!gameWindow(window, search.expected)) return TRUE;
+                if (search.found) return FALSE;
+                search.found = window;
+                return TRUE;
+            }
+        } search{expectedClass, nullptr};
+        return EnumWindows(Search::visit, reinterpret_cast<LPARAM>(&search)) ? search.found : nullptr;
+    }
+
     // Sample separately from layout. Some views only rebuild on a resize.
     class WindowMonitor
     {
@@ -55,9 +93,12 @@ namespace NativeDisplay
 
     public:
         template<class Logger>
-        void report(HWND owner, Logger log)
+        void report(HWND owner, Logger log, const wchar_t* expectedClass = nullptr)
         {
             const DWORD error = GetLastError();
+            DWORD process = 0;
+            if (owner && (!GetWindowThreadProcessId(owner, &process) || process != GetCurrentProcessId()
+                || (expectedClass && !gameWindow(owner, expectedClass)))) owner = nullptr;
             sample(owner, GetTickCount64(), WindowsDisplay{}, log);
             SetLastError(error);
         }
@@ -81,6 +122,57 @@ namespace NativeDisplay
             if (!number) { log("Window display unknown, refresh unknown"); }
             else if (!rate) { log("Window display %u, refresh unknown", number); }
             else { log("Window display %u, refresh %u Hz", number, rate); }
+        }
+    };
+
+    // Only for fixes without an ongoing window watcher. Keep one in the ASI
+    // and stop it on dynamic unload. The Windows pool holds the DLL during a
+    // callback, so a slow display query does not race unloading the code.
+    class MonitorTimer
+    {
+        using Logger = void (*)(const char*, ...);
+        WindowMonitor display;
+        const wchar_t* expected = nullptr;
+        Logger log = nullptr;
+        PTP_TIMER timer = nullptr;
+        SRWLOCK busy = SRWLOCK_INIT;
+
+        static void CALLBACK tick(PTP_CALLBACK_INSTANCE, void* data, PTP_TIMER)
+        {
+            auto& self = *static_cast<MonitorTimer*>(data);
+            if (!TryAcquireSRWLockExclusive(&self.busy)) return;
+            self.display.report(findGameWindow(self.expected), self.log);
+            ReleaseSRWLockExclusive(&self.busy);
+        }
+    public:
+        void start(HMODULE module, const wchar_t* windowClass, Logger logger)
+        {
+            if (timer) return;
+            expected = windowClass;
+            log = logger;
+            TP_CALLBACK_ENVIRON env{};
+            InitializeThreadpoolEnvironment(&env);
+            SetThreadpoolCallbackLibrary(&env, module);
+            timer = CreateThreadpoolTimer(tick, this, &env);
+            DestroyThreadpoolEnvironment(&env);
+            if (!timer)
+            {
+                log("Window display checks unavailable");
+                return;
+            }
+            LARGE_INTEGER delay{};
+            delay.QuadPart = -500LL * 10000; // Relative time in 100 ns units.
+            FILETIME due{delay.LowPart, static_cast<DWORD>(delay.HighPart)};
+            SetThreadpoolTimer(timer, &due, 500, 0);
+        }
+
+        void stop()
+        {
+            if (!timer) return;
+            SetThreadpoolTimer(timer, nullptr, 0, 0);
+            WaitForThreadpoolTimerCallbacks(timer, TRUE);
+            CloseThreadpoolTimer(timer);
+            timer = nullptr;
         }
     };
 
