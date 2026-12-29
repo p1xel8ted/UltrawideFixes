@@ -187,7 +187,7 @@ static DWORD WINAPI Start(void* module)
 {
     if (!Offline() || !StartLog((HMODULE)module)) return 0;
     g_base = (BYTE*)GetModuleHandleW(nullptr);
-    Log("2XKO Offline 0.1.0 Release " __DATE__ " " __TIME__);
+    Log("2XKO Offline 0.1.1 Release " __DATE__ " " __TIME__);
     LogGameAndSystem();
     char verifiedHash[65]{};
     if (!MatchingGame(verifiedHash))
