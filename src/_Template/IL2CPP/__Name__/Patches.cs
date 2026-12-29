@@ -3,8 +3,12 @@ namespace __Name__;
 [HarmonyPatch]
 public static class Patches
 {
+    internal static void CheckHooks(Ultrawide.HookChecks hooks) =>
+        hooks.Check(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), HarmonyPatchType.Prefix,
+            (Func<CanvasScaler, bool>)MatchHeight, "UI scaling");
+
     [HarmonyPrefix]
-    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize))]
+    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), new Type[] { })]
     public static bool MatchHeight(CanvasScaler __instance)
     {
         if (__instance.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize) return true;

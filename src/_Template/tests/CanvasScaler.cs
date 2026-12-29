@@ -77,6 +77,9 @@ namespace UnityEngine.UI
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
+        public void HandleScaleWithScreenSize(int unused) { }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public void HandleScaleWithScreenSize()
         {
             UsedOriginal = true;

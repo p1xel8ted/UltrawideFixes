@@ -12,7 +12,15 @@ public class Plugin : BaseUnityPlugin
     private void Awake()
     {
         Log = Logger;
-        Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
+        var harmony = new Harmony(PluginGuid);
+        try
+        {
+            harmony.PatchAll(Assembly.GetExecutingAssembly());
+        }
+        finally
+        {
+            Patches.CheckHooks(new Ultrawide.HookChecks(harmony, message => Log.LogInfo(message)));
+        }
         Log.LogInfo($"Plugin {PluginName} is loaded!");
     }
 }

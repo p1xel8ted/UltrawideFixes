@@ -12,7 +12,15 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         Logger = Log;
-        Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
+        var harmony = new Harmony(PluginGuid);
+        try
+        {
+            harmony.PatchAll(Assembly.GetExecutingAssembly());
+        }
+        finally
+        {
+            Patches.CheckHooks(new Ultrawide.HookChecks(harmony, message => Logger.LogInfo(message)));
+        }
         Logger.LogInfo($"Plugin {PluginName} is loaded!");
     }
 }

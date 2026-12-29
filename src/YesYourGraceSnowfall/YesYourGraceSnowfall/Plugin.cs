@@ -60,7 +60,10 @@ public class Plugin : BasePlugin
                 Info($"Could not finish installing {type.Name} ({error.GetType().Name}). {error.Message.Replace(Paths.GameRootPath, ".").Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "<profile>")}");
             }
         }
-        LogHeader.Hooks(harmony);
+        var hooks = new Ultrawide.HookChecks(harmony, Info);
+        Patches.CheckHooks(hooks);
+        Cameras.CheckHooks(hooks);
+        Effects.CheckHooks(hooks);
     }
 
     private static void SceneLoaded(Scene scene, LoadSceneMode mode)
