@@ -1,4 +1,6 @@
 """Run the inactive ASI in disposable x86 and x64 host processes."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import shutil
@@ -52,6 +54,28 @@ extern "C" __declspec(dllexport) int Finish(const char* marker)
     return project / "bin/Scratch.Ultrawide.asi"
 
 
+@contextmanager
+def running_host(root, asi, marker, *, interrupt=False):
+    with subprocess.Popen([root / "Host.exe", asi, marker], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as host, ThreadPoolExecutor(1) as reader:
+        try:
+            ready = reader.submit(host.stdout.readline).result(timeout=10)
+            assert ready.strip() == "completed" and host.poll() is None
+            yield host
+            assert host.poll() is None
+            if interrupt:
+                host.kill()
+            else:
+                host.stdin.close()
+            code = host.wait(timeout=10)
+            assert (code != 0) == interrupt
+        finally:
+            # Stop the child before joining a reader still waiting for its signal.
+            if host.poll() is None:
+                host.kill()
+                host.wait(timeout=10)
+
+
 def exercise(root, asi):
     log = asi.with_suffix(".log")
     backup = log.with_suffix(".log.bak")
@@ -59,23 +83,43 @@ def exercise(root, asi):
     sentinel.write_bytes(b"unrelated")
     initial = set(asi.parent.iterdir())
 
+    def check_files():
+        assert sentinel.read_bytes() == b"unrelated"
+        assert set(asi.parent.iterdir()) <= initial | {log, backup}
+
     def launch(marker, module=asi):
         result = subprocess.run([root / "Host.exe", module, marker], input="", text=True,
                                 capture_output=True, timeout=10, check=True)
         assert result.stdout.strip() == "completed"
-        assert sentinel.read_bytes() == b"unrelated"
-        assert set(asi.parent.iterdir()) <= initial | {log, backup}
+        check_files()
 
-    previous = None
-    for marker in ("one", "two", "three"):
-        launch(marker)
+    def session(marker):
         current = log.read_bytes()
         assert b"No verified targets" in current and current.count(b"session ") == 1
         assert current.endswith(f"session {marker}\r\n".encode())
         assert str(root).encode() not in current
+        return current
+
+    previous = None
+    for marker in ("one", "two", "three"):
+        launch(marker)
+        current = session(marker)
         assert (backup.read_bytes() if backup.exists() else None) == previous
         print(f"PASS current={marker}, previous={previous.split()[-1].decode() if previous else 'none'}")
         previous = current
+
+    for marker, interrupt in (("normal", False), ("interrupted", True)):
+        with running_host(root, asi, marker, interrupt=interrupt) as host:
+            active = session(marker)
+            assert backup.read_bytes() == previous
+        assert (log.read_bytes(), backup.read_bytes()) == (active, previous)
+        check_files()
+        fresh = f"after-{marker}"
+        launch(fresh)
+        previous = session(fresh)
+        assert backup.read_bytes() == active
+        print(f"PASS relaunch after {marker} exit ({host.returncode}): byte-identical backup "
+              f"({len(active)} bytes), only session {fresh}, sentinel unchanged")
 
     originals = log.read_bytes(), backup.read_bytes()
     with backup.open("rb"):
@@ -83,17 +127,10 @@ def exercise(root, asi):
     assert originals == (log.read_bytes(), backup.read_bytes())
     print("PASS locked backup: startup completed, both logs and sentinel unchanged")
 
-    with subprocess.Popen([root / "Host.exe", asi, "owner"], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, text=True) as owner:
-        try:
-            assert owner.stdout.readline().strip() == "completed"
-            active = log.read_bytes()
-            assert active.endswith(b"session owner\r\n")
-            launch("contender")
-            assert (log.read_bytes(), backup.read_bytes()) == (active, originals[0])
-        finally:
-            owner.communicate("", timeout=10)
-        assert owner.returncode == 0
+    with running_host(root, asi, "owner"):
+        active = session("owner")
+        launch("contender")
+        assert (log.read_bytes(), backup.read_bytes()) == (active, originals[0])
     print("PASS concurrent launch: owner and backup unchanged, contender completed")
 
     renamed = asi.with_suffix(".dll")
