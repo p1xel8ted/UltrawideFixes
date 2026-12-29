@@ -73,8 +73,12 @@ public class Plugin : BaseUnityPlugin
                 Warn($"Could not install all {type.Name} patches. {ex.GetBaseException().Message}");
             }
         }
+        var hooks = new Ultrawide.HookChecks(harmony, Info);
+        hooks.Check(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), HarmonyPatchType.Prefix,
+            (Func<CanvasScaler, bool>)Patches.MatchHeight, "height scaling");
         foreach (var method in harmony.GetPatchedMethods())
         {
+            if (method.DeclaringType == typeof(CanvasScaler) && method.Name == nameof(CanvasScaler.HandleScaleWithScreenSize)) continue;
             Info($"Patched {method.DeclaringType?.FullName}.{method.Name} for {Purpose(method)}.");
         }
         SceneManager.sceneLoaded += OnSceneLoaded;

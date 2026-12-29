@@ -47,4 +47,7 @@
         </PackageReference>
     </ItemDefinitionGroup>
 
+    <ItemGroup>
+        <Compile Include="../../Shared/HookChecks.cs" Link="HookChecks.cs" />
+    </ItemGroup>
 </Project>
