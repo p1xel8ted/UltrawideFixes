@@ -17,7 +17,8 @@ class StarterTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        self.root = Path(scratch.name)
+        # Windows runners can supply an 8.3 TEMP path. PowerShell expands it.
+        self.root = Path(scratch.name).resolve()
         self.script = shutil.copy(SRC / "new-fix.ps1", self.root)
         shutil.copy(SRC / "Invoke-UnityChecks.ps1", self.root)
         shutil.copy(SRC / "zip.target", self.root)

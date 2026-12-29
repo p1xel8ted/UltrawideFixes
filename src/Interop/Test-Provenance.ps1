@@ -1,6 +1,7 @@
 # Run in a clean pwsh process. All loader files, output and proof live under a private fixture.
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([IO.Path]::GetTempPath()) "Interop & tests $([guid]::NewGuid())"
+$temp = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
+$root = Join-Path $temp "Interop & tests $([guid]::NewGuid())"
 $game = Join-Path $root 'game'
 $bep = Join-Path $game 'BepInEx'
 $data = Join-Path $game 'My Game_Data'
