@@ -36,6 +36,7 @@ public sealed class VideoPlayer
 public sealed class RenderTexture(int w, int h)
 {
     public static implicit operator bool(RenderTexture value) => value != null;
+    public string name;
     public int width = w, height = h;
     public int releases, creates;
     public (int width, int height) buffer = (w, h);
@@ -49,7 +50,7 @@ public static class Playback
     {
         var results = new List<string>();
         void Run(string label, int w, int h, int requestedW, int requestedH,
-                 bool resize, bool render = true, string name = "Fullscreen")
+                 bool resize, bool render = true, string name = "Fullscreen", string texture = "Movie")
         {
             var requested = (requestedW, requestedH);
             bool current = game is "Constance" or "ArkhamHorrorMothersEmbrace";
@@ -60,7 +61,7 @@ public static class Playback
             Screen.currentResolution = current || unknown ? requested : (2560, 1440);
             (Mod.NativeDisplayWidth, Mod.NativeDisplayHeight) = native || unknown ? requested : (3840, 2160);
             Plugin.SelectedResolution = selected || unknown ? requested : (1600, 900);
-            var tex = w == 0 ? null : new RenderTexture(w, h);
+            var tex = w == 0 ? null : new RenderTexture(w, h) { name = texture };
             var player = new VideoPlayer
             {
                 name = name,
@@ -95,11 +96,18 @@ public static class Playback
         Run("matching", 1920, 1200, 1920, 1200, false);
         Run("width", 1600, 1200, 1920, 1200, true);
         Run("height", 1920, 1080, 1920, 1200, true);
+        if (!string.IsNullOrEmpty(game))
+            Run("height-shorter", 3840, 2160, 3840, 1600, true);
         Run("both", 1920, 1200, 3440, 1440, true);
         Run("camera", 640, 360, 1920, 1200, false, render: false);
         Run("missing-target", 0, 0, 1920, 1200, false);
         if (checkDescription)
             Run("fixed", 640, 360, 1920, 1200, false, name: "video_Desc");
+        if (game == "ByeSweetCarole")
+        {
+            Run("tutorial", 1920, 1080, 1920, 1200, false, name: "VideoComplete", texture: "Tutorial");
+            Run("tutorial-pair", 1920, 1080, 1920, 1200, false, name: "VideoPart1", texture: "Tutorial 1");
+        }
         return results.ToArray();
     }
 }

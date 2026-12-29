@@ -44,9 +44,13 @@ public static class Patches
 
         if (__instance.renderMode == VideoRenderMode.RenderTexture &&
             __instance.targetTexture &&
-            __instance.targetTexture.width != Mod.NativeDisplayWidth)
+            (__instance.targetTexture.width != Mod.NativeDisplayWidth ||
+             __instance.targetTexture.height != Mod.NativeDisplayHeight))
         {
             var tex = __instance.targetTexture;
+            // The tutorial panels share two fixed-size video textures.
+            if (tex.name is "Tutorial" or "Tutorial 1") return;
+
             tex.Release();
             tex.width = Mod.NativeDisplayWidth;
             tex.height = Mod.NativeDisplayHeight;
