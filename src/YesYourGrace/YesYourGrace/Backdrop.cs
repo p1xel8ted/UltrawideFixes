@@ -1,10 +1,11 @@
 namespace YesYourGrace;
 
-// Reflect a blurred strip of the scene behind the UI where the painted backgrounds end.
-// Sampling the camera before the canvases keeps text and controls out of the reflection.
+// Use the game's own layers for the title and throne room. Other scenes retain their original edge treatment.
 internal sealed class Backdrop : MonoBehaviour
 {
     private Camera _camera;
+    private Scenery _scenery;
+    private OpeningTutorial _opening;
     private Material _material;
     private float _halfWidth;
     private bool _openSky;
@@ -44,8 +45,25 @@ internal sealed class Backdrop : MonoBehaviour
         _material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
     }
 
+    private void Start()
+    {
+        var scene = gameObject.scene;
+        if (scene.name is not ("MainMenu" or "ThroneRoom")) return;
+        var geometry = scene.GetRootGameObjects().FirstOrDefault(obj => obj.name == "_SetGeometry");
+        if (!geometry)
+        {
+            Plugin.Warn($"Could not find the scenery in {scene.name}.");
+            return;
+        }
+        _scenery = new Scenery(geometry.transform, scene.name == "MainMenu");
+        if (scene.name == "ThroneRoom") _opening = new OpeningTutorial(geometry.transform.Find("ThroneRoomNight"));
+        Plugin.Info($"Extending {scene.name} with its own scenery.");
+    }
+
     private void OnDestroy()
     {
+        _opening?.Restore();
+        _scenery?.Dispose();
         if (_material)
         {
             Destroy(_material);
@@ -70,6 +88,8 @@ internal sealed class Backdrop : MonoBehaviour
         {
             Fit(OriginalSize);
         }
+        _opening?.Update();
+        _scenery?.Draw(_camera.orthographicSize * _camera.aspect + Mathf.Abs(_camera.transform.position.x));
     }
 
     private Rect PaintedArea()
@@ -110,6 +130,8 @@ internal sealed class Backdrop : MonoBehaviour
         }
         if (right <= left || top <= bottom || (left < 0.0001f && right > 0.9999f && bottom < 0.0001f)) return;
 
+        if (_scenery != null && bottom <= 0f && top >= 1f) return;
+
         // Crop before downsampling so empty pixels outside the artwork cannot bleed into the edges.
         var small = RenderTexture.GetTemporary(96, 54, 0, source.format);
         small.filterMode = FilterMode.Bilinear;
@@ -123,11 +145,11 @@ internal sealed class Backdrop : MonoBehaviour
             _material.mainTexture = small;
             if (!_material.SetPass(0)) return;
             GL.Begin(GL.QUADS);
-            if (left > 0f)
+            if (_scenery == null && left > 0f)
             {
                 Strip(left, bottom, left, top, 0f, 0f, 0f, 1f, -left, 0f, 0.25f, 0f);
             }
-            if (right < 1f)
+            if (_scenery == null && right < 1f)
             {
                 Strip(right, top, right, bottom, 1f, 1f, 1f, 0f, 1f - right, 0f, -0.25f, 0f);
             }

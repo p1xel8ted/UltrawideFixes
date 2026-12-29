@@ -91,7 +91,7 @@ internal static class Layout
                 ClipHud(root, "TasksParent", "TasksPanelToggle");
                 break;
             case "TutorialBox":
-                Move(root, "Background", 155.8f - hudEdge);
+                Move(root, "Background", 155.8f - Plugin.HintWidth * 0.5f);
                 break;
             case "CinematicMode":
                 // The animator moves each bar vertically relative to the original screen centre.

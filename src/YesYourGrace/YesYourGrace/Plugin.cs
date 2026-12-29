@@ -24,6 +24,7 @@ public class Plugin : BaseUnityPlugin
     internal static float Width => Mathf.Max(640f, 360f * Screen.width / Mathf.Max(1, Screen.height));
     internal static float Height => Mathf.Max(360f, 640f * Screen.height / Mathf.Max(1, Screen.width));
     internal static float HudWidth => Fit(_hudAspect.Value);
+    internal static float HintWidth => OpeningTutorial.Active && _hudAspect.Value == "Auto" ? 640f : HudWidth;
     internal static float UiWidth => Fit(_uiAspect.Value);
 
     private static float Aspect(string choice)
