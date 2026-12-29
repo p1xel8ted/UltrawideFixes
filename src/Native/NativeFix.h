@@ -314,14 +314,11 @@ static void LogGameAndSystem()
         GetSystemMetrics(SM_CMONITORS));
 }
 
-// Once the game's window is up: where the game came from, how it draws, the loader and other mods.
+// Snapshot at startup or on the first window reading.
 static void LogWhatIsLoaded()
 {
     LogLocalLoaders();
-    bool steam = GetModuleHandleA("steam_api64.dll") != nullptr || GetModuleHandleA("steam_api.dll") != nullptr;
-    Log("Steam: %s. Draws with:%s%s%s%s%s", steam ? "yes" : "no", GetModuleHandleA("d3d9.dll") != nullptr ? " Direct3D 9" : "",
-        GetModuleHandleA("d3d11.dll") != nullptr ? " Direct3D 11" : "", GetModuleHandleA("d3d12.dll") != nullptr ? " Direct3D 12" : "",
-        GetModuleHandleA("vulkan-1.dll") != nullptr ? " Vulkan" : "", GetModuleHandleA("opengl32.dll") != nullptr ? " OpenGL" : "");
+    LogGraphicsLibraries();
 
     HMODULE modules[1024];
     DWORD bytes = 0;

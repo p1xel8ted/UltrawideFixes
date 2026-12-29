@@ -13,7 +13,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).parent))
 import loader_inventory as inventory
 
-ADDED = ("D3d12.DlL", "XInput1_4.dLL", "OpenGL32.Dll", "D3d8.DLL", "DDraw.dll")
+CONTROLLERS = ("DInput.Dll", "XInput1_1.DLL", "XInput1_2.dll", "XInput9_1_0.Dll", "XInputUAP.dLL")
+ADDED = CONTROLLERS + ("D3D10.DLL", "D3d12.DlL", "XInput1_4.dLL", "OpenGL32.Dll", "D3d8.DLL", "DDraw.dll")
 
 
 class LoaderInventory(unittest.TestCase):
@@ -41,12 +42,15 @@ class LoaderInventory(unittest.TestCase):
         header = (Path(__file__).parents[1] / "NativeLog.h").read_text(encoding="utf-8")
         table = re.search(r"loaders\[\]\s*=\s*\{([^}]+)\}", header)
         self.assertIsNotNone(table)
+        self.assertTrue(inventory.PROXIES.issuperset(name.lower() for name in CONTROLLERS))
         self.assertCountEqual(re.findall(r'"([^"]+)"', table[1].lower()), inventory.PROXIES)
 
     def test_missing_baseline_still_lists_names_without_trusting_installed_bytes(self):
         (self.folder / "D3D8.dll").write_bytes(self.loader)
+        (self.folder / "D3D10.DLL").write_bytes(self.loader)
         self.assertEqual(self.run_cli().splitlines(), [
             "UNVERIFIED loader baseline unavailable",
+            "UNKNOWN D3D10.DLL (no reviewed bytes)",
             "UNKNOWN D3D8.dll (no reviewed bytes)",
             "UNKNOWN version.dll (no reviewed bytes)",
         ])
@@ -59,6 +63,7 @@ class LoaderInventory(unittest.TestCase):
             return set(lines) - {"OK version.dll"}
 
         pins = [f"{name.swapcase()}={self.digest}" for name in ADDED]
+        self.assertEqual(check(self.pin, *pins), {f"MISSING {name.lower()}" for name in ADDED})
         for name in ADDED:
             (self.folder / name).write_bytes(self.loader)
         self.assertEqual(check(self.pin, *pins), {f"OK {name}" for name in ADDED})

@@ -3,19 +3,19 @@
 
 static_assert(sizeof(void*) * 8 == EXPECT_BITS, "Wrong host architecture");
 
-int main(int argc, char** argv)
+static int LoadFixture(const char* name, const char* mode)
 {
-    if (argc != 3 || GetModuleHandleA(argv[1])) return 1;
-    if (strcmp(argv[2], "unloaded") != 0)
+    if (GetModuleHandleA(name)) return 1;
+    if (strcmp(mode, "unloaded") != 0)
     {
         char folder[MAX_PATH] = {};
-        bool systemCopy = strcmp(argv[2], "system") == 0;
+        bool systemCopy = strcmp(mode, "system") == 0;
         DWORD length = systemCopy ? GetSystemDirectoryA(folder, MAX_PATH) : GetCurrentDirectoryA(MAX_PATH, folder);
         if (!length || length >= MAX_PATH) return 2;
-        if (strcmp(argv[2], "other") == 0) strcat_s(folder, "\\other");
+        if (strcmp(mode, "other") == 0) strcat_s(folder, "\\other");
 
         char path[MAX_PATH] = {};
-        sprintf_s(path, "%s\\%s", folder, argv[1]);
+        sprintf_s(path, "%s\\%s", folder, name);
         if (systemCopy && GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND)
             return 10;
         HMODULE module = LoadLibraryExA(path, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -24,8 +24,23 @@ int main(int argc, char** argv)
         if (!GetModuleFileNameA(module, actual, MAX_PATH) || _stricmp(path, actual)) return 4;
     }
 
+    return 0;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 3) return 1;
+    int result = LoadFixture(argv[1], argv[2]);
+    if (result) return result;
+    for (int i = 3; i < argc; ++i)
+    {
+        result = LoadFixture(argv[i], "adjacent");
+        if (result) return result;
+    }
+
     HMODULE fix = LoadLibraryW(L"Empty.asi");
     if (!fix || !StartLog(fix) || !g_sessionLog) return 5;
     Log("Window opened");
     LogWhatIsLoaded();
+    LogGraphicsLibraries(); // A second callback must not duplicate the snapshot.
 }

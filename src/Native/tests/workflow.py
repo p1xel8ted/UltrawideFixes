@@ -147,6 +147,7 @@ else:
     startup = source.read_bytes()
     for call, explanation in ((b"monitor.start(", "needs a window monitor"),
                               (b"monitor.stop(", "stop the window monitor"),
+                              (b"LogWhatIsLoaded(", "needs a graphics library snapshot"),
                               (b"StartLog(", "needs StartLog")):
         assert call in startup
         source.write_bytes(startup.replace(call, b"disabled("))

@@ -466,7 +466,7 @@ static void LogSystem()
         if (device.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) break;
     }
 
-    Log("Graphics: %s, DirectX 11", device.DeviceString[0] ? device.DeviceString : "card not known");
+    Log("Graphics: %s", device.DeviceString[0] ? device.DeviceString : "card not known");
 
     DEVMODEA mode = {};
     mode.dmSize = sizeof(mode);
@@ -514,6 +514,7 @@ static void LogLoaderAndMods(HMODULE self)
 // Writes the game's window size once it has a window, and again whenever it changes.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
+    LogGraphicsLibraries();
     NativeDisplay::WindowMonitor monitor;
     int lastWidth = 0, lastHeight = 0;
     bool lastWindowed = false;

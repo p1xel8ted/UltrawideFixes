@@ -65,6 +65,9 @@ try {
     if ($consumer -cnotmatch '\bStartLog\s*\(') {
         throw "$name needs StartLog for loader diagnostics and log recovery"
     }
+    if ($consumer -cnotmatch '\b(LogWhatIsLoaded|LogGraphicsLibraries)\s*\(') {
+        throw "$name needs a graphics library snapshot via LogWhatIsLoaded or LogGraphicsLibraries"
+    }
     $monitor = [regex]::Match($consumer, '\b(WindowMonitor|MonitorTimer)\s+(\w+)\s*[;{]')
     $method = if ($monitor.Groups[1].Value -eq 'MonitorTimer') { 'start' } else { 'report' }
     $receiver = '\b' + [regex]::Escape($monitor.Groups[2].Value) + '\s*\.\s*'

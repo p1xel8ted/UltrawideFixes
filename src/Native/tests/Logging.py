@@ -106,6 +106,7 @@ def exercise(root, asi):
 
     def session(marker):
         current = log.read_bytes()
+        assert current.count(b"Graphics libraries loaded: ") == 1
         assert b"No verified targets" in current and current.count(b"session ") == 1
         assert current.endswith(f"session {marker}\r\n".encode())
         assert str(root).encode() not in current

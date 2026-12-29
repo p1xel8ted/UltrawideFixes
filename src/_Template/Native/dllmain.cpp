@@ -36,6 +36,7 @@ static DWORD WINAPI Start(void* module)
     Log("__Name__ development build " __DATE__);
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     LogGameAndSystem();
+    LogWhatIsLoaded();
     // Use the game's window class when known. Keep just one monitor per ASI.
     monitor.start((HMODULE)module, nullptr, Log);
     if (!Targets.size())
