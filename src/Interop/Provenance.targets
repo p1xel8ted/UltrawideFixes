@@ -1,0 +1,23 @@
+<Project>
+  <!-- Evaluate items inside the target, after the project's conditional loader selection. -->
+  <Target Name="CheckInteropProvenance" BeforeTargets="ResolveAssemblyReferences;CoreCompile"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_InteropLoader Include="@(PackageReference)" Condition="'%(PackageReference.Identity)' == 'BepInEx.Unity.IL2CPP'" />
+      <!-- Older fixes may name every reference directly without a package or InteropPath. -->
+      <_InteropHint Include="%(Reference.HintPath)"
+                    Condition="$([System.String]::Copy('%(Reference.HintPath)').Replace('/','\').ToLowerInvariant().Contains('\bepinex\interop\'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_InteropPhase Condition="'$(_InteropPhase)' == ''">Check</_InteropPhase>
+      <_InteropDirectory>$(InteropPath)</_InteropDirectory>
+      <_InteropDirectory Condition="'$(_InteropDirectory)' == '' and '@(_InteropHint)' != ''">@(_InteropHint->'%(RootDir)%(Directory)'->Distinct())</_InteropDirectory>
+      <_InteropRequired>$(InteropExpectedAssemblies)</_InteropRequired>
+      <_InteropRequired Condition="'$(InteropPath)' == ''">$(_InteropRequired)|@(_InteropHint->'%(Filename)%(Extension)', '|')</_InteropRequired>
+    </PropertyGroup>
+    <Exec Condition="'@(_InteropLoader)' != '' or '@(_InteropHint)' != ''"
+          Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildThisFileDirectory)Inspect.ps1&quot;"
+          EnvironmentVariables="UW_Phase=$(_InteropPhase);UW_Game=$(GamePath);UW_Data=$(GameDataPath);UW_Bep=$(BepInExPath);UW_Interop=$(_InteropDirectory);UW_Required=$(_InteropRequired);UW_Project=$(MSBuildProjectFullPath)"
+          StandardOutputImportance="High" />
+  </Target>
+</Project>

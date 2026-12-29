@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="Interop/Provenance.targets" />
+</Project>
