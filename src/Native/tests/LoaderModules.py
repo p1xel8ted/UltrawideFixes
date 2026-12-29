@@ -31,9 +31,22 @@ def check(root, bits):
     shutil.copyfile(root / "Empty.dll", root / "Empty.asi")
     other = root / "other"
     other.mkdir()
-    for name in ADDED:
+    steam = "steam_api64.dll" if bits == 64 else "steam_api.dll"
+    for name in (*ADDED, steam, "d3d9.dll", "d3d11.dll"):
         for folder in (root, other):
             shutil.copyfile(root / "Empty.dll", folder / name)
+    for names in ((), ("d3d11.dll",), ("d3d9.dll", "d3d11.dll", "opengl32.dll")):
+        subprocess.run([root / "LoaderHost.exe", steam, "adjacent", *names], cwd=root,
+                       check=True, timeout=15)
+        snapshot = (root / "Empty.log").read_text()
+        lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
+        expected = [f"Loader: {name}" for name in names]
+        expected.extend(["Window opened", "Steam: yes. Graphics libraries loaded: " + (", ".join(names) or "none"),
+                         "Mod loaded: Empty.asi"])
+        if lines != expected:
+            raise AssertionError(f"{bits}-bit unexpected snapshot: {snapshot}")
+        print(f"{bits}-bit {lines}")
+
     for name in ADDED:
         for mode in ("unloaded", "other", "system", "adjacent"):
             result = subprocess.run([root / "LoaderHost.exe", name, mode], cwd=root,
@@ -47,12 +60,14 @@ def check(root, bits):
             lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
             loaders = [line for line in lines if line.startswith("Loader:")]
             expected = [f"Loader: {name}"] if mode == "adjacent" else []
-            if (not any(line.startswith("Steam:") for line in lines) or loaders != expected or
+            graphics = [line for line in lines if line.startswith("Steam:")]
+            if (len(graphics) != 1 or not graphics[0].startswith("Steam: no. Graphics libraries loaded: ") or
+                    loaders != expected or
                     (expected and expected[0] not in snapshot.partition("Window opened")[0])):
                 raise AssertionError(f"{bits}-bit {name} {mode} unexpected snapshot")
             if any(c in snapshot for c in "\\/"):
                 raise AssertionError("Path in startup log")
-            print(f"{bits}-bit {name} {mode} -> {loaders or 'no Loader line'}")
+            print(f"{bits}-bit {name} {mode} -> {lines}")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cwchar>
+#include <cstring>
 #include <share.h>
 
 // Standalone tests use a scratch path without loading an ASI. Game fixes call StartLog.
@@ -53,12 +54,31 @@ static void Log(const char* format, ...)
     if (!g_sessionLog) fclose(file);
 }
 
+// Even one loaded graphics library cannot identify the active renderer.
+static void LogGraphicsLibraries()
+{
+    static LONG logged;
+    if (InterlockedExchange(&logged, 1)) return;
+
+    bool steam = GetModuleHandleA("steam_api64.dll") || GetModuleHandleA("steam_api.dll");
+    static const char* const graphics[] = { "d3d8.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll",
+        "ddraw.dll", "vulkan-1.dll", "opengl32.dll" };
+    char loaded[256] = {};
+    for (const char* library : graphics)
+    {
+        if (!GetModuleHandleA(library)) continue;
+        if (*loaded) strcat_s(loaded, ", ");
+        strcat_s(loaded, library);
+    }
+    Log("Steam: %s. Graphics libraries loaded: %s", steam ? "yes" : "no", *loaded ? loaded : "none");
+}
+
 // Only query already loaded modules. An identically named system DLL is common.
 // Some fixes check again after the window opens, when more DLLs may have loaded.
 static void LogLocalLoaders()
 {
     static const wchar_t* const loaders[] = { L"winmm.dll", L"dinput8.dll", L"version.dll", L"dsound.dll", L"winhttp.dll", L"wininet.dll",
-        L"d3d8.dll", L"d3d9.dll", L"d3d11.dll", L"d3d12.dll", L"ddraw.dll", L"dxgi.dll", L"opengl32.dll", L"xinput1_3.dll", L"xinput1_4.dll",
+        L"d3d8.dll", L"d3d9.dll", L"d3d10.dll", L"d3d11.dll", L"d3d12.dll", L"ddraw.dll", L"dxgi.dll", L"opengl32.dll", L"xinput1_3.dll", L"xinput1_4.dll",
         L"dinput.dll", L"xinput1_1.dll", L"xinput1_2.dll", L"xinput9_1_0.dll", L"xinputuap.dll" };
     static_assert(_countof(loaders) <= sizeof(LONG) * CHAR_BIT, "One reporting bit per loader");
     static volatile LONG reported;

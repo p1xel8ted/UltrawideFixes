@@ -14,7 +14,7 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 - `Build-Native.ps1` preprocesses the configured translation units and their active includes, including probe guards. List additional units in the project wrapper with `-Sources dllmain.cpp,Other.cpp`. Use unique file stems. The build uses the project's MinHook copy or MVCI's copy, preserving architecture, libraries, probe modes and assembly inputs.
 - An active `#include <NativeMidHook.h>` selects [pinned SafetyHook](MidHook/README.md). Only those builds need CMake and first-use downloads. Use a persistent owner and a live `NativeMidChange` descriptor with `adjust.Change()` in the same transaction as its prerequisites.
 - An active `#include <UnrealSlot.h>` selects the [isolated widget reader](Unreal/README.md). Supply `UnrealSlot.json` beside the project script. Missing or rejected capture evidence disables the reader with a build diagnostic. Gate its feature on `Reader::bind` and verify live object lifetime. Ordinary Unreal entry hooks require no SDK. Never copy generated headers into source.
-- The build checks active project code for StartLog and a display monitor. It runs loader inventory tests, a disposable loader host, and synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A missing startup or monitor call or failing test blocks output. Other migration warnings flag missing API calls. Source checks cannot establish that a game actually reaches each call.
+- The build checks active project code for StartLog, a graphics library snapshot and a display monitor. It runs loader inventory tests, a disposable loader host, and synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A missing startup or monitor call or failing test blocks output. Other migration warnings flag missing API calls. Source checks cannot establish that a game actually reaches each call.
 - The call test moves two matching functions, then redirects just the call. The second case must leave the dependent feature off and an unrelated feature working.
 - `tests/Graphics.cpp` checks graphics setup diagnostics on every build, including successful status codes, concurrent retries, the per-stage message limit and the caller's last error.
 - `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
@@ -23,6 +23,8 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 ## Startup logs
 
 Call `if (!StartLog(module)) return 0;` once on the startup thread with the ASI's `HMODULE`, before the first `Log`. Replace the old log path setup and deletion. Standalone fixes can include `../Native/NativeLog.h` and remove their local `Log` and `g_logPath`. Keep any game guards, privacy filters and INI setup.
+
+Call `LogWhatIsLoaded()` after the startup header or on the existing first window reading. Standalone fixes using `NativeLog.h` call `LogGraphicsLibraries()` on their startup thread or existing initialization callback. Keep game guards and timing intact. The shared helper logs once per fix. The build checks these calls and runs single, mixed and empty snapshots in its disposable loader host.
 
 An invalid module stops startup. A busy log or failed rotation only disables logging for this launch. Keep both `<stem>.log` and `<stem>.log.bak` (the previous session) out of packages.
 
@@ -46,13 +48,13 @@ The test runner scans the directory of the actual game executable on new install
 python -I -B src/Native/tests/loader_inventory.py "$exe" --loader "winmm.dll=$sha256"
 ```
 
-The inventory and startup log check the same names regardless of case, including `d3d8.dll`, `d3d12.dll`, `ddraw.dll`, `opengl32.dll` and `xinput1_4.dll`. Run `python -I -B src/Native/tests/LoaderModules.py` to check the startup log with disposable x86 and x64 hosts.
+The inventory and startup log check the same names regardless of case, including `d3d8.dll`, `d3d10.dll`, `d3d12.dll`, `ddraw.dll`, `opengl32.dll` and `xinput1_4.dll`. Run `python -I -B src/Native/tests/LoaderModules.py` to check the startup log with disposable x86 and x64 hosts.
 
 Both checks also cover `dinput.dll`, `xinput1_1.dll`, `xinput1_2.dll`, `xinput9_1_0.dll` and `xinputuap.dll`. A controller DLL name alone does not identify the loader. Only loaded copies beside the executable appear in the startup log.
 
 The inventory reads files beside the executable. `OK` means the reviewed name and bytes match. `EXTRA` means the same bytes appear under another name. `DIFFERENT` and `MISSING` concern expected files. Unidentified wrappers, links and unreadable files stay `UNKNOWN`. These findings are advisory. Leave the files alone and compare with the actual module log after launch.
 
-A `Loader:` line gives only the basename of a module loaded from beside the executable at the startup snapshot. System copies and later loads can be absent from these lines. The separate `Draws with:` line can include system libraries. A name alone does not establish a conflict.
+A `Loader:` line gives only the basename of a module loaded from beside the executable at the startup snapshot. System copies and later loads can be absent from these lines. The `Steam:` line lists detected graphics DLLs under `Graphics libraries loaded:` or says `none` when none of the checked names are present. This includes system copies and does not identify the active renderer. A name alone does not establish a conflict.
 
 For camera changes, include [projected effects](NativeDisplay.md#projected-effects) when the scene uses them.
 

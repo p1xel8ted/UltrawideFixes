@@ -13,6 +13,7 @@ static DWORD WINAPI Start(void* module)
     Log("LIVE A LIVE Ultrawide 0.1.0 " __DATE__ " " __TIME__);
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     LogGameAndSystem();
+    LogWhatIsLoaded();
     FindTargets(Targets.begin(), Targets.size());
     LogTargets(Targets.begin(), Targets.size());
     MH_STATUS status = MH_Initialize();

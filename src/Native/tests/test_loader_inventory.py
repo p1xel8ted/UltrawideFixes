@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import loader_inventory as inventory
 
 CONTROLLERS = ("DInput.Dll", "XInput1_1.DLL", "XInput1_2.dll", "XInput9_1_0.Dll", "XInputUAP.dLL")
-ADDED = CONTROLLERS + ("D3d12.DlL", "XInput1_4.dLL", "OpenGL32.Dll", "D3d8.DLL", "DDraw.dll")
+ADDED = CONTROLLERS + ("D3D10.DLL", "D3d12.DlL", "XInput1_4.dLL", "OpenGL32.Dll", "D3d8.DLL", "DDraw.dll")
 
 
 class LoaderInventory(unittest.TestCase):
@@ -47,8 +47,10 @@ class LoaderInventory(unittest.TestCase):
 
     def test_missing_baseline_still_lists_names_without_trusting_installed_bytes(self):
         (self.folder / "D3D8.dll").write_bytes(self.loader)
+        (self.folder / "D3D10.DLL").write_bytes(self.loader)
         self.assertEqual(self.run_cli().splitlines(), [
             "UNVERIFIED loader baseline unavailable",
+            "UNKNOWN D3D10.DLL (no reviewed bytes)",
             "UNKNOWN D3D8.dll (no reviewed bytes)",
             "UNKNOWN version.dll (no reviewed bytes)",
         ])

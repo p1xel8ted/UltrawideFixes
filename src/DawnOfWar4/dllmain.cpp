@@ -979,6 +979,7 @@ static int InitHook(const char* domainName)
 {
     int result = g_il2cppInit(domainName);
     monitor.start(monitorModule, L"UnityWndClass", Log);
+    LogGraphicsLibraries();
     if (LoadApi())
     {
         Log("Game code loaded");
