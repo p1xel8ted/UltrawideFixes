@@ -1,7 +1,8 @@
 // Compile the production installers and NativeFeature.h against a fake MinHook.
-// Synthetic addresses only. No game, target scan or real hook installation.
+// Scan only the synthetic image below. Never load the game or install hooks.
 #include <cassert>
 #include <fstream>
+#include <new>
 #include <string>
 #include "../dllmain.cpp"
 
@@ -17,7 +18,13 @@ static int Index(const Target& target)
     abort();
 }
 static const int firstLayout = Index(Place);
-static BYTE image[_countof(entries)];
+alignas(IMAGE_NT_HEADERS) static BYTE image[4096];
+static int HookIndex(void* at)
+{
+    for (int i = 0; i < _countof(entries); ++i)
+        if (entries[i]->at == at) return i;
+    abort();
+}
 struct HookState
 {
     void** original;
@@ -30,7 +37,7 @@ static float* OriginalEdge(unsigned int) { return nullptr; }
 
 MH_STATUS WINAPI MH_CreateHook(void* at, void* detour, void** original)
 {
-    int i = int((BYTE*)at - image);
+    int i = HookIndex(at);
     assert(i >= 0 && i < _countof(entries) && detour && original && !hooks[i].original);
     ++creates;
     hooks[i].original = original;
@@ -42,7 +49,7 @@ MH_STATUS WINAPI MH_CreateHook(void* at, void* detour, void** original)
 
 MH_STATUS WINAPI MH_EnableHook(void* at)
 {
-    int i = int((BYTE*)at - image);
+    int i = HookIndex(at);
     assert(hooks[i].original && !hooks[i].enabled);
     assert(!g_layoutReady && g_resolutionReady == (i >= firstLayout));
     // Width must not touch the sheet while layout is being installed.
@@ -54,7 +61,7 @@ MH_STATUS WINAPI MH_EnableHook(void* at)
 
 MH_STATUS WINAPI MH_RemoveHook(void* at)
 {
-    int i = int((BYTE*)at - image);
+    int i = HookIndex(at);
     assert(hooks[i].original && i > 0);
     ++removes;
     if (i == failRemove) return MH_ERROR_MEMORY_PROTECT;
@@ -121,6 +128,106 @@ static void Check(int failure = -1, int retained = -1)
     }
     printf("Enable failure: %s, removal failure: %s, removals: %d, intro preserved: PASS\n",
         failure < 0 ? "none" : entries[failure]->name, retained < 0 ? "none" : entries[retained]->name, removes);
+}
+
+// Keep this sample independent of the search patterns. Only the instructions and
+// data read by LayoutFields need to be present. Reset supplies unrelated targets.
+struct LayoutSample
+{
+    BYTE piece[73] = {
+        0x40, 0x53, 0x57, 0x48, 0x81, 0xEC, 0x88, 0, 0, 0, 0x48, 0x89, 0xB4, 0x24, 0x80, 0, 0, 0,
+        0x49, 0x8B, 0xF0, 0x48, 0x8B, 0xDA, 0x48, 0x8B, 0xF9, 0x45, 0x85, 0xC9, 0x75, 0x16,
+        0x48, 0x8B, 0x0D, 0, 0, 0, 0, 0x48, 0x81, 0xC1, 0x80, 0, 0, 0, 0xE8, 0, 0, 0, 0,
+        0x44, 0x8B, 0xC8, 0x48, 0x8B, 0x03, 0x41, 0x8B, 0xC9, 0x48, 0x89, 0x84, 0x24, 0xA0, 0, 0, 0, 0xE8, 0, 0, 0, 0
+    };
+    BYTE anchor[23] = {
+        0x48, 0x89, 0x5C, 0x24, 8, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x99, 0x78, 0x0E, 0, 0, 0x48, 0x8B, 3, 0x48, 0x8B, 0xCB
+    };
+    BYTE edge[43] = {
+        0x48, 0x89, 0x7C, 0x24, 0x18, 0x55, 0x48, 0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x63, 0xF9, 0xE8, 0, 0, 0, 0,
+        0x48, 0xC7, 0x45, 0xF0, 0, 0, 0, 0, 0xC7, 0x45, 0xF8, 0, 1, 1, 1, 0x48, 0x63, 0x50, 0x10, 0x83, 0xFA, 0x0C
+    };
+    BYTE settings[29] = {
+        0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 5, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x0F, 0x85, 0, 0, 0, 0, 0x65, 0x48, 0x8B, 4, 0x25, 0x58, 0, 0, 0
+    };
+    BYTE choice[22] = { 0x48, 0x8B, 5, 0, 0, 0, 0, 0x84, 0xC9, 0x48, 0x0F, 0x45, 5, 0, 0, 0, 0, 0x48, 0x89, 0x44, 0x24, 0x20 };
+    BYTE layout[34] = {
+        0x8B, 0x47, 8, 0xC1, 0xE8, 0x1C, 0x0F, 0x28, 0xC3, 0x0F, 0x28, 0xCA, 0xF3, 0x0F, 0x58, 6,
+        0xF3, 0x0F, 0x58, 0x4E, 4, 0x48, 0x8B, 0xB4, 0x24, 0x80, 0, 0, 0, 0xF3, 0x0F, 0x11, 0x5F, 0x18
+    };
+    BYTE storage[40] = {
+        0x4C, 0x8D, 4, 0x7F, 0x48, 0x89, 0x4B, 8, 0x49, 0xC1, 0xE0, 4, 0x33, 0xD2, 0x89, 0x7B, 0x10, 0x89, 0x7B, 0x14,
+        0x88, 0x43, 0x18, 0xE8, 0, 0, 0, 0, 0x48, 0x8B, 0xC3, 0x48, 0x8B, 0x5C, 0x24, 0x50, 0x48, 0x89, 0x46, 0x18
+    };
+    BYTE pen[22] = { 0x49, 0x8B, 0x40, 8, 0x48, 0x8B, 0xCE, 0xF3, 0x41, 0x0F, 0x10, 0x40, 0x20, 0xF3, 0x41, 0x0F, 0x58, 0x40, 8, 0x49, 0x89, 0 };
+    BYTE* owner = nullptr;
+    float narrow[4] = {1920, 1080, 960, 540};
+    float wide[4] = {2560, 1080, 1280, 540};
+};
+
+static void PointTo(BYTE* operand, void* destination)
+{
+    LONG delta = LONG((BYTE*)destination - (operand + 4));
+    memcpy(operand, &delta, sizeof(delta));
+}
+
+static void CheckLayoutTargets(LayoutSample& sample, bool redirected)
+{
+    Reset();
+    auto* dos = (IMAGE_DOS_HEADER*)image;
+    dos->e_lfanew = 0x80;
+    auto* headers = (IMAGE_NT_HEADERS*)(image + dos->e_lfanew);
+    headers->OptionalHeader.SizeOfImage = sizeof(image);
+    headers->FileHeader.SizeOfOptionalHeader = sizeof(headers->OptionalHeader);
+    headers->FileHeader.NumberOfSections = 2;
+    auto* sections = IMAGE_FIRST_SECTION(headers);
+    sections[0].VirtualAddress = DWORD((BYTE*)&sample - image);
+    sections[0].Misc.VirtualSize = offsetof(LayoutSample, owner);
+    sections[0].Characteristics = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
+    sections[1].VirtualAddress = sections[0].VirtualAddress + sections[0].Misc.VirtualSize;
+    sections[1].Misc.VirtualSize = sizeof(sample) - offsetof(LayoutSample, owner);
+    sections[1].Characteristics = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
+
+    auto& piece = OtherPlaces[0].target;
+    Target* fields[] = { &piece, &TopAnchor, &SheetChoice, &PieceLayout, &TextStorage, &PenPosition };
+    FindTargets(fields, _countof(fields));
+    for (auto* field : fields) assert(Found(*field));
+    assert(piece.at == sample.piece && TopAnchor.at == sample.anchor);
+    assert(AddressIn(piece, 47) == (redirected ? sample.settings : sample.anchor));
+    assert(InstallResolution(true, 3440, 1440));
+    bool valid = LayoutFields();
+    assert(valid == !redirected);
+    if (valid)
+    {
+        assert(Found(EdgeOffset) && EdgeOffset.at == sample.edge);
+        assert(Found(Settings) && Settings.at == sample.settings);
+    }
+    InstallLayout(valid);
+    assert(g_layoutReady == valid && creates == (valid ? _countof(entries) : firstLayout));
+    assert(g_resolutionReady && g_nativeOn);
+    // Only call the width hook if layout is off. FitSheet would run the sample code.
+    if (!valid) assert(SlotWidthHook(NativeSlot) == 3440 && SlotHeightHook(NativeSlot) == 1440);
+}
+
+static void CheckAnchorCall()
+{
+    static_assert(sizeof(LayoutSample) <= 1024, "Leave room for both copies");
+    auto* original = new (image + 1024) LayoutSample;
+    PointTo(original->piece + 35, &original->owner);
+    PointTo(original->piece + 47, original->anchor);
+    PointTo(original->piece + 69, original->edge);
+    PointTo(original->edge + 17, original->settings);
+    PointTo(original->choice + 3, original->narrow);
+    PointTo(original->choice + 13, original->wide);
+    CheckLayoutTargets(*original, false);
+    auto* moved = new (image + 2048) LayoutSample(*original);
+    CheckLayoutTargets(*moved, false);
+    puts("Layout scan and installation at original and relocated addresses: PASS");
+
+    // The caller and anchor still match once each, but the call now reaches settings.
+    PointTo(moved->piece + 47, moved->settings);
+    CheckLayoutTargets(*moved, true);
+    puts("Unique matches with wrong anchor call, no layout hooks, resolution preserved: PASS");
 }
 
 // Use the same layout code as the real hooks, with a private sheet width
@@ -251,5 +358,6 @@ int main()
     InstallLayout(true);
     assert(!g_layoutReady && !g_sheetSiteCount && creates == firstLayout);
     puts("Invalid fields, missing anchor tables, ambiguous resolution and missing layout target: PASS");
+    CheckAnchorCall();
     CheckDisplay();
 }
