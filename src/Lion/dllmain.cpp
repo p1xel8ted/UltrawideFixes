@@ -7,6 +7,7 @@
 #include "Projection.h"
 #include "MeterLayout.h"
 #include "SelectionLayout.h"
+#include "PauseLayout.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -39,6 +40,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     frame.viewport = { double(after.left), double(after.top), after.width(), after.height() };
     Meters::Fit(static_cast<BYTE*>(player), frame);
     Selection::Fit(static_cast<BYTE*>(player), frame);
+    PauseLayout::Fit(static_cast<BYTE*>(player), frame);
     static thread_local bool expanded;
     if (display.report(frame, Log) || expanded != changed)
     {
@@ -185,7 +187,7 @@ static DWORD WINAPI Start(void* module)
 {
     if (!Offline() || !StartLog((HMODULE)module)) return 0;
     g_base = (BYTE*)GetModuleHandleW(nullptr);
-    Log("2XKO Offline 0.1.0 " __DATE__ " " __TIME__);
+    Log("2XKO Offline 0.1.0 Release " __DATE__ " " __TIME__);
     LogGameAndSystem();
     char verifiedHash[65]{};
     if (!MatchingGame(verifiedHash))
@@ -194,6 +196,7 @@ static DWORD WINAPI Start(void* module)
         return 0;
     }
 
+    Log("Verified the original Windows 1.3.3 game and offline mode.");
     // The shipping .text section isn't readable as a whole. Locate the
     // two adjacent unwind records in .pdata, then check the live function
     // only after the game has made it executable in normal rendering.

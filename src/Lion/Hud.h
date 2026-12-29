@@ -19,6 +19,70 @@ namespace Lion
         return (width * layoutHeight + (layoutHeight == 1080 ? 960 : 1919)) / 1920;
     }
 
+    struct Padding
+    {
+        float left, top, right, bottom;
+    };
+    static_assert(sizeof(Padding) == 16);
+
+    inline Padding ControlPadding(int height)
+    {
+        const auto inset = (height - 1080) * 0.5f;
+        return { 0, inset, 0, inset };
+    }
+
+    inline bool Same(Padding a, Padding b)
+    {
+        return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+    }
+
+    struct Scale
+    {
+        double x = 1, y = 1;
+    };
+    static_assert(sizeof(Scale) == 16);
+
+    inline bool Same(Scale a, Scale b)
+    {
+        return a.x == b.x && a.y == b.y;
+    }
+
+    inline bool BackdropScale(NativeDisplay::Rect client, Scale& result)
+    {
+        const auto area = client.fit(Aspect);
+        if (!area.valid() || client.width < 320 || client.height < 180 ||
+            client.aspect() < 1 || client.aspect() > 8) return false;
+        result = { client.width / area.width, client.height / area.height };
+        return true;
+    }
+
+    struct Backdrop
+    {
+        Scale scale;
+        uint8_t clip = 0;
+    };
+
+    inline bool Same(Backdrop a, Backdrop b)
+    {
+        return a.clip == b.clip && Same(a.scale, b.scale);
+    }
+
+    enum class Result { Applied, Restored, Incomplete };
+
+    // The two layers have separate setters. A setter can fail after changing
+    // just the scale, so restore the rejected layer too.
+    template<class Apply>
+    Result SetBackdrops(Backdrop blur, Backdrop bg, Backdrop desired, Apply apply)
+    {
+        if (!apply(true, desired))
+        {
+            return apply(true, blur) ? Result::Restored : Result::Incomplete;
+        }
+        if (apply(false, desired)) return Result::Applied;
+        const bool restored = apply(false, bg);
+        return apply(true, blur) && restored ? Result::Restored : Result::Incomplete;
+    }
+
     // UE 5.4 FAnchors uses two double-precision vectors.
     struct Anchors
     {

@@ -2,7 +2,7 @@
 
 This x64 ASI targets the original Windows 1.3.3 executable (Unreal 5.4.4). It activates only with the game's disconnected mode argument and a matching executable SHA-256. Launch through OfflineLauncher. The game must already be set up for offline play.
 
-Run `./build.ps1` in PowerShell 7 to build `bin/Lion.Ultrawide.asi`. The selection screens and meter layout need the matching [Unreal widget SDK](../Native/Unreal/README.md) identified in `UnrealSlot.json` at build time. If validation fails, the build keeps the camera fix and the log reports why the widget reader is disabled. Run `./Test-Projection.ps1` for the projection and layout tests. Neither command starts the game. The log uses the ASI name and sits beside it.
+Run `./build.ps1` in PowerShell 7 to build `bin/Lion.Ultrawide.asi`. The selection screens, Training pause menu and meter layout need the matching [Unreal widget SDK](../Native/Unreal/README.md) identified in `UnrealSlot.json` at build time. If validation fails, the build keeps the camera fix and the log reports why the widget reader is disabled. Run `./Test-Projection.ps1` for the projection and layout tests. Neither command starts the game. The log uses the ASI name and sits beside it.
 
 ## Framing
 
@@ -14,9 +14,15 @@ Only the scene renderer gets the expanded rectangle. The camera-mounted health b
 
 In `PregameContent`, two world-space widgets draw the background and the controls. Each has a 1920×1080 size box. The game chooses the render target size separately, so a 1920×1200 window starts with 2133×1200 targets.
 
-On taller landscape screens, the fix keeps each width and extends the height of both the layout and the render targets. This keeps the grids and prompts at their original scale. It hides the bottom screen-shake mask while the taller layout is active. Resizing to 16:9 restores the mask and the original proportions. The dark footer under the button prompts is also present at 16:9.
+On taller landscape screens, the fix extends both layouts and render targets vertically and hides the bottom screen-shake mask. Equal padding above and below the foreground controls keeps the grids and prompts centered in a 1920×1080 area. At 1920×1200 the padding is 60 units on each side. The background and transition cover remain outside this padded area. Resizing to 16:9 clears the padding and restores the mask and original proportions.
 
-For a new build, check both widget trees, the mask mesh and material, and the signatures of `SetDrawSize`, `SetHeightOverride` and `SetActorHiddenInGame`. Compare both grids and the stage transition at 16:10 and 16:9.
+For a new build, check both widget trees, the mask mesh and material, and the signatures of `SetDrawSize`, `SetHeightOverride`, `USizeBoxSlot::SetPadding` and `SetActorHiddenInGame`. Compare both grids and the stage transition at 16:10 and 16:9.
+
+## Training pause menu
+
+The primary layout clips the menu to 16:9. The fix follows the active Training menu to its background blur and tinted border. It scales just those two layers around their center and gives each its own clipping bounds. The buttons, labels and input targets keep their original layout. Returning to 16:9 restores the original scale and clipping.
+
+When updating, verify the active menu stack, the two fill slots, their pivots and the signatures of `UWidget::SetRenderScale` and `UWidget::SetClipping`. Resize with the menu open and reopen it after resuming play. Check the areas outside the HUD for exposed stage detail.
 
 ## Gameplay HUD
 

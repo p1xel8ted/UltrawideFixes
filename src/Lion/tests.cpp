@@ -35,20 +35,22 @@ static void CheckUnchanged(Projection data)
     CHECK(std::memcmp(&before, &data, sizeof(data)) == 0);
 }
 
-static void CheckExpansion(int width, int height, Rect box)
+static void CheckExpansion(int width, int height, Rect box, double orthoAspect = Aspect)
 {
     auto data = Stock(width, height, box);
+    data.ortho[1][1] = data.ortho[0][0] * orthoAspect;
     const auto before = data;
     CHECK(Expand(data));
     CHECK(!data.constrained.left && !data.constrained.top);
     CHECK(data.constrained.right == width && data.constrained.bottom == height);
     const double ratio = double(width) / height;
-    const double sx = ratio > Aspect ? Aspect / ratio : 1;
-    const double sy = ratio < Aspect ? ratio / Aspect : 1;
     for (bool perspective : { true, false })
     {
         const auto old = perspective ? before.perspective : before.ortho;
         const auto now = perspective ? data.perspective : data.ortho;
+        const double original = perspective ? Aspect : orthoAspect;
+        const double sx = ratio > Aspect ? original / ratio : 1;
+        const double sy = ratio < Aspect ? ratio / original : 1;
         CHECK(std::abs(now[0][0] * width - now[1][1] * height) < 1e-9);
         for (int row = 0; row < 4; ++row)
         {
@@ -60,8 +62,61 @@ static void CheckExpansion(int width, int height, Rect box)
     CheckUnchanged(data);
 }
 
+static void CheckPause()
+{
+    const Backdrop wide{{3, 1}, 2}, tall{{1, 10.0 / 9}, 2};
+    CHECK(!Same(wide, Backdrop{wide.scale, 0}));
+    for (int reject : {0, 1, 2, 3})
+    {
+        Backdrop blur = wide, bg{};
+        int calls = 0;
+        const auto result = SetBackdrops(blur, bg, tall, [&](bool first, Backdrop value) {
+            auto& layer = first ? blur : bg;
+            ++calls;
+            layer.scale = value.scale;
+            if ((calls == 1 && reject == 1) || (calls == 2 && reject >= 2) ||
+                (calls == 3 && reject == 3)) return false;
+            layer.clip = value.clip;
+            return true;
+        });
+        if (!reject)
+        {
+            CHECK(result == Result::Applied && Same(blur, tall) && Same(bg, tall));
+        }
+        else
+        {
+            CHECK(calls == (reject == 1 ? 2 : 4));
+            CHECK(result == (reject == 3 ? Result::Incomplete : Result::Restored));
+            CHECK(Same(blur, wide));
+            if (reject != 3) CHECK(Same(bg, {}));
+        }
+    }
+}
+
 static void CheckHud()
 {
+    CHECK(Same(ControlPadding(1080), {}));
+    CHECK(Same(ControlPadding(1200), { 0, 60, 0, 60 }));
+    CHECK(Same(ControlPadding(1201), { 0, 60.5f, 0, 60.5f }));
+    Scale scale;
+    for (const NativeDisplay::Rect client : {
+        NativeDisplay::Rect{0, 0, 3200, 600}, {0, 0, 3200, 900}, {0, 0, 3440, 1440},
+        {0, 0, 1920, 1080}, {0, 0, 1920, 1200}, {0, 0, 1919, 1200}, {0, 0, 1920, 1080}})
+    {
+        const auto controls = client.fit(Aspect);
+        CHECK(BackdropScale(client, scale));
+        CHECK(std::abs(controls.width * scale.x - client.width) < 1e-9);
+        CHECK(std::abs(controls.height * scale.y - client.height) < 1e-9);
+        CHECK(scale.x == 1 || scale.y == 1);
+        const int selection = SelectionHeight(client);
+        const auto pad = ControlPadding(selection);
+        CHECK(selection - pad.top - pad.bottom == 1080 && pad.top == pad.bottom);
+    }
+    CHECK(Same(scale, {}));
+    CHECK(!BackdropScale({}, scale));
+    CHECK(!BackdropScale({0, 0, 800, 1200}, scale));
+    CHECK(!BackdropScale({0, 0, 1920, 0}, scale));
+    CHECK(Same(scale, {}));
     CHECK(SelectionHeight({192, 108, 1920, 1200}) == 1200);
     CHECK(SelectionHeight({0, 0, 2560, 1600}) == 1200);
     CHECK(SelectionHeight({0, 0, 1920, 1201}) == 1201);
@@ -69,7 +124,15 @@ static void CheckHud()
     CHECK(SelectionHeight({0, 0, 1920, 1080}) == 1080);
     CHECK(SelectionHeight({0, 0, 1440, 1080}) == 1440);
     CHECK(!SelectionHeight({0, 0, 0, 1200}));
+    CHECK(!SelectionHeight({0, 0, 319, 200}));
+    CHECK(!SelectionHeight({0, 0, 320, 179}));
     CHECK(SelectionHeight({0, 0, 800, 1200}) == 1080);
+    // An odd client width must still cover the last row. Restore the stock
+    // target by rounding to the nearest pixel when the window widens.
+    const int extended = SelectionHeight({0, 0, 1919, 1200});
+    CHECK(extended == 1201);
+    CHECK(DrawHeight(2133, extended) == 1335);
+    CHECK(DrawHeight(2134, 1080) == 1200);
     CHECK(DrawHeight(2133, 1200) == 1334);
     CHECK(DrawHeight(2133, 1080) == 1200);
     CHECK(DrawHeight(1920, 1200) == 1200);
@@ -91,6 +154,9 @@ static void CheckHud()
     CHECK(!CanAdjust(wide, current));
     resize(3440, 1440, 440.0 / 3440, 0);
     resize(1920, 1200, 0, 0.05);
+    const auto tall = current;
+    CHECK(MeterAnchors({ -320, 75, 1920, 1200 }, current));
+    CHECK(Same(current, tall));
     resize(1920, 1080, 0, 0);
     CHECK(Same(current, Anchors{}));
     resize(3200, 600, 1.0 / 3, 0);
@@ -109,6 +175,8 @@ static void CheckHud()
     CHECK(!MeterAnchors({ 0, 0, 3200, 0 }, current));
     CHECK(!MeterAnchors({ 0, 0, -1, 600 }, current));
     CHECK(!MeterAnchors({ 0, 0, nan, 600 }, current));
+    CHECK(!MeterAnchors({ 0, 0, 3200, std::numeric_limits<double>::infinity() }, current));
+    CHECK(Same(current, wide));
 }
 
 int main()
@@ -119,6 +187,9 @@ int main()
     CheckUnchanged(Stock(3200, 900, { 0, 0, 1600, 900 }));
     CheckUnchanged(Stock(3200, 900, { 1000, 0, 2200, 900 }));
     CheckUnchanged(Stock(3200, 900, { 960, 90, 2240, 810 }));
+    CheckUnchanged(Stock(1920, 1200, { 0, 62, 1920, 1142 }));
+    CheckUnchanged(Stock(1920, 1200, { -1, 60, 1920, 1140 }));
+    CheckUnchanged(Stock(3200, 900, { 2400, 0, 800, 900 }));
     auto bad = Stock(3200, 900, { 800, 0, 2400, 900 });
     bad.perspective[0][0] = std::numeric_limits<double>::quiet_NaN();
     CheckUnchanged(bad);
@@ -131,6 +202,10 @@ int main()
     CheckExpansion(3440, 1440, { 440, 0, 3000, 1440 });
     CheckExpansion(1920, 1200, { 0, 60, 1920, 1140 });
     CheckExpansion(1920, 1201, { 0, 61, 1920, 1141 });
+    // Rounding just one projection must not distort fighters as the two blend.
+    CheckExpansion(3200, 600, { 1067, 0, 2133, 600 }, 1066.0 / 600);
+    CheckExpansion(1921, 1200, { 0, 60, 1921, 1140 }, 1921.0 / 1080);
     CheckHud();
+    CheckPause();
     std::puts("Lion projection and HUD tests passed.");
 }

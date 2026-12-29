@@ -112,6 +112,40 @@ namespace Selection
 
     static bool Hidden(BYTE* mask) { return (Read<BYTE>(mask, 0x58) & 0x80) != 0; }
 
+    // Put the original 1080-unit controls inside the taller foreground.
+    // The background and the transition cover are outside this slot.
+    static bool FitControls(Plane front, int height)
+    {
+        auto panel = Child(front.box, "Overlay", "SizeBoxSlot");
+        if (!panel || !Named(Child(panel, "CommonActivatableWidgetSwitcher", "OverlaySlot"),
+            "MainWidgetSwitcher")) return false;
+        auto slot = Slot(panel, "Overlay", "SizeBoxSlot");
+        if (!slot || Ref(slot, 0x28) != front.box || Read<WORD>(slot, 0x58) != 0 ||
+            Ref(Ref(slot, 0), 0x268) != g_base + 0x13C0A50) return false;
+
+        static thread_local int owner;
+        static thread_local Lion::Padding last{};
+        const int index = Read<int>(slot, 0xC);
+        const auto current = Read<Lion::Padding>(slot, 0x38);
+        if (!Lion::Same(current, {}) && (owner != index || !Lion::Same(current, last))) return false;
+        const auto desired = Lion::ControlPadding(height);
+        if (Lion::Same(current, desired)) return true;
+        auto setter = Setter(Ref(slot, 0x10), "SetPadding", sizeof(desired), 0x31B8C90);
+        if (!setter) return false;
+        auto args = desired;
+        reinterpret_cast<ProcessEvent>(g_base + 0x13C0A50)(slot, setter, &args);
+        if (!Lion::Same(Read<Lion::Padding>(slot, 0x38), desired))
+        {
+            Log("Selection controls did not accept the vertical padding.");
+            return false;
+        }
+        owner = index;
+        last = desired;
+        Log("Selection controls keep 1920x1080 with %.1f units above and below, previously %.1f.",
+            desired.top, current.top);
+        return true;
+    }
+
     static bool Apply(Layout layout, int width, int height, int previous)
     {
         auto mask = layout.mask;
@@ -190,6 +224,12 @@ namespace Selection
                 width, Lion::DrawHeight(width, height),
                 height == 1080 ? "restored" : "hidden");
         }
-        frame.menu = NativeDisplay::fitted(frame.client, {0, 0, 1920, double(height)});
+        const bool fitted = FitControls(layout.front, height);
+        if (!fitted && !reported)
+        {
+            Log("Selection controls left in the game's layout. The foreground slot did not match.");
+            reported = true;
+        }
+        frame.menu = NativeDisplay::fitted(frame.client, {0, 0, 1920, fitted ? 1080.0 : double(height)});
     }
 }

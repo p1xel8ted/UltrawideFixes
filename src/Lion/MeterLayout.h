@@ -73,6 +73,20 @@ namespace LionUI
     }
 
     using ProcessEvent = void (*)(void*, void*, void*);
+
+    static BYTE* GameManager(BYTE* player)
+    {
+        auto instance = Ref(Ref(player, 0x78), 0x80);
+        if (!Is(instance, "LionGameInstanceBP_C")) return nullptr;
+        auto game = Ref(instance, 0x220);
+        if (!Is(game, "LionGame")) return nullptr;
+        auto tick = Ref(game, 0xD8);
+        if (!Live(tick)) return nullptr;
+        auto manager = Ref(tick, 0x28);
+        if (!Is(manager, "LionGameManagerBP_C") || !Ref(player, 0x30) ||
+            Ref(manager, 0x738) != Ref(player, 0x30)) return nullptr;
+        return manager;
+    }
 }
 
 namespace Meters
@@ -89,15 +103,9 @@ namespace Meters
     // canvas. Keep the sibling overlays and the camera-mounted HUD separate.
     static BYTE* MeterSlot(BYTE* player)
     {
+        auto manager = GameManager(player);
+        if (!manager) return nullptr;
         auto instance = Ref(Ref(player, 0x78), 0x80);
-        if (!Is(instance, "LionGameInstanceBP_C")) return nullptr;
-        auto game = Ref(instance, 0x220);
-        if (!Is(game, "LionGame")) return nullptr;
-        auto tick = Ref(game, 0xD8);
-        if (!Live(tick)) return nullptr;
-        auto manager = Ref(tick, 0x28);
-        if (!Is(manager, "LionGameManagerBP_C") || !Ref(player, 0x30) ||
-            Ref(manager, 0x738) != Ref(player, 0x30)) return nullptr;
         auto hud = Ref(manager, 0xCD8);
         if (!Is(hud, "MainGameplayHUDForeground_C") || Ref(hud, 0x20) != instance) return nullptr;
 
