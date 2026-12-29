@@ -1,0 +1,16 @@
+<Project>
+  <!-- Check the intermediate DLL before a normal build writes to the game's plugin folder. -->
+  <Target Name="CheckManagedFix" BeforeTargets="CopyFilesToOutputDirectory"
+          Condition="'$(MSBuildProjectExtension)' == '.csproj' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and '$(SkipCompilerExecution)' != 'true'">
+    <PropertyGroup>
+      <_FixTests>$(MSBuildThisFileDirectory)../tests</_FixTests>
+      <_GameLibs Condition="'$(StrippedLibs)' != ''">$(StrippedLibs)/.</_GameLibs>
+      <_FixSources>$(IntermediateOutputPath)$(MSBuildProjectName).fix-sources.txt</_FixSources>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_FixSources)" Lines="@(Compile->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_FixSources)" />
+    </ItemGroup>
+    <Exec Command="pwsh -NoProfile -NonInteractive -File &quot;$(_FixTests)/Test-ManagedFix.ps1&quot; -PluginPath &quot;@(IntermediateAssembly->'%(FullPath)')&quot; -ProjectFile &quot;$(MSBuildProjectFullPath)&quot; -Sources &quot;$(_FixSources)&quot; -ProjectVersion &quot;$(Version)&quot; -Fixture &quot;$(SavedResolutionTest)&quot; -Libs &quot;$(_GameLibs)&quot;" />
+  </Target>
+</Project>
