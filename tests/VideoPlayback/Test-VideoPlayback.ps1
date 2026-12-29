@@ -12,18 +12,26 @@ $ErrorActionPreference = 'Stop'
 $known = 'Constance', 'ArkhamHorrorMothersEmbrace', 'ByeSweetCarole', 'TinyTerrysTurboTrip'
 $src = Get-Item -LiteralPath "$PSScriptRoot/../../src"
 
+# A synced folder can carry ReparsePoint without redirecting anywhere.
+# Skip actual links, and prune generated trees before reading any source.
+function Get-PlaybackSources([IO.DirectoryInfo]$Folder) {
+    foreach ($file in $Folder.EnumerateFiles('*.cs')) {
+        if (!$file.LinkTarget) { $file }
+    }
+    foreach ($child in $Folder.EnumerateDirectories()) {
+        if ($child.Name -in 'libs','obj','bin','game_code','decompiled_code' -or $child.LinkTarget) { continue }
+        Get-PlaybackSources $child
+    }
+}
+
 function Find-PlaybackHook([string]$Name) {
     $folder = $src.GetDirectories() | Where-Object Name -eq $Name
-    if (!$folder -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    if (!$folder -or $folder.LinkTarget) {
         throw "Expected a game folder under src: $Name"
     }
     $info = [ordered]@{game=$folder.Name; applicable=($Name -in $known); sourceSha256=$null; source=$null; line=0; status='none'}
-    $options = [IO.EnumerationOptions]@{
-        RecurseSubdirectories=$true; IgnoreInaccessible=$false; AttributesToSkip=[IO.FileAttributes]::ReparsePoint
-    }
-    $candidates = foreach ($file in $folder.EnumerateFiles('*.cs', $options)) {
+    $candidates = foreach ($file in (Get-PlaybackSources $folder)) {
         $relative = [IO.Path]::GetRelativePath($src.Parent.FullName, $file.FullName).Replace('\','/')
-        if ($relative -match '/(libs|obj|bin|game_code|decompiled_code)/') { continue }
         $bytes = [IO.File]::ReadAllBytes($file.FullName)
         $source = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xfeff)
         if ($source -cnotmatch 'VideoPlayer') { continue }

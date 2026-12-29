@@ -41,9 +41,12 @@ def execute(plan, fix, shell, trial, out):
 
     ps = [shell, "-NoProfile", "-NonInteractive", "-File"]
     video = ps + [TESTS / "VideoPlayback/Test-VideoPlayback.ps1", "-Game", project]
-    info = json.loads(check("discovery", video + ["-Discover"]))
-    if results["discovery"] or info["game"] != project:
-        raise ValueError("Cannot identify playback hooks.")
+    discovery = check("discovery", video + ["-Discover"])
+    if results["discovery"]:
+        raise ValueError(f"Cannot inspect {project} playback hooks. See {out / 'discovery.txt'}.")
+    info = json.loads(discovery)
+    if info["game"] != project:
+        raise ValueError("Playback discovery examined a different project.")
     cases = {}
     isolated_height = False
     if project in GAMES:
