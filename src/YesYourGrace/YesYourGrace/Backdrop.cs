@@ -1,6 +1,5 @@
 namespace YesYourGrace;
 
-// Use the game's own layers for the title and throne room. Other scenes retain their original edge treatment.
 internal sealed class Backdrop : MonoBehaviour
 {
     private Camera _camera;
@@ -8,7 +7,7 @@ internal sealed class Backdrop : MonoBehaviour
     private OpeningTutorial _opening;
     private Material _material;
     private float _halfWidth;
-    private bool _openSky;
+    private bool _openSky, _darkEdges;
     private float _floor;
     internal float OriginalSize { get; private set; }
     private int _width, _height;
@@ -22,6 +21,8 @@ internal sealed class Backdrop : MonoBehaviour
             "Mountains" => 3.59f,  // 718 pixels
             _ => 3.2f             // 640 pixels
         };
+        // The turn transition and ritual vignette both end in opaque black.
+        _darkEdges = gameObject.scene.name is "TurnAdvance" or "TheRitual";
         switch (gameObject.scene.name)
         {
             case "MainMenu":
@@ -43,21 +44,22 @@ internal sealed class Backdrop : MonoBehaviour
             return;
         }
         _material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        if (_darkEdges) _material.color = Color.black;
     }
 
     private void Start()
     {
         var scene = gameObject.scene;
-        if (scene.name is not ("MainMenu" or "ThroneRoom")) return;
-        var geometry = scene.GetRootGameObjects().FirstOrDefault(obj => obj.name == "_SetGeometry");
+        if (_darkEdges || scene.name is "SetUpNewGame" or "MapGUI" or "CharactersScene") return;
+        var root = scene.name == "GUIScene" ? "ThroneRoom" : "_SetGeometry";
+        var geometry = scene.GetRootGameObjects().FirstOrDefault(obj => obj.name == root);
         if (!geometry)
         {
             Plugin.Warn($"Could not find the scenery in {scene.name}.");
             return;
         }
-        _scenery = new Scenery(geometry.transform, scene.name == "MainMenu");
+        _scenery = new Scenery(geometry.transform, scene.name, _halfWidth);
         if (scene.name == "ThroneRoom") _opening = new OpeningTutorial(geometry.transform.Find("ThroneRoomNight"));
-        Plugin.Info($"Extending {scene.name} with its own scenery.");
     }
 
     private void OnDestroy()
@@ -128,28 +130,33 @@ internal sealed class Backdrop : MonoBehaviour
             Plugin.Info($"{gameObject.scene.name} draws {_width}x{_height} at orthographic size {OriginalSize:F3} adjusted to {_camera.orthographicSize:F3}. " +
                         $"The painting spans x {left * _width:F0} to {right * _width:F0} and y {bottom * _height:F0} to {top * _height:F0}.");
         }
-        if (right <= left || top <= bottom || (left < 0.0001f && right > 0.9999f && bottom < 0.0001f)) return;
+        if (_scenery == null && !_darkEdges) return;
+        if (right <= left || top <= bottom) return;
+        var fillSides = _darkEdges && (left > 0f || right < 1f);
+        if (!fillSides && bottom <= 0f && top >= 1f) return;
 
-        if (_scenery != null && bottom <= 0f && top >= 1f) return;
-
-        // Crop before downsampling so empty pixels outside the artwork cannot bleed into the edges.
-        var small = RenderTexture.GetTemporary(96, 54, 0, source.format);
-        small.filterMode = FilterMode.Bilinear;
-        small.wrapMode = TextureWrapMode.Clamp;
+        // Only taller windows need the original soft fill above and below the painting.
+        RenderTexture small = null;
         GL.PushMatrix();
         try
         {
-            Graphics.Blit(source, small, new Vector2(right - left, top - bottom), new Vector2(left, bottom));
+            if (!_darkEdges)
+            {
+                small = RenderTexture.GetTemporary(96, 54, 0, source.format);
+                small.filterMode = FilterMode.Bilinear;
+                small.wrapMode = TextureWrapMode.Clamp;
+                Graphics.Blit(source, small, new Vector2(right - left, top - bottom), new Vector2(left, bottom));
+            }
             Graphics.SetRenderTarget(destination);
             GL.LoadOrtho();
-            _material.mainTexture = small;
+            _material.mainTexture = _darkEdges ? Texture2D.whiteTexture : small;
             if (!_material.SetPass(0)) return;
             GL.Begin(GL.QUADS);
-            if (_scenery == null && left > 0f)
+            if (_darkEdges && left > 0f)
             {
                 Strip(left, bottom, left, top, 0f, 0f, 0f, 1f, -left, 0f, 0.25f, 0f);
             }
-            if (_scenery == null && right < 1f)
+            if (_darkEdges && right < 1f)
             {
                 Strip(right, top, right, bottom, 1f, 1f, 1f, 0f, 1f - right, 0f, -0.25f, 0f);
             }
@@ -167,7 +174,7 @@ internal sealed class Backdrop : MonoBehaviour
         {
             GL.PopMatrix();
             _material.mainTexture = null;
-            RenderTexture.ReleaseTemporary(small);
+            if (small) RenderTexture.ReleaseTemporary(small);
             Graphics.SetRenderTarget(destination);
         }
     }
