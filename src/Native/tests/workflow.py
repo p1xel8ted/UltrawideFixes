@@ -79,7 +79,7 @@ def guarded_mvci(root):
 
 def checked_build(project, bits):
     output = run("pwsh", "-NoProfile", "-File", project / "build.ps1")
-    for check in ("Native loader checks", "Native call destination checks", "Native log recovery"):
+    for check in ("Native loader checks", "Native call destination checks", "Native graphics diagnostics", "Native log recovery"):
         assert output.count(f"{check} passed") == 1, check
         assert f"{check} passed ({bits}-bit)" in output, check
     return output
@@ -189,6 +189,11 @@ extern "C" __declspec(dllexport) bool TryInstall(Target& target) {
     assert not record.exists()
     game.write_text(original)
     assert "UMG slot" not in checked_build(project, 64) and asi.exists() and not notice.exists()
+    graphics = root / "Native/tests/Graphics.cpp"
+    graphics.write_text('#include <cstdio>\nint main() { puts("simulated graphics failure"); return 1; }\n')
+    failure = run(*build, fails=True)
+    assert "simulated graphics failure" in failure and "checks or compilation failed" in failure
+    assert not asi.exists() and not record.exists()
 
 
 if __name__ == "__main__":
