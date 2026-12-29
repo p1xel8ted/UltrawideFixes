@@ -49,7 +49,17 @@ public class Plugin : BasePlugin
         SceneManager.sceneLoaded += (UnityAction<Scene, LoadSceneMode>)OnSceneLoaded;
 
         ClassInjector.RegisterTypeInIl2Cpp<StageView>();
-        Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
+        var harmony = new Harmony(PluginGuid);
+        try
+        {
+            harmony.PatchAll(Assembly.GetExecutingAssembly());
+        }
+        finally
+        {
+            var hooks = new Ultrawide.HookChecks(harmony, message => Logger.LogInfo(message));
+            hooks.Check(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), HarmonyPatchType.Prefix,
+                (Action<CanvasScaler>)Patches.CanvasScaler_HandleScaleWithScreenSize, "menu text scaling");
+        }
         Logger.LogInfo($"Plugin {PluginName} is loaded!");
     }
 

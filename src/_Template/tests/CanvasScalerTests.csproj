@@ -8,6 +8,7 @@
         <AssemblyName>CanvasScalerTests.$(Loader)</AssemblyName>
     </PropertyGroup>
     <ItemGroup>
+        <Compile Include="../../Shared/HookChecks.cs" Link="HookChecks.cs" />
         <PackageReference Include="HarmonyX" Version="2.7.0" Condition="'$(Loader)' == 'Mono'" />
         <PackageReference Include="HarmonyX" Version="2.10.2" Condition="'$(Loader)' == 'IL2CPP'" />
         <Compile Include="../$(Loader)/__Name__/Patches.cs" Link="Patches.cs" />

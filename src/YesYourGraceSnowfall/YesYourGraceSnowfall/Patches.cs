@@ -1,3 +1,4 @@
+using static HarmonyLib.HarmonyPatchType;
 using BAN.Input;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -16,6 +17,32 @@ internal static class Patches
     private static ConfigEntry<KeyCode> managerKey;
     private static BANEventSystem gameInput;
     private static bool handlingManagerInput;
+
+    private delegate bool InputPrefix(ref BANEventSystem result);
+    private delegate void ModePrefix(int width, int height, ref FullScreenMode mode);
+
+    internal static void CheckHooks(Ultrawide.HookChecks hooks)
+    {
+        hooks.Check(typeof(Panel), nameof(Panel.Setup), Postfix, (Action<Panel>)Setup, "panel layout and logo skipping");
+        hooks.Check(typeof(BuildVersionScreen), nameof(BuildVersionScreen.SetupLabel), Postfix,
+            (Action<BuildVersionScreen>)Version, "menu version reporting");
+        hooks.Check(typeof(TitleState), nameof(TitleState._OnStateSetup_b__2_0), Prefix,
+            (Func<InputControl, bool>)TitleButton, "the Configuration Manager key", typeof(InputControl));
+        hooks.Check(typeof(TitleState), nameof(TitleState.CheckLogin), Prefix, (Func<bool>)CheckLogin, "title screen input");
+        hooks.Check(typeof(BANEventSystem), "get_BANCurrent", Prefix, (InputPrefix)CurrentInput,
+            "the game's input while Configuration Manager is open");
+        hooks.Check(typeof(BANEventSystem), nameof(BANEventSystem.Initialise), Prefix, (Action)Startup, "startup display settings");
+        hooks.Check(typeof(BANEventSystem), nameof(BANEventSystem.Initialise), Postfix, (Action)NativeResolution, "native resolution");
+        hooks.Check(typeof(BANEventSystem), nameof(BANEventSystem.SetFullScreenMode), Prefix, (ModePrefix)WindowMode,
+            "borderless fullscreen", typeof(int), typeof(int), typeof(FullScreenMode));
+        hooks.Check(typeof(SharedSettingsMenuScreen), nameof(SharedSettingsMenuScreen.UpdateFullScreenMode), Prefix,
+            (Action<SharedSettingsMenuScreen>)ScreenModes, "screen mode choices", typeof(bool));
+        hooks.Check(typeof(SharedSettingsMenuScreen), nameof(SharedSettingsMenuScreen.UpdateScreenResolution), Postfix,
+            (Action<SharedSettingsMenuScreen>)ResolutionList, "monitor resolution", typeof(bool));
+        hooks.Check(typeof(GameConfiguration), nameof(GameConfiguration.UpdateApplicationFrameRate), Postfix,
+            (Action)ApplyLimit, "frame rate after settings changes");
+        hooks.Check(typeof(LoadingState), nameof(LoadingState.OnStateSetup), Postfix, (Action)Loading, "frame rate while loading");
+    }
 
     [HarmonyPostfix, HarmonyPatch(typeof(Panel), nameof(Panel.Setup))]
     private static void Setup(Panel __instance) => Layout.Register(__instance);

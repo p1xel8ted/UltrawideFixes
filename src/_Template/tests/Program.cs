@@ -160,10 +160,71 @@ internal static class Program
         }
     }
 
+    [HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnDisable))]
+    private static class Optional
+    {
+        internal static bool Enabled => false;
+        private static bool Prepare() => Enabled;
+        internal static void Prefix() { }
+    }
+
+    private static void Decoy() { }
+    private static void Decoy(int unused) { }
+
+    private static void Registration(Harmony harmony, Assembly assembly)
+    {
+        var other = new Harmony("ultrawide.tests.other");
+        var target = typeof(CanvasScaler).GetMethod(nameof(CanvasScaler.HandleScaleWithScreenSize), Type.EmptyTypes);
+        var overload = typeof(CanvasScaler).GetMethod(target.Name, new[] { typeof(int) });
+        var required = new HarmonyMethod(((Func<CanvasScaler, bool>)__Name__.Patches.MatchHeight).Method);
+        Action decoy = Decoy;
+        var messages = new List<string>();
+        var hooks = new Ultrawide.HookChecks(harmony, messages.Add);
+
+        void Expect(string status, string test)
+        {
+            Check(messages.Count == 1 && messages[0].StartsWith(status, StringComparison.Ordinal),
+                $"{test} ({string.Join(", ", messages)})");
+            messages.Clear();
+        }
+
+        __Name__.Patches.CheckHooks(hooks);
+        Expect("Missing registration", "target has no registered patches");
+        other.Patch(target, prefix: required);
+        harmony.Patch(overload, prefix: required);
+        harmony.Patch(target, prefix: new HarmonyMethod(decoy.Method));
+        __Name__.Patches.CheckHooks(hooks);
+        Expect("Missing registration", "same callback under another owner or overload and wrong callback under our owner");
+
+        hooks.Check(typeof(CanvasScaler), target.Name, HarmonyPatchType.Postfix, decoy, "wrong kind");
+        Expect("Missing registration", "prefix does not count as a postfix");
+        hooks.Check(typeof(CanvasScaler), target.Name, HarmonyPatchType.Prefix, (Action<int>)Decoy, "callback overload");
+        Expect("Missing registration", "same callback name with different parameters");
+        hooks.Check(typeof(CanvasScaler), target.Name, HarmonyPatchType.Prefix, decoy, "missing overload", typeof(short));
+        Expect("Missing target", "no widening to the int overload");
+        hooks.Check(typeof(CanvasScaler), target.Name, HarmonyPatchType.All, decoy, "unsupported kind");
+        Expect("Unknown registration", "unsupported inspection");
+
+        other.Unpatch(target, HarmonyPatchType.Prefix, other.Id);
+        other.Patch(target, prefix: new HarmonyMethod(decoy.Method));
+        harmony.PatchAll(assembly);
+        var optional = typeof(CanvasScaler).GetMethod(nameof(CanvasScaler.OnDisable));
+        Check(Harmony.GetPatchInfo(optional)?.Prefixes.Any(p => p.owner == harmony.Id) != true, "Prepare skipped optional hook");
+        if (!Optional.Enabled)
+        {
+            hooks.Skip("optional panel", "disabled");
+        }
+        Expect("Skipped optional hook", "deliberately disabled optional patch");
+        __Name__.Patches.CheckHooks(hooks);
+        Check(messages.Count == 1 && messages[0].Contains(harmony.Id) && messages[0].Contains("MatchHeight") &&
+              messages[0].Contains("HandleScaleWithScreenSize()"), "identify owner, callback and exact target");
+        Expect("Registered", "required callback and another mod on the same target");
+    }
+
     public static int Main()
     {
         var assembly = Assembly.GetExecutingAssembly();
-        new Harmony("ultrawide.templates.scalertests").PatchAll(assembly);
+        Registration(new Harmony("ultrawide.templates.scalertests"), assembly);
         ToolChangedWhileWide();
         PreserveOtherScaleModes();
         PreserveGameWrites();

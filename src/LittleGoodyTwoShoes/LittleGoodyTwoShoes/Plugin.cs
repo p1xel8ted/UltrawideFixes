@@ -57,7 +57,15 @@ public sealed class Plugin : BaseUnityPlugin
         ResolutionSet = Config.Bind("99. Internal", "Monitor Resolution Set", false, new ConfigDescription("Set after the first display setup.", null, hidden));
         ExtraRate = Config.Bind("99. Internal", "Extra Frame Rate", 0, new ConfigDescription("Stores frame limits outside the original list.", null, hidden));
 
-        Harmony.CreateAndPatchAll(typeof(Plugin).Assembly, Guid);
+        var harmony = new Harmony(Guid);
+        try
+        {
+            harmony.PatchAll(typeof(Plugin).Assembly);
+        }
+        finally
+        {
+            Layout.CheckHooks(new Ultrawide.HookChecks(harmony, message => Log.LogInfo(message)));
+        }
         SceneManager.sceneLoaded += Patches.SmoothScene;
         SceneManager.sceneLoaded += Layout.Loaded;
         Canvas.preWillRenderCanvases += Layout.CheckSize;

@@ -1,3 +1,4 @@
+using static HarmonyLib.HarmonyPatchType;
 using Cinemachine;
 using PixelCrushers.DialogueSystem;
 
@@ -12,6 +13,10 @@ internal static class Cameras
     private static int roomScene;
     private static Color previousBackground;
     private static bool clearingToBlack;
+
+    internal static void CheckHooks(Ultrawide.HookChecks hooks) =>
+        hooks.Check(typeof(CinemachineBrain), nameof(CinemachineBrain.ProcessActiveCamera), Postfix,
+            (Action<CinemachineBrain>)Frame, "gameplay framing", typeof(float));
 
     [HarmonyPostfix, HarmonyPatch(typeof(CinemachineBrain), nameof(CinemachineBrain.ProcessActiveCamera))]
     private static void Frame(CinemachineBrain __instance)

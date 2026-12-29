@@ -27,6 +27,7 @@
     <Import Project="../../zip.target"/>
 
     <ItemGroup>
+        <Compile Include="../../Shared/HookChecks.cs" Link="HookChecks.cs" />
         <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.755" IncludeAssets="compile"/>
     </ItemGroup>
 

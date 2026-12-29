@@ -25,6 +25,7 @@
     <Import Project="../../zip.target"/>
 
     <ItemGroup>
+        <Compile Include="../../Shared/HookChecks.cs" Link="HookChecks.cs" />
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
     </ItemGroup>
 

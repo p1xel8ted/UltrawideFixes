@@ -1,3 +1,4 @@
+using static HarmonyLib.HarmonyPatchType;
 using Il2CppInterop.Runtime;
 using UnityEngine.Rendering;
 
@@ -24,6 +25,10 @@ internal static class Effects
     }
 
     // URP has already checked the profile's active flag. Skip just this blend into the camera stack.
+    internal static void CheckHooks(Ultrawide.HookChecks hooks) =>
+        hooks.Check(typeof(VolumeComponent), nameof(VolumeComponent.Override), Prefix,
+            (Func<VolumeComponent, bool>)Blend, "post-processing controls", typeof(VolumeComponent), typeof(float));
+
     [HarmonyPrefix, HarmonyPatch(typeof(VolumeComponent), nameof(VolumeComponent.Override))]
     private static bool Blend(VolumeComponent __instance)
     {

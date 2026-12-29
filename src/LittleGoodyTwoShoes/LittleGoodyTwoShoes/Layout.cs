@@ -7,6 +7,16 @@ internal static class Layout
     private static RectTransform leftEdge, rightEdge;
     private static int width, height;
 
+    private delegate void ScalePrefix(CanvasScaler scaler, out (CanvasScaler.ScreenMatchMode, float) state);
+
+    internal static void CheckHooks(Ultrawide.HookChecks hooks)
+    {
+        hooks.Check(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), HarmonyPatchType.Prefix,
+            (ScalePrefix)MatchHeight, "UI height scaling");
+        hooks.Check(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), HarmonyPatchType.Postfix,
+            (Action<CanvasScaler, (CanvasScaler.ScreenMatchMode, float)>)RestoreScaler, "restoring UI scaling settings");
+    }
+
     [HarmonyPrefix, HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize))]
     private static void MatchHeight(CanvasScaler __instance, out (CanvasScaler.ScreenMatchMode mode, float match) __state)
     {
