@@ -60,4 +60,7 @@
       <HintPath>$(StrippedLibs)\%(Filename)%(Extension)</HintPath>
     </Reference>
   </ItemGroup>
+  <Target Name="TestPostLevelPanel" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\tests\Test-Panel.ps1&quot;" />
+  </Target>
 </Project>
