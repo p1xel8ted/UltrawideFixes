@@ -78,7 +78,6 @@ public static class Patches
             var onOff = __instance.transform.GetChild(0);
             Instances.TipFovAdjusterInstance = onOff.gameObject.TryAddComponent<FovAdjuster>();
             Instances.TipFovAdjusterInstance.enableDuration = 0f;
-            Instances.ItemFovAdjusterInstance.disableDuration = 0.75f;
         }
 
         if (__instance.name.Equals(Const.TipsPlayMaker, StringComparison.OrdinalIgnoreCase))
