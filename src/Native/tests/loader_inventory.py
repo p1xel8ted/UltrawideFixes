@@ -13,7 +13,8 @@ import stat
 # Keep in sync with LogWhatIsLoaded in NativeFix.h.
 PROXIES = {
     "winmm.dll", "dinput8.dll", "version.dll", "dsound.dll", "winhttp.dll",
-    "wininet.dll", "d3d9.dll", "d3d11.dll", "dxgi.dll", "xinput1_3.dll",
+    "wininet.dll", "d3d8.dll", "d3d9.dll", "d3d11.dll", "d3d12.dll",
+    "ddraw.dll", "dxgi.dll", "opengl32.dll", "xinput1_3.dll", "xinput1_4.dll",
 }
 
 

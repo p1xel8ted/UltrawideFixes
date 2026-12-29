@@ -2,6 +2,7 @@
 import hashlib
 import io
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import loader_inventory as inventory
+
+ADDED = ("D3d12.DlL", "XInput1_4.dLL", "OpenGL32.Dll", "D3d8.DLL", "DDraw.dll")
 
 
 class LoaderInventory(unittest.TestCase):
@@ -34,6 +37,32 @@ class LoaderInventory(unittest.TestCase):
         self.assertNotIn(str(self.folder), result.stdout + result.stderr)
         return result.stdout
 
+    def test_native_and_disk_names_match(self):
+        header = (Path(__file__).parents[1] / "NativeFix.h").read_text(encoding="utf-8")
+        table = re.search(r"loaders\[\]\s*=\s*\{([^}]+)\}", header)
+        self.assertIsNotNone(table)
+        self.assertCountEqual(re.findall(r'"([^"]+)"', table[1].lower()), inventory.PROXIES)
+
+    def test_mixed_case_reviewed_changed_unapproved_and_extra(self):
+        def check(*pins):
+            before = self.snapshot()
+            lines = self.run_cli(*pins).splitlines()
+            self.assertEqual(self.snapshot(), before)
+            return set(lines) - {"OK version.dll"}
+
+        pins = [f"{name.swapcase()}={self.digest}" for name in ADDED]
+        for name in ADDED:
+            (self.folder / name).write_bytes(self.loader)
+        self.assertEqual(check(self.pin, *pins), {f"OK {name}" for name in ADDED})
+        self.assertEqual(check(self.pin), {f"EXTRA {name} (matches reviewed loader bytes)" for name in ADDED})
+        for name in ADDED:
+            (self.folder / name).write_bytes(b"changed")
+        self.assertEqual(check(self.pin, *pins), {f"DIFFERENT {name}" for name in ADDED})
+        self.assertEqual(check(self.pin), {f"UNKNOWN {name} (different bytes)" for name in ADDED})
+
+    def snapshot(self):
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.folder.rglob("*") if p.is_file()}
+
     def test_dual_proxy_and_unrelated_dxgi(self):
         (self.folder / "wininet.dll").write_bytes(self.loader)
         (self.folder / "dxgi.dll").write_bytes(b"unversioned wrapper")
@@ -51,12 +80,9 @@ class LoaderInventory(unittest.TestCase):
         (self.folder / "sub").mkdir()
         (self.folder / "sub" / "dxgi.dll").write_bytes(self.loader)
 
-        def snapshot():
-            return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.folder.rglob("*") if p.is_file()}
-
-        before = snapshot()
+        before = self.snapshot()
         output = self.run_cli(self.pin, f"winhttp.dll={self.digest}")
-        self.assertEqual(snapshot(), before)
+        self.assertEqual(self.snapshot(), before)
         self.assertEqual(output.count("EXTRA"), 1)
         self.assertIn("EXTRA D3D11.DLL", output)
         self.assertNotIn("other.dll", output)
