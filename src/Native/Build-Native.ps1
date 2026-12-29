@@ -93,13 +93,14 @@ try {
     if ($LASTEXITCODE) { throw "$name loader startup checks failed" }
     $features = 'cl /nologo /Od /EHsc /UNDEBUG "{0}\Targets.cpp" "{0}\Features.cpp" {1} /FeFeatures.exe user32.lib version.lib && .\Features.exe' -f $tests,$minhook
     $display = 'cl /nologo /EHsc /UNDEBUG "{0}\DisplayTests.cpp" /FeDisplay.exe && .\Display.exe' -f $tests
+    $graphics = 'cl /nologo /EHsc /UNDEBUG "{0}\Graphics.cpp" /FeGraphics.exe && .\Graphics.exe' -f $tests
     $assemble = ''
     $obj = ''
     if ($Assembly) {
         $assemble = 'ml64 /nologo /c /FoSlotSize.obj "{0}\{1}" && ' -f $Project,$Assembly
         $obj = 'SlotSize.obj'
     }
-    cmd.exe /d /c "$setup && $features && $display && ${assemble}cl $flags $inputs $minhook $obj /Fe$name /link /NOLOGO user32.lib $Libraries"
+    cmd.exe /d /c "$setup && $features && $display && $graphics && ${assemble}cl $flags $inputs $minhook $obj /Fe$name /link /NOLOGO user32.lib $Libraries"
     if ($LASTEXITCODE) { throw "$name checks or compilation failed" }
     python -I -B "$tests\Logging.py" --arch ($Arch.ToLowerInvariant())
     if ($LASTEXITCODE) { throw "$name Native log recovery checks failed" }

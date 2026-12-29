@@ -61,8 +61,8 @@ internal static class LogHeader
         Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetGraphicsQuality), "frame pacing after quality changes");
         Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.ApplyVSyncSetting), "frame pacing after VSync changes");
         Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.InitiateResolution), "resolution list expansion and listener cleanup");
-        Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.LoadSavedSettings), "first-run monitor resolution");
-        Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetResolution), "resolution selection tracking");
+        Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.LoadSavedSettings), "first-run monitor selection and saved size restoration");
+        Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetResolution), "saving the chosen dimensions with the menu index");
         Target(typeof(S_CameraFollowPlayer), nameof(S_CameraFollowPlayer.LateUpdate), "gameplay FOV");
         Target(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable), "HUD and menu sizing");
         Target(typeof(S_SetCursor), nameof(S_SetCursor.Start), "initial menu pointer");

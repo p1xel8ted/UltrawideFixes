@@ -1,5 +1,6 @@
 // Compile the production installers and NativeFeature.h against a fake MinHook.
 // Scan only the synthetic image below. Never load the game or install hooks.
+#include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <new>
@@ -34,9 +35,17 @@ static HookState hooks[_countof(entries)];
 static int failEnable, failRemove, creates, removes;
 static unsigned int OriginalSize(unsigned int) { return 720; }
 static float* OriginalEdge(unsigned int) { return nullptr; }
+static HRESULT STDMETHODCALLTYPE OriginalContext(ID3D11Device*, UINT, ID3D11DeviceContext**);
+static int contextInstalls;
 
 MH_STATUS WINAPI MH_CreateHook(void* at, void* detour, void** original)
 {
+    if (at == (void*)OriginalContext)
+    {
+        assert(detour == (void*)SceneContextHook && original == (void**)&g_sceneContext);
+        *original = at;
+        return MH_OK;
+    }
     int i = HookIndex(at);
     assert(i >= 0 && i < _countof(entries) && detour && original && !hooks[i].original);
     ++creates;
@@ -49,6 +58,12 @@ MH_STATUS WINAPI MH_CreateHook(void* at, void* detour, void** original)
 
 MH_STATUS WINAPI MH_EnableHook(void* at)
 {
+    if (at == (void*)OriginalContext)
+    {
+        ++contextInstalls;
+        SetLastError(789);
+        return MH_OK;
+    }
     int i = HookIndex(at);
     assert(hooks[i].original && !hooks[i].enabled);
     assert(!g_layoutReady && g_resolutionReady == (i >= firstLayout));
@@ -330,6 +345,113 @@ static void CheckDisplay()
     puts("Warriors layout, HUD cycle, backdrop, resize, owner replacement and change-only log: PASS");
 }
 
+// Exercise the real graphics wrappers with private device and context tables.
+// The original calls leave the supplied outputs intact and set a known last error.
+static HRESULT graphicsResult;
+static unsigned graphicsCalls;
+static HRESULT Respond()
+{
+    ++graphicsCalls;
+    SetLastError(123);
+    return graphicsResult;
+}
+
+static HRESULT WINAPI OriginalDevice(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT,
+    const D3D_FEATURE_LEVEL*, UINT, UINT, ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**)
+{
+    return Respond();
+}
+static HRESULT WINAPI OriginalBoth(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT,
+    const D3D_FEATURE_LEVEL*, UINT, UINT, const DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**,
+    ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**)
+{
+    return Respond();
+}
+static HRESULT STDMETHODCALLTYPE OriginalContext(ID3D11Device*, UINT, ID3D11DeviceContext**)
+{
+    return Respond();
+}
+static void STDMETHODCALLTYPE OriginalDraw(ID3D11DeviceContext*, UINT, UINT, INT) { abort(); }
+
+static void CheckGraphics(bool logging)
+{
+    const char* path = "graphics.log";
+    std::ofstream(path).close();
+    strcpy_s(g_logPath, logging ? path : "");
+    g_createDevice = OriginalDevice;
+    g_createBoth = OriginalBoth;
+    g_sceneContext = nullptr;
+    g_drawListed = nullptr;
+    contextInstalls = 0;
+    void* deviceEntries[MakeContextEntry + 1]{};
+    deviceEntries[MakeContextEntry] = (void*)OriginalContext;
+    void** deviceTable = deviceEntries;
+    void** draws = (void**)VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    assert(draws);
+    draws[DrawListedEntry] = (void*)OriginalDraw;
+    auto device = (ID3D11Device*)&deviceTable;
+    auto context = (ID3D11DeviceContext*)&draws;
+    auto run = [&](HRESULT result, bool output)
+    {
+        graphicsResult = result;
+        graphicsCalls = 0;
+        auto dev = device;
+        auto ctx = context;
+        auto chain = (IDXGISwapChain*)device;
+        auto level = D3D_FEATURE_LEVEL_11_0;
+        assert(CreateDeviceHook(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
+            D3D11_SDK_VERSION, output ? &dev : nullptr, &level, &ctx) == result);
+        assert(GetLastError() == 123 && dev == device && ctx == context && level == D3D_FEATURE_LEVEL_11_0);
+        assert(contextInstalls && g_sceneContext == OriginalContext);
+        if (contextInstalls == 1) g_sceneContext = nullptr; // Check setup through both entry points.
+        assert(CreateBothHook(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
+            D3D11_SDK_VERSION, nullptr, &chain, output ? &dev : nullptr, &level, &ctx) == result);
+        assert(GetLastError() == 123 && dev == device && ctx == context && level == D3D_FEATURE_LEVEL_11_0);
+        assert(chain == (IDXGISwapChain*)device && contextInstalls == 2 && g_sceneContext == OriginalContext);
+        assert(SceneContextHook(device, 0, output ? &ctx : nullptr) == result);
+        assert(GetLastError() == 123 && ctx == context && graphicsCalls == 3);
+        assert(g_drawListed == OriginalDraw && draws[DrawListedEntry] == (void*)DrawListedHook);
+    };
+    run(S_OK, true);
+    run(S_FALSE, false);
+    run(DXGI_STATUS_OCCLUDED, false);
+    run(DXGI_STATUS_NO_REDIRECTION, false);
+    auto read = [&] {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    const auto first = read();
+    assert((first.find("Low health glow: on") != std::string::npos) == logging);
+    assert(first.find("attempt failed") == std::string::npos);
+    puts("Warriors graphics normal: both device paths and context set up, no-output query and positive statuses preserved: PASS");
+    for (int i = 0; i < 100; ++i) run(DXGI_ERROR_UNSUPPORTED, true);
+    run((HRESULT)0x987A0004, true);
+    run(S_FALSE, false);
+    assert(read().find("succeeded") == std::string::npos);
+    run(S_OK, true);
+    run(S_OK, true);
+    const auto text = read();
+    if (!logging) assert(text.empty());
+    else
+    {
+        for (const auto* stage : { "D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain", "D3D11 CreateDeferredContext" })
+        {
+            for (const auto* suffix : { " attempt failed: DXGI_ERROR_UNSUPPORTED (0x887A0004)",
+                " attempt failed: 0x987A0004", " succeeded after an earlier failure" })
+            {
+                const std::string line = std::string(stage) + suffix + "\n";
+                const auto pos = text.find(line);
+                assert(pos != std::string::npos && text.find(line, pos + 1) == std::string::npos);
+            }
+        }
+        assert(std::count(text.begin(), text.end(), '\n') == 10);
+        printf("%s", text.c_str());
+    }
+    printf("Warriors graphics adverse: 100 retries, unknown code, no-output and usable retries, outputs and last error preserved, log %s: PASS\n",
+        logging ? "enabled" : "unavailable");
+    assert(VirtualFree(draws, 0, MEM_RELEASE));
+}
+
 int main()
 {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -360,4 +482,6 @@ int main()
     puts("Invalid fields, missing anchor tables, ambiguous resolution and missing layout target: PASS");
     CheckAnchorCall();
     CheckDisplay();
+    CheckGraphics(false);
+    CheckGraphics(true);
 }
