@@ -21,7 +21,8 @@ public static class Patches
 
         if (__instance.renderMode == VideoRenderMode.RenderTexture &&
             __instance.targetTexture &&
-            __instance.targetTexture.width != Plugin.CurrentWidth)
+            (__instance.targetTexture.width != Plugin.CurrentWidth ||
+             __instance.targetTexture.height != Plugin.CurrentHeight))
         {
             var tex = __instance.targetTexture;
             tex.Release();
