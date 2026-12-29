@@ -772,12 +772,15 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="Y"/>
-<details><summary>Y (3)</summary>
+<details><summary>Y (4)</summary>
 
 ## [Yasuke Simulator](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/YasukeSimulator)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/YasukeSimulator/total?label=downloads&style=for-the-badge)
 
 ![main_cutscene](https://github.com/user-attachments/assets/008da94a-3ef3-496c-8d73-92e4d2cd7578) ![main_game](https://github.com/user-attachments/assets/5efc3365-ea9c-4864-8ea1-c7224574860c)
+
+## [Yes, Your Grace](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/YesYourGrace)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/YesYourGrace/total?label=downloads&style=for-the-badge)
 
 ## [Yes, Your Grace 2: Snowfall](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/YesYourGraceSnowfall)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/YesYourGraceSnowfall/total?label=downloads&style=for-the-badge)
