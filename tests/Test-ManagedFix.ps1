@@ -15,3 +15,4 @@ if ($ProjectVersion -and (Select-String -LiteralPath $ProjectFile -Pattern '<Ver
     & "$PSScriptRoot/Test-PluginVersion.ps1" -PluginPath $PluginPath
 }
 & "$PSScriptRoot/SavedResolution/Test-SavedResolution.ps1" -ProjectDir (Split-Path $ProjectFile) -Fixture $Fixture -Libs $Libs -Sources $Sources
+& "$PSScriptRoot/DisplayChecks/Test-DisplayCallbacks.ps1" -ProjectFile $ProjectFile -Sources $Sources
