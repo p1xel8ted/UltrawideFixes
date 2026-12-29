@@ -16,6 +16,7 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 - An active `#include <UnrealSlot.h>` selects the [isolated widget reader](Unreal/README.md). Supply `UnrealSlot.json` beside the project script. Missing or rejected capture evidence disables the reader with a build diagnostic. Gate its feature on `Reader::bind` and verify live object lifetime. Ordinary Unreal entry hooks require no SDK. Never copy generated headers into source.
 - The build checks active project code for StartLog and a display monitor. It runs loader inventory tests, a disposable loader host, and synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A missing startup or monitor call or failing test blocks output. Other migration warnings flag missing API calls. Source checks cannot establish that a game actually reaches each call.
 - The call test moves two matching functions, then redirects just the call. The second case must leave the dependent feature off and an unrelated feature working.
+- `tests/Graphics.cpp` checks graphics setup diagnostics on every build, including successful status codes, concurrent retries, the per-stage message limit and the caller's last error.
 - `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
 - Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
 
@@ -24,6 +25,10 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 Call `if (!StartLog(module)) return 0;` once on the startup thread with the ASI's `HMODULE`, before the first `Log`. Replace the old log path setup and deletion. Standalone fixes can include `../Native/NativeLog.h` and remove their local `Log` and `g_logPath`. Keep any game guards, privacy filters and INI setup.
 
 An invalid module stops startup. A busy log or failed rotation only disables logging for this launch. Keep both `<stem>.log` and `<stem>.log.bak` (the previous session) out of packages.
+
+For new or updated fixes that already observe Direct3D setup calls, include `NativeGraphics.h`. Keep one `NativeGraphics::Stage` per call type. Immediately after the original call, create a local `NativeGraphics::Attempt attempt(stage, result, output)` with the returned HRESULT and the output object's double pointer. Keep it alive through the end of the callback to restore the caller's last error. Use `attempt.usable` before working with the object. Return the original result without changing the outputs. See the three setup calls in `WarriorsAbyss/dllmain.cpp`.
+
+Each stage logs up to four distinct failed results per run, with the complete hexadecimal code and a Windows SDK name when known. A later usable result gets one success line. Keep the effect's actual activation log separate. Do not add graphics calls, hooks or per-frame messages for diagnostics.
 
 ## Adding game behaviour
 

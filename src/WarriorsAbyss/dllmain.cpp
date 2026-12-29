@@ -5,6 +5,7 @@
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
 #include "../Native/NativeDisplay.h"
+#include "../Native/NativeGraphics.h"
 
 // Warriors: Abyss ultrawide fix.
 // The game has twelve fixed resolutions. The last three are its ultrawide ones, and it only offers
@@ -986,6 +987,9 @@ static CreateDeviceFn g_createDevice;
 static CreateBothFn g_createBoth;
 static SceneContextFn g_sceneContext;
 static DrawListedFn g_drawListed;
+static NativeGraphics::Stage g_deviceStage("D3D11CreateDevice");
+static NativeGraphics::Stage g_chainStage("D3D11CreateDeviceAndSwapChain");
+static NativeGraphics::Stage g_contextStage("D3D11 CreateDeferredContext");
 
 static bool IsGlow(ID3D11DeviceContext* context)
 {
@@ -1057,7 +1061,8 @@ static void STDMETHODCALLTYPE DrawListedHook(ID3D11DeviceContext* context, UINT 
 static HRESULT STDMETHODCALLTYPE SceneContextHook(ID3D11Device* device, UINT flags, ID3D11DeviceContext** context)
 {
     HRESULT result = g_sceneContext(device, flags, context);
-    if (FAILED(result) || context == nullptr || *context == nullptr) return result;
+    NativeGraphics::Attempt attempt(g_contextStage, result, context);
+    if (!attempt.usable) return result;
 
     void** list = *(void***)*context;
     if (g_drawListed == nullptr || list[DrawListedEntry] == (void*)g_drawListed)
@@ -1092,14 +1097,16 @@ static void WatchDevice(ID3D11Device** device)
 static HRESULT WINAPI CreateDeviceHook(IDXGIAdapter* adapter, D3D_DRIVER_TYPE type, HMODULE software, UINT flags, const D3D_FEATURE_LEVEL* levels, UINT levelCount, UINT sdk, ID3D11Device** device, D3D_FEATURE_LEVEL* level, ID3D11DeviceContext** context)
 {
     HRESULT result = g_createDevice(adapter, type, software, flags, levels, levelCount, sdk, device, level, context);
-    if (SUCCEEDED(result)) WatchDevice(device);
+    NativeGraphics::Attempt attempt(g_deviceStage, result, device);
+    if (attempt.usable) WatchDevice(device);
     return result;
 }
 
 static HRESULT WINAPI CreateBothHook(IDXGIAdapter* adapter, D3D_DRIVER_TYPE type, HMODULE software, UINT flags, const D3D_FEATURE_LEVEL* levels, UINT levelCount, UINT sdk, const DXGI_SWAP_CHAIN_DESC* screen, IDXGISwapChain** chain, ID3D11Device** device, D3D_FEATURE_LEVEL* level, ID3D11DeviceContext** context)
 {
     HRESULT result = g_createBoth(adapter, type, software, flags, levels, levelCount, sdk, screen, chain, device, level, context);
-    if (SUCCEEDED(result)) WatchDevice(device);
+    NativeGraphics::Attempt attempt(g_chainStage, result, device);
+    if (attempt.usable) WatchDevice(device);
     return result;
 }
 
