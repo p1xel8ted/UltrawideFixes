@@ -975,12 +975,11 @@ static bool FindGameCode()
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
     sprintf_s(g_iniPath, "%s\\GuiltyGearStrive.Ultrawide.ini", folder);
-    sprintf_s(g_logPath, "%s\\GuiltyGearStrive.Ultrawide.log", folder);
-    DeleteFileA(g_logPath);
     Log("GUILTY GEAR -STRIVE- ultrawide fix " FIX_VERSION ", release x64 build of " __DATE__);
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);

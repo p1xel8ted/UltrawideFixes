@@ -928,12 +928,11 @@ static bool FindGameCode()
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
     sprintf_s(g_iniPath, "%s\\SDGundamBA.Ultrawide.ini", folder);
-    sprintf_s(g_logPath, "%s\\SDGundamBA.Ultrawide.log", folder);
-    DeleteFileA(g_logPath);
     Log("SD Gundam Battle Alliance ultrawide fix " FIX_VERSION ", release build of " __DATE__);
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
