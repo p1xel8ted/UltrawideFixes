@@ -206,7 +206,7 @@ namespace Camera
         }
         if (!InstallFeature("World camera", {
             Require(owner), Require(world), Require(projection), Require(aspect), Require(controller),
-            Require("Manager calls the controller update", Found(tick) && AddressIn(owner, 24) == tick.at),
+            Require("Manager calls the controller update", CallsTarget(owner, 24, tick)),
             Require("Camera manager pointer", Aligned(manager)),
             Require("Camera update slot", worldTable && *reinterpret_cast<BYTE**>(worldTable + 16) == update.at),
             Detour(tick, &Tick, &originalTick), Detour(update, &Update, &original)

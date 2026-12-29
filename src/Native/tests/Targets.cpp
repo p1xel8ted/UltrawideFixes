@@ -71,6 +71,58 @@ void TestStorage(void (*attempt)(BYTE*, BYTE*, bool))
     }
 }
 
+void TestCalls(void (*attempt)(bool, bool))
+{
+    // Move both routines and reverse their order to test both signs of rel32.
+    for (bool moved : { false, true })
+    {
+        BYTE image[64] = {};
+        g_base = image;
+        g_imageSize = sizeof(image);
+        BYTE* from = image + (moved ? 48 : 8);
+        BYTE* to = image + (moved ? 32 : 24);
+        BYTE* other = image + 16;
+        const BYTE code[] = { 0x85, 0xC0, 0xE8, 0, 0, 0, 0, 0xC3 };
+        const BYTE routine[] = { 0x33, 0xC0, 0xC3 };
+        memcpy(from, code, sizeof(code));
+        memcpy(to, routine, sizeof(routine));
+        *other = 0xC3;
+
+        for (BYTE* destination : { to, other })
+        {
+            LONG delta = LONG(destination - (from + 7));
+            memcpy(from + 3, &delta, sizeof(delta));
+            Target caller = { "caller", "85 C0 E8 ? ? ? ? C3" };
+            Target callee = { "callee", "33 C0 C3" };
+            CountMatches(caller, image, image + sizeof(image));
+            CountMatches(callee, image, image + sizeof(image));
+            assert(Found(caller) && caller.at == from && Found(callee) && callee.at == to);
+            attempt(CallsTarget(caller, 3, callee), destination == to);
+            if (destination != to) continue;
+
+            for (int count : { 0, 2 })
+            {
+                Target ambiguous = caller;
+                ambiguous.matches = count;
+                assert(!CallsTarget(ambiguous, 3, callee));
+                ambiguous = callee;
+                ambiguous.matches = count;
+                assert(!CallsTarget(caller, 3, ambiguous));
+            }
+            assert(!CallsTarget(caller, 0, callee) && !CallsTarget(caller, INT_MAX, callee));
+            Target shortPattern = caller;
+            shortPattern.bytes = "85 C0 E8 ? ? ?";
+            assert(!CallsTarget(shortPattern, 3, callee));
+            from[2] = 0xE9;
+            assert(!CallsTarget(caller, 3, callee));
+            from[2] = 0xE8;
+            g_imageSize = DWORD((moved ? from + 6 : to + 1) - image);
+            assert(!CallsTarget(caller, 3, callee));
+            g_imageSize = sizeof(image);
+        }
+    }
+}
+
 void TestTargets()
 {
     Check("? A1", { 0, 161 }, 1, 0);

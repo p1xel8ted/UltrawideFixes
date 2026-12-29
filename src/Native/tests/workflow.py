@@ -77,6 +77,14 @@ def guarded_mvci(root):
             assert 'host fixture skipped: "fixture" unavailable' in diagnostic
 
 
+def checked_build(project, bits):
+    output = run("pwsh", "-NoProfile", "-File", project / "build.ps1")
+    for check in ("Native call destination checks", "Native log recovery"):
+        assert output.count(f"{check} passed") == 1, check
+        assert f"{check} passed ({bits}-bit)" in output, check
+    return output
+
+
 def exercise(fixture, packager):
     run(sys.executable, "-I", "-B", SRC / "Native/tests/test_loader_inventory.py", "-v")
     guarded_mvci(fixture.base)
@@ -94,6 +102,8 @@ def exercise(fixture, packager):
         assert ("InteropPath" if kind == "IL2CPP" else "ManagedPath") in props
         assert f"{kind}.csproj" in (root / kind / f"{kind}.sln").read_text()
 
+    run(*create, "-Name", "Scratch32", "-Native", "x86")
+    checked_build(root / "Scratch32", 32)
     run(*create, "-Name", "Scratch", "-Native", "x64")
     project = root / "Scratch"
     build = ["pwsh", "-NoProfile", "-File", project / "build.ps1"]
@@ -105,7 +115,7 @@ def exercise(fixture, packager):
     game = project / "Game.h"
     original = game.read_text()
     game.write_text(original + '\n#if 0\n#include <NativeMidHook.h>\n#include <UnrealSlot.h>\n#endif\n')
-    log = run(*build)
+    log = checked_build(project, 64)
     assert json.loads(record.read_text()) == dict(sha256=hashlib.sha256(asi.read_bytes()).hexdigest(),
                                                   arch="x64", midHook=False)
     assert asi.is_file() and not notice.exists() and "UMG slot" not in log and "migration" not in log
@@ -123,6 +133,15 @@ for _ in range(100):
 else:
     raise AssertionError('starter did not report disabled state')
 """, asi)
+    # A failed recovery check must leave no previous build available for packaging.
+    logging_test = root / "Native/tests/Logging.py"
+    original_test = logging_test.read_bytes()
+    logging_test.write_text("raise SystemExit('simulated log recovery failure')\n")
+    failure = run(*build, fails=True)
+    assert "simulated log recovery failure" in failure and "Native log recovery checks failed" in failure
+    assert not asi.exists() and not record.exists()
+    logging_test.write_bytes(original_test)
+
     game.write_text(original + '\n#include "Widget.hpp"\n')
     widget = project / "Widget.hpp"
     widget.write_text("""
@@ -157,7 +176,7 @@ extern "C" __declspec(dllexport) bool TryInstall(Target& target) {
     assert "missing dependency fixture" in run(*build, fails=True) and not asi.exists()
     assert not record.exists()
     game.write_text(original)
-    assert "UMG slot" not in run(*build) and asi.exists() and not notice.exists()
+    assert "UMG slot" not in checked_build(project, 64) and asi.exists() and not notice.exists()
 
 
 if __name__ == "__main__":

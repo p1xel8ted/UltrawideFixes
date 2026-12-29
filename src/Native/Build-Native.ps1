@@ -62,6 +62,7 @@ try {
         $_.Replace('\\','\').StartsWith('"' + $Project + '\', [StringComparison]::OrdinalIgnoreCase)
     }) -join [Environment]::NewLine
     $checks = @{
+        'StartLog\s*\(' = 'previous session log recovery (NativeLog.h)'
         'FindTargets\s*\(' = 'verified target discovery (NativeFix.h)'
         'InstallFeature\s*\(' = 'dependency preflight and rollback (InstallFeature, Require and Detour)'
         'NativeDisplay::|using namespace NativeDisplay' = 'live layout, input and marker mapping (NativeDisplay.h)'
@@ -84,6 +85,8 @@ try {
     }
     cmd.exe /d /c "$setup && $features && $display && ${assemble}cl $flags $inputs $minhook $obj /Fe$name /link /NOLOGO user32.lib $Libraries"
     if ($LASTEXITCODE) { throw "$name checks or compilation failed" }
+    python -I -B "$tests\Logging.py" --arch ($Arch.ToLowerInvariant())
+    if ($LASTEXITCODE) { throw "$name Native log recovery checks failed" }
     New-Item -ItemType Directory -Force $licenses | Out-Null
     Copy-Item -LiteralPath "$mh\LICENSE.txt" -Destination "$licenses\MinHook.txt"
     if ($mid) {

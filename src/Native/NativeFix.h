@@ -235,6 +235,33 @@ static BYTE* AddressIn(const Target& target, int offset, size_t size = 1)
     return address;
 }
 
+// The offset names the four-byte operand, just as in AddressIn. A direct E8 call
+// uses a signed relative displacement on both x86 and x64.
+static inline bool CallsTarget(const Target& caller, int offset, const Target& callee)
+{
+    NativePattern source, destination;
+    if (!Found(caller) || !Found(callee) || caller.inData || callee.inData ||
+        ParsePattern(caller, source) || ParsePattern(callee, destination) ||
+        offset < 1 || offset > source.length - 4)
+    {
+        Log("Cannot verify call from \"%s\" at %d to \"%s\": missing code or invalid offset",
+            caller.name, offset, callee.name);
+        return false;
+    }
+    ULONG_PTR start = (ULONG_PTR)caller.at - (ULONG_PTR)g_base;
+    if (start >= g_imageSize || !ReadableImageRange(start, source.length) || caller.at[offset - 1] != 0xE8)
+    {
+        Log("\"%s\" at %d: unreadable or missing direct call to \"%s\"", caller.name, offset, callee.name);
+        return false;
+    }
+    LONG delta;
+    memcpy(&delta, caller.at + offset, sizeof(delta));
+    LONGLONG rva = (LONGLONG)start + offset + 4 + delta;
+    bool match = ReadableImageRange(rva, destination.length) && g_base + rva == callee.at;
+    Log("\"%s\" at %d: %s \"%s\"", caller.name, offset, match ? "calls" : "does not call", callee.name);
+    return match;
+}
+
 // What a log needs to say about the game and the PC it ran on. No names or folders. Call it from a
 // thread of the fix's own, not while the fix is being loaded.
 static void LogGameAndSystem()

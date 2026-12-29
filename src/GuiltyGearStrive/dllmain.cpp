@@ -905,7 +905,7 @@ static bool ResolveLayout()
     Graphics = AddressIn(ReadModes, 15);
     GrowModeList = AddressIn(GrowCall, 1);
     if (!World || !Settings || !GameInstance || !DisplayModes || !Graphics || !GrowModeList ||
-        AddressIn(ReadModes, 22) != DisplayModes || AddressIn(SaveWarning, 10) != StepStart.at) return false;
+        AddressIn(ReadModes, 22) != DisplayModes || !CallsTarget(SaveWarning, 10, StepStart)) return false;
 
     GraphicsReadModes = *(DWORD*)(ReadModes.at + 34);
     WidgetDrawSize = *(DWORD*)(SetDrawSize.at + 19);

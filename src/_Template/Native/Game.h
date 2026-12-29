@@ -19,4 +19,6 @@ static void InstallGameFeatures()
 {
     // Call InstallEntry or InstallFeature per independent group. Use View::Update
     // in verified layout callbacks and check mapping validity before writing.
+    // For a known direct call, include Require("expected call", CallsTarget(caller, offset, callee)).
+    // The offset starts at the four-byte operand after E8. Scan both targets independently.
 }

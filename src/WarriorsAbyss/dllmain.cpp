@@ -1137,7 +1137,7 @@ static bool DisplayFields()
 
 static bool LogoFields()
 {
-    if (!Found(Logos) || !Found(ShowLogo) || !Found(LogoAdvance) || AddressIn(LogoAdvance, 17) != ShowLogo.at) return false;
+    if (!Found(Logos) || !CallsTarget(LogoAdvance, 17, ShowLogo)) return false;
     LogoStepOffset = *(int*)(LogoAdvance.at + 2);
     LogoPictureOffset = *(int*)(LogoAdvance.at + 12);
     Log("Logo picture at +%d, step at +%d", LogoPictureOffset, LogoStepOffset);
@@ -1162,9 +1162,9 @@ static bool LayoutFields()
 {
     for (auto& place : OtherPlaces) if (!Found(place.target)) return false;
     const Target& piece = OtherPlaces[0].target;
-    if (!Found(Place) || !Found(TopAnchor) || !Found(TextRoom) || !Found(PieceLayout)
+    if (!Found(Place) || !Found(TextRoom) || !Found(PieceLayout)
         || !Found(TextStorage) || !Found(PenPosition) || !Found(PictureFade) || !Found(StartFade)
-        || AddressIn(piece, 47) != TopAnchor.at || !FollowCall(piece, 69, EdgeOffset)
+        || !CallsTarget(piece, 47, TopAnchor) || !FollowCall(piece, 69, EdgeOffset)
         || !FollowCall(EdgeOffset, 17, Settings)) return false;
 
     g_interface = (BYTE**)AddressIn(piece, 35);

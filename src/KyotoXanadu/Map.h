@@ -157,8 +157,7 @@ namespace Map
             Require(minimap), Require(menuMap), Require(lens), Require(cameraClass),
             Require("FDK map projection slot", Aligned(cameraTable) && Found(Camera::update) &&
                 cameraTable[2] == Camera::update.at),
-            Require("Map renderer callers", Found(create) && AddressIn(minimap, 34) == create.at &&
-                AddressIn(menuMap, 50) == create.at),
+            Require("Map renderer callers", CallsTarget(minimap, 34, create) && CallsTarget(menuMap, 50, create)),
             Require("Menu camera projection", Found(setup) && lens.at == setup.at + 0x333),
             Detour(addFloor, Floor, &registerFloor),
             Detour(setup, Setup, &setupMap),
@@ -166,9 +165,8 @@ namespace Map
         });
         InstallFeature("Character preview proportions", {
             Require(result), Require(character), Require(pair),
-            Require("Character panels use the offscreen renderer", Found(preview) &&
-                AddressIn(result, 22) == preview.at && AddressIn(character, 21) == preview.at &&
-                AddressIn(pair, 21) == preview.at),
+            Require("Character panels use the offscreen renderer", CallsTarget(result, 22, preview) &&
+                CallsTarget(character, 21, preview) && CallsTarget(pair, 21, preview)),
             Detour(preview, Preview, &createPreview)
         });
     }

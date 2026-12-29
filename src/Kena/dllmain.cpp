@@ -557,8 +557,8 @@ static bool Find()
     }
     else { Log("Keeping startup movies because the skip is off or the movie setup was not verified."); }
 
-    if (Found(Add) && Found(Name) && Found(Layout) && Found(Anchors) && Found(Objects) &&
-        Found(Projection) && Found(Dimensions) && AddressIn(Layout, 23) == Anchors.at &&
+    if (Found(Add) && Found(Name) && Found(Objects) && Found(Projection) && Found(Dimensions) &&
+        CallsTarget(Layout, 23, Anchors) &&
         Objects.at > Add.at && Objects.at - Add.at < 256)
     {
         chunks = reinterpret_cast<BYTE***>(AddressIn(Objects, 34));

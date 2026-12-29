@@ -1,4 +1,5 @@
-"""Run the inactive ASI in disposable x86 and x64 host processes."""
+"""Run the inactive ASI in disposable hosts for one architecture or both."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import os
@@ -19,7 +20,8 @@ def build(root, bits):
                                   "-property", "installationPath"], text=True).strip()
     setup = Path(vs) / f"VC/Auxiliary/Build/vcvars{bits}.bat"
     (root / "Host.cpp").write_text("""
-#include "Native/NativeLog.h"
+#include <NativeLog.h>
+static_assert(sizeof(void*) * 8 == EXPECT_BITS, "Wrong host architecture");
 int main(int argc, char** argv)
 {
     if (argc != 3 || StartLog(GetModuleHandleW(nullptr))) return 1;
@@ -32,9 +34,8 @@ int main(int argc, char** argv)
     getchar();
 }
 """)
-    subprocess.run(["cmd", "/d", "/c", "call", setup, "&&", "cl", "/nologo", "Host.cpp"],
-                   cwd=root, check=True, env={**os.environ, "PATH": str(installer) + os.pathsep + os.environ["PATH"]})
-    subprocess.run(["pwsh", "-NoProfile", "-File", root / "new-fix.ps1",
+    shutil.copytree(SRC / "_Template/Native", root / "_Template/Native")
+    subprocess.run(["pwsh", "-NoProfile", "-File", shutil.copy(SRC / "new-fix.ps1", root),
                     "-Name", "Scratch", "-Native", arch], check=True)
     project = root / "Scratch"
     # Let the host wait for the actual startup thread even if file logging failed.
@@ -50,8 +51,18 @@ extern "C" __declspec(dllexport) int Finish(const char* marker)
     return 0;
 }
 """)
-    subprocess.run(["pwsh", "-NoProfile", "-File", project / "build.ps1"], check=True)
-    return project / "bin/Scratch.Ultrawide.asi"
+    # Build-Native.ps1 runs this test, so compile the disposable starter directly.
+    asi = project / "bin/Scratch.Ultrawide.asi"
+    asi.parent.mkdir()
+    mh = SRC / "MVCI/minhook"
+    sources = [mh / "src" / name for name in ("buffer.c", "hook.c", "trampoline.c", f"hde/hde{bits}.c")]
+    compiler = ["cl", "/nologo", "/MT", "/EHsc", "/I", SRC / "Native"]
+    subprocess.run(["cmd.exe", "/d", "/c", "call", setup, "&&",
+                    *compiler, f"/DEXPECT_BITS={bits}", "Host.cpp", "&&",
+                    *compiler, "/LD", "/O2", "/I", mh / "include", code, *sources,
+                    f"/Fe{asi.relative_to(root)}", "user32.lib", "version.lib"],
+                   cwd=root, check=True, env={**os.environ, "PATH": str(installer) + os.pathsep + os.environ["PATH"]})
+    return asi
 
 
 @contextmanager
@@ -148,10 +159,13 @@ def exercise(root, asi):
 
 
 if __name__ == "__main__":
-    for bits in (32, 64):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arch", choices=("x86", "x64"), help="test just the selected build architecture")
+    arch = parser.parse_args().arch
+    for name, bits in (("x86", 32), ("x64", 64)):
+        if arch and arch != name:
+            continue
         with tempfile.TemporaryDirectory(prefix="native logs ") as folder:
             root = Path(folder)
-            for item in ("Native", "_Template/Native", "MVCI/minhook"):
-                shutil.copytree(SRC / item, root / item)
-            shutil.copy(SRC / "new-fix.ps1", root)
             exercise(root, build(root, bits))
+        print(f"Native log recovery passed ({bits}-bit)", flush=True)

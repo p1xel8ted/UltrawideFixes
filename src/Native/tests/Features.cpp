@@ -32,6 +32,7 @@ static MH_STATUS Remove(void* at)
 
 void TestTargets();
 void TestStorage(void (*attempt)(BYTE*, BYTE*, bool));
+void TestCalls(void (*attempt)(bool, bool));
 using Fn = int (*)();
 static Fn first, second, timing;
 __declspec(noinline) static int One() { return 1; }
@@ -76,6 +77,26 @@ static void AttemptStorage(BYTE* left, BYTE* right, bool expected)
     }
 }
 
+static void AttemptCall(bool verified, bool expected)
+{
+    const int before = creates;
+    char write = 'w';
+    Target action = { "action", "01", false, (BYTE*)&One, 1 };
+    assert(InstallFeature("call destination", {
+        Detour(action, &ReplaceOne, &first),
+        { "write", true, &write, Apply, Undo },
+        Require("expected call", verified)
+    }) == expected);
+    assert(creates - before == int(expected) && events == (expected ? "w" : ""));
+    assert(One() == (expected ? 11 : 1) && Clock() == 13);
+    if (expected)
+    {
+        assert(MH_RemoveHook(action.at) == MH_OK);
+        first = nullptr;
+        events.clear();
+    }
+}
+
 int main()
 {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -106,6 +127,8 @@ int main()
     }));
     assert(creates == 1 && One() == 1);
     TestStorage(AttemptStorage);
+    TestCalls(AttemptCall);
+    printf("Native call destination checks passed (%zu-bit)\n", sizeof(void*) * 8);
 
     // The second creation collides with another feature. Its trampoline must survive.
     char x = 'x', y = 'y';

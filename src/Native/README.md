@@ -1,6 +1,6 @@
 # Native ASI fixes
 
-Use PowerShell 7, Visual Studio C++ x86/x64 tools and a Windows SDK. From the repo root, create a project for the verified process architecture (substitute `x86` for 32-bit games).
+Use PowerShell 7, Python 3 on PATH as `python`, Visual Studio C++ x86/x64 tools and a Windows SDK. From the repo root, create a project for the verified process architecture (substitute `x86` for 32-bit games).
 
 ```powershell
 .\src\new-fix.ps1 -Name ExampleGame -Native x64
@@ -15,6 +15,8 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 - An active `#include <NativeMidHook.h>` selects [pinned SafetyHook](MidHook/README.md). Only those builds need CMake and first-use downloads. Use a persistent owner and a live `NativeMidChange` descriptor with `adjust.Change()` in the same transaction as its prerequisites.
 - An active `#include <UnrealSlot.h>` selects the [isolated widget reader](Unreal/README.md). Supply `UnrealSlot.json` beside the project script. Missing or rejected capture evidence disables the reader with a build diagnostic. Gate its feature on `Reader::bind` and verify live object lifetime. Ordinary Unreal entry hooks require no SDK. Never copy generated headers into source.
 - The build runs synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A failing test blocks output. Migration warnings flag missing API calls in active project code. They cannot establish coverage of individual features. Review each affected path, including direct hooks and local layout calculations, even if other features already use shared helpers.
+- The call test moves two matching functions, then redirects just the call. The second case must leave the dependent feature off and an unrelated feature working.
+- `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
 - Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
 
 ## Startup logs
@@ -26,6 +28,8 @@ An invalid module stops startup. A busy log or failed rotation only disables log
 ## Adding game behaviour
 
 The starter logs and stops with no verified targets. Set up the actual process guard and unpack timing before enabling it. In `Game.h` define named `Target` objects and list their addresses in `Targets`. Check unique matches, instruction semantics, data widths, bounds and ownership against the current game. Use `AddressIn` for checked references. After the shared scan, call `InstallEntry` or group `Require` and `Detour` steps in one `InstallFeature` per independent change. See [MVCI](../MVCI/dllmain.cpp) for grouping and menu exceptions. Its existing startup timing is game-specific.
+
+When a feature depends on a direct call between two independently identified functions, scan both and include `Require("expected call", CallsTarget(caller, offset, callee))` in its installation checks. Count from the start of the caller pattern to the first byte after the E8 opcode. Keep the full instruction inside the pattern. For a game-specific check, move the sample and then change only the destination while both patterns still match once. See [Warriors Abyss](../WarriorsAbyss/tests/Install.cpp).
 
 Call `View::Update` after layout per view with measured viewport, original canvas units and available observations. Use valid mappings for the appropriate layer and [check input, markers and clipping](NativeDisplay.md). Unknown measurements stay unset. The starter installs no callbacks. Live framing, resizing, widget recreation, input and loader behaviour still need in-game verification.
 
