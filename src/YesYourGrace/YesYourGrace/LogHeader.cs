@@ -11,6 +11,7 @@ internal static class LogHeader
 
     private static string SystemVersion()
     {
+        if (Application.platform != RuntimePlatform.WindowsPlayer) return SystemInfo.operatingSystem;
         try
         {
             return "Wine " + Marshal.PtrToStringAnsi(wine_get_version());
@@ -35,9 +36,18 @@ internal static class LogHeader
         const string build = "Release";
 #endif
         Plugin.Info($"Loading {name} {version} ({build}) with BepInEx {typeof(BaseUnityPlugin).Assembly.GetName().Version}.");
+        Plugin.Info($"Game version {Application.version} uses Unity {Application.unityVersion}, build {Application.buildGUID}.");
+        Plugin.Info($"Running on {SystemVersion()} with {SystemInfo.graphicsDeviceName} using {SystemInfo.graphicsDeviceType}.");
         var exe = Paths.ExecutablePath;
         try
         {
+            if (Application.platform != RuntimePlatform.WindowsPlayer)
+            {
+                Plugin.Info($"{Path.GetFileName(exe)} is {new FileInfo(exe).Length} bytes.");
+                return;
+            }
+            var steam = File.Exists(Path.Combine(Application.dataPath, @"Plugins\steam_api.dll"));
+            Plugin.Info($"Steam support is {(steam ? "present" : "absent")}.");
             using var reader = new BinaryReader(File.OpenRead(exe));
             reader.BaseStream.Position = 0x3c;
             reader.BaseStream.Position = reader.ReadInt32() + 8;
@@ -45,13 +55,9 @@ internal static class LogHeader
             Plugin.Info($"{Path.GetFileName(exe)} version {FileVersionInfo.GetVersionInfo(exe).FileVersion} is " +
                         $"{reader.BaseStream.Length} bytes, built {timestamp:yyyy-MM-dd HH:mm:ss} UTC.");
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Plugin.Warn("Could not read the game executable's build timestamp.");
+            Plugin.Warn("Could not read the game executable details.");
         }
-        var steam = File.Exists(Path.Combine(Application.dataPath, @"Plugins\steam_api.dll"));
-        Plugin.Info($"Game version {Application.version} uses Unity {Application.unityVersion}, build {Application.buildGUID}. " +
-                    $"Steam support is {(steam ? "present" : "absent")}.");
-        Plugin.Info($"Running on {SystemVersion()} with {SystemInfo.graphicsDeviceName} using {SystemInfo.graphicsDeviceType}.");
     }
 }

@@ -105,25 +105,11 @@ internal static class VideoSettings
         }
     }
 
-    private static Resolution MonitorSize()
+    private static Resolution MonitorSize() => new()
     {
-        var size = new Resolution { width = Display.main.systemWidth, height = Display.main.systemHeight };
-#if DEBUG
-        var args = Environment.GetCommandLineArgs();
-        var index = Array.IndexOf(args, "-yyg-monitor");
-        if (index >= 0 && index + 1 < args.Length)
-        {
-            var parts = args[index + 1].Split('x');
-            if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h) && w > 0 && h > 0)
-            {
-                Plugin.Info($"Using a simulated {w}x{h} monitor for this Debug run.");
-                size.width = w;
-                size.height = h;
-            }
-        }
-#endif
-        return size;
-    }
+        width = Display.main.systemWidth,
+        height = Display.main.systemHeight
+    };
 
     internal static Resolution[] BuildList(Resolution[] source, int width, int height)
     {
