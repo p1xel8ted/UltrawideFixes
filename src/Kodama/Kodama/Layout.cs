@@ -7,17 +7,52 @@ internal static class Layout
     private static readonly Dictionary<RectTransform, Vector2> Positions = new();
     private static readonly HashSet<CanvasScaler> Scalers = new();
 
+    private static bool GameOverlay(CanvasScaler scaler)
+    {
+        var canvas = scaler.m_Canvas;
+        return canvas && canvas.isRootCanvas && canvas.renderMode == RenderMode.ScreenSpaceOverlay &&
+               scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
+               scaler.referenceResolution == new Vector2(800, 600) && canvas.name != "MapCursor" &&
+               canvas.name.IndexOf("sinai", StringComparison.OrdinalIgnoreCase) < 0 &&
+               !canvas.transform.root.name.StartsWith("UniverseLib", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Match the game's 16:9 layout. Its halfway width/height match gives
+    // sqrt(800 * 600 / aspect) vertical units. The notices use the full 800 width.
+    private static float DesignHeight(CanvasScaler scaler)
+    {
+        return scaler.name == "PF_LoadSceneFadeImage" ||
+               scaler.gameObject.scene.name is "ControllerDisclaimer" or "SaveExplanation" or "DemoEnd" ||
+               (scaler.name == "MenuCanvas" && scaler.transform.parent)
+            ? 450f : Mathf.Sqrt(800 * 600 / Standard);
+    }
+
+    private static Vector2 DisplaySize(CanvasScaler scaler)
+    {
+        var index = scaler.m_Canvas.targetDisplay;
+        if (index <= 0 || index >= Display.displays.Length) return new Vector2(Screen.width, Screen.height);
+        var display = Display.displays[index];
+        return new Vector2(display.renderingWidth, display.renderingHeight);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize))]
+    private static bool Scale(CanvasScaler __instance)
+    {
+        if (!GameOverlay(__instance)) return true;
+        var size = DisplaySize(__instance);
+        if (size.x <= 0 || size.y <= 0) return true;
+        __instance.SetScaleFactor(Mathf.Min(size.y, size.x / Standard) / DesignHeight(__instance));
+        __instance.SetReferencePixelsPerUnit(__instance.referencePixelsPerUnit);
+        return false;
+    }
+
     [HarmonyPostfix, HarmonyPatch(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable))]
     private static void Enabled(CanvasScaler __instance)
     {
         var scaler = __instance;
-        if (scaler.name.IndexOf("sinai", StringComparison.OrdinalIgnoreCase) >= 0 ||
-            scaler.transform.root.name.StartsWith("UniverseLib", StringComparison.OrdinalIgnoreCase) ||
-            scaler.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize ||
-            scaler.referenceResolution.x != 800 || !scaler.TryGetComponent<Canvas>(out var c) ||
-            !c.isRootCanvas || c.renderMode != RenderMode.ScreenSpaceOverlay)
+        if (!GameOverlay(scaler))
         {
-            Plugin.LogOnce($"Left {scaler.name} unchanged. Only game root overlays using ScaleWithScreenSize and reference width 800 qualify. Found {scaler.uiScaleMode} and {scaler.referenceResolution}.");
+            Plugin.LogOnce($"Left {scaler.name} unchanged. Only 800x600 game root overlays other than the map cursor qualify. Found {scaler.uiScaleMode} and {scaler.referenceResolution}.");
             return;
         }
         if (Scalers.Add(scaler))
@@ -40,29 +75,22 @@ internal static class Layout
 
     private static void Apply(CanvasScaler scaler)
     {
-        var aspect = Screen.width / (float)Screen.height;
+        if (!scaler.isActiveAndEnabled || !GameOverlay(scaler)) return;
+        var display = DisplaySize(scaler);
+        if (display.x <= 0 || display.y <= 0) return;
+        var aspect = display.x / display.y;
         var root = (RectTransform)scaler.transform;
         var scene = root.gameObject.scene.name;
-        // At 16:9 the game's halfway match gives sqrt(800 * 600 / aspect) canvas units vertically.
-        var height = Mathf.Sqrt(800 * 600 / Standard);
-        if (scaler.name == "PF_LoadSceneFadeImage" || scene is "ControllerDisclaimer" or "SaveExplanation" || (scaler.name == "MenuCanvas" && root.parent))
-        {
-            height = 450;
-        }
-        if (scaler.name == "MapCursor")
-        {
-            Plugin.LogOnce("Leaving MapCursor at its original size for the game's own map navigation.");
-            return;
-        }
-        scaler.referenceResolution = new Vector2(height * Standard, height);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = aspect >= Standard ? 1 : 0;
+        var height = DesignHeight(scaler);
         scaler.Handle();
         var width = height * Mathf.Max(aspect, Standard);
         height = width / aspect;
         var hud = scaler.name is "PF_HUD" or "PF_HUD_Front";
-        var inset = Mathf.Max(0, (width - height * Plugin.Ratio(hud ? Plugin.Hud.Value : Plugin.Ui.Value)) / 2);
-        Plugin.LogOnce($"{scene}/{root.name} uses reference {scaler.referenceResolution}, {scaler.screenMatchMode} at {scaler.matchWidthOrHeight:F2}. {(hud ? "HUD" : "UI")} aspect {(hud ? Plugin.Hud.Value : Plugin.Ui.Value)} at {Screen.width}x{Screen.height} gives {width:F1}x{height:F1} units with {inset:F1} inset per side.");
+        var choice = hud ? Plugin.Hud.Value : Plugin.Ui.Value;
+        var centreMenus = !hud && choice == "Auto" && display.x * 9 >= display.y * 32;
+        var ratio = centreMenus ? Standard : Plugin.Ratio(choice);
+        var inset = Mathf.Max(0, (width - height * ratio) / 2);
+        Plugin.LogOnce($"{scene}/{root.name} uses reference {scaler.referenceResolution}, {scaler.screenMatchMode} at {scaler.matchWidthOrHeight:F2}. {(hud ? "HUD" : "UI")} aspect {choice}{(centreMenus ? " (16:9)" : "")} at {display.x}x{display.y} gives {width:F1}x{height:F1} units with {inset:F1} inset per side.");
         foreach (RectTransform child in root)
         {
             if (!Positions.TryGetValue(child, out var pos)) { Positions[child] = pos = child.anchoredPosition; }
@@ -83,17 +111,30 @@ internal static class Layout
             if (side != 0 || offset != 0 || child.name == "MainMenu") { Move(child, offset); }
         }
 
-        if (scene == "DifficultySelection" && root.name == "MenuCanvas")
+        if (scene is "DifficultySelection" or "DemoEnd" && root.name == "MenuCanvas")
         {
-            ExtendPainting(root, width, height);
+            var art = root.Find("Images") as RectTransform;
+            if (scene == "DemoEnd" && art && art.Find("BigBackImage (1)") is RectTransform background)
+            {
+                FitArtwork(background.GetComponent<Image>(), height);
+            }
+            ExtendPainting(root, art, width, height);
         }
         foreach (var graphic in root.GetComponentsInChildren<Graphic>(true))
         {
             var rect = graphic.rectTransform;
             var size = rect.sizeDelta;
-            if (scene is "ControllerDisclaimer" or "SaveExplanation" && rect.parent == root)
+            if (hud && rect.name == "BinocularView" && graphic is Image mask)
             {
-                if (rect.name == "Image" && size.x >= 799) { Cover(rect, root, width, height); }
+                ExtendMask(mask, width, height);
+            }
+            if (scene is "ControllerDisclaimer" or "SaveExplanation" && root.name == "MenuCanvas" && rect.parent == root)
+            {
+                if (rect.name == "Image" && size.x >= 799 && graphic is Image background)
+                {
+                    FitArtwork(background, height);
+                    ExtendPainting(root, rect, width, height);
+                }
                 if (rect.name == "Explanation" && rect.anchorMin != rect.anchorMax)
                 {
                     Plugin.LogOnce($"Centring {scene}/{rect.name} and resizing it from {size} to 635x232.");
@@ -109,18 +150,59 @@ internal static class Layout
         }
     }
 
-    // This background is a group of Image layers. Clip the reflected copies to
-    // the margins so the middle and all selectable objects stay untouched.
-    private static void ExtendPainting(RectTransform root, float width, float height)
+    // Keep the two lenses at their original size. The four edges fade with
+    // the same CanvasGroup as the mask, without covering its controls.
+    private static void ExtendMask(Image mask, float width, float height)
     {
-        var art = root.Find("Images") as RectTransform;
+        var rect = mask.rectTransform;
+        var bounds = mask.GetDrawingDimensions(mask.preserveAspect);
+        Plugin.LogOnce($"Extending the binocular mask from {bounds} to cover {width:F1}x{height:F1}.");
+        Edge("Left", -width, -height, bounds.x, height);
+        Edge("Right", bounds.z, -height, width, height);
+        Edge("Top", bounds.x, bounds.w, bounds.z, height);
+        Edge("Bottom", bounds.x, -height, bounds.z, bounds.y);
+
+        void Edge(string side, float x1, float y1, float x2, float y2)
+        {
+            var label = "Mask " + side;
+            var edge = rect.Find(label) as RectTransform;
+            if (!edge)
+            {
+                var image = new GameObject(label, typeof(Image)).GetComponent<Image>();
+                image.color = Color.black;
+                image.raycastTarget = false;
+                edge = image.rectTransform;
+                edge.SetParent(rect, false);
+                edge.SetAsFirstSibling();
+                edge.anchorMin = edge.anchorMax = rect.pivot;
+            }
+            edge.offsetMin = new Vector2(x1, y1);
+            edge.offsetMax = new Vector2(x2, y2);
+        }
+    }
+
+    private static void FitArtwork(Image image, float height)
+    {
+        if (!image || !image.sprite) return;
+        var sprite = image.sprite.rect;
+        var rect = image.rectTransform;
+        // Both notices use an 800-unit centre, but the saving picture is narrower.
+        var size = sprite.size * Mathf.Max(802 / sprite.width, (height + 2) / sprite.height);
+        Plugin.LogOnce($"Fitting {image.sprite.name} from {rect.sizeDelta} to {size} without stretching.");
+        rect.sizeDelta = size;
+        rect.anchoredPosition = Vector2.zero;
+    }
+
+    // Clip the reflected copies to the margins so the middle and controls stay untouched.
+    private static void ExtendPainting(RectTransform root, RectTransform art, float width, float height)
+    {
         if (!art)
         {
-            Plugin.LogOnce("Difficulty painting Images was missing. Skipping side extensions.");
+            Plugin.LogOnce($"Missing Images in {root.gameObject.scene.name}. Skipping side extensions.");
             return;
         }
         var margin = (width - height * Standard) / 2;
-        Plugin.LogOnce($"Difficulty artwork at {width:F1}x{height:F1} needs {Mathf.Max(0, margin):F1} units of mirrored scenery per side.");
+        Plugin.LogOnce($"{root.gameObject.scene.name} artwork at {width:F1}x{height:F1} needs {Mathf.Max(0, margin):F1} units of mirrored scenery per side.");
         foreach (var side in new[] { -1, 1 })
         {
             var label = $"Scenery {side}";

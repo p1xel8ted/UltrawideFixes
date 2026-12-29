@@ -49,7 +49,7 @@ public sealed class Plugin : BaseUnityPlugin
         string[] choices = ["Auto", "16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
         var widths = new AcceptableValueList<string>(choices.Where(x => x == "Auto" || Ratio(x) <= aspect + 0.01f).ToArray());
         Hud = Config.Bind(display, "HUD Aspect", "Auto", new ConfigDescription("Auto puts health and the minimap at the screen edges. Choose a narrower aspect to move them inward.", widths, new ConfigurationManagerAttributes { Order = 4 }));
-        Ui = Config.Bind(display, "UI Aspect", "Auto", new ConfigDescription("Auto uses the whole screen for menus. Fixed panels stay centred.", widths, new ConfigurationManagerAttributes { Order = 3 }));
+        Ui = Config.Bind(display, "UI Aspect", "Auto", new ConfigDescription("Auto centres menus at 16:9 on screens 32:9 or wider. Below 32:9 it uses the full width. Fixed panels stay centred.", widths, new ConfigurationManagerAttributes { Order = 3 }));
         var rates = Screen.resolutions.Select(r => Mathf.RoundToInt((float)r.refreshRateRatio.value)).Where(r => r > 1).Distinct().OrderByDescending(r => r).Select(r => r.ToString());
         Limit = Config.Bind(display, "Frame Rate Limit", "Unlimited", new ConfigDescription("Replaces the 240 FPS cap. Turn off VSync in the game to use this limit.", new AcceptableValueList<string>(new[] { "Unlimited" }.Concat(rates).ToArray()), new ConfigurationManagerAttributes { Order = 2 }));
         RenderScale = Config.Bind(display, "Render Scale (%)", 100, new ConfigDescription(

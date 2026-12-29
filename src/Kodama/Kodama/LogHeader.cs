@@ -56,7 +56,7 @@ internal static class LogHeader
             var found = patched.Any(m => m.DeclaringType == type && m.Name == method);
             Plugin.LogLine($"{type.FullName}.{method} {(found ? "was patched" : "was NOT patched")} for {purpose}.");
         }
-        Target(typeof(S_Menu_SelectController), nameof(S_Menu_SelectController.Start), "intro routing");
+        Target(typeof(S_Menu_SelectController), nameof(S_Menu_SelectController.Start), "intro routing and saved VSync");
         Target(typeof(S_SetTargetFramerate), nameof(S_SetTargetFramerate.Start), "frame pacing at startup");
         Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetGraphicsQuality), "frame pacing after quality changes");
         Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.ApplyVSyncSetting), "frame pacing after VSync changes");
@@ -64,6 +64,9 @@ internal static class LogHeader
         Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.LoadSavedSettings), "first-run monitor selection and saved size restoration");
         Target(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetResolution), "saving the chosen dimensions with the menu index");
         Target(typeof(S_CameraFollowPlayer), nameof(S_CameraFollowPlayer.LateUpdate), "gameplay FOV");
+        Target(typeof(S_MoveCameraToObject), nameof(S_MoveCameraToObject.MoveToObject), "scripted pan FOV");
+        Target(typeof(S_MoveCameraToObject), nameof(S_MoveCameraToObject.UnpauseGame), "gameplay FOV after a pan");
+        Target(typeof(CanvasScaler), nameof(CanvasScaler.HandleScaleWithScreenSize), "screen scaling");
         Target(typeof(CanvasScaler), nameof(CanvasScaler.OnEnable), "HUD and menu sizing");
         Target(typeof(S_SetCursor), nameof(S_SetCursor.Start), "initial menu pointer");
         Target(typeof(S_AltTabPause), nameof(S_AltTabPause.OnApplicationFocus), "pointer visibility after focus changes");

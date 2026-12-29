@@ -14,7 +14,10 @@ internal static class Patches
         Plugin.LogLine($"Controller selection destination {originalScene} to {__instance.sceneName}. Skip Intro is {Plugin.Skip.Value} and only SaveExplanation is redirected.");
     }
 
-    [HarmonyPostfix, HarmonyPatch(typeof(S_SetTargetFramerate), nameof(S_SetTargetFramerate.Start))]
+    // Controller selection reads "Vsync" and the title reads "VSyncEnabled".
+    // Both need the value the settings menu actually saved under "VSync".
+    [HarmonyPostfix, HarmonyPatch(typeof(S_Menu_SelectController), nameof(S_Menu_SelectController.Start))]
+    [HarmonyPatch(typeof(S_SetTargetFramerate), nameof(S_SetTargetFramerate.Start))]
     [HarmonyPatch(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.SetGraphicsQuality))]
     [HarmonyPatch(typeof(S_UI_SettingsManager), nameof(S_UI_SettingsManager.ApplyVSyncSetting))]
     internal static void Pace()
@@ -133,7 +136,31 @@ internal static class Patches
 
     private static string lastReason;
     private static Camera camera;
+    private static S_MoveCameraToObject pan;
     private static float original, applied;
+
+    // A door can suspend LateUpdate for the whole trip, including the return.
+    [HarmonyPrefix, HarmonyPatch(typeof(S_MoveCameraToObject), nameof(S_MoveCameraToObject.MoveToObject))]
+    private static void BeginPan(S_MoveCameraToObject __instance)
+    {
+        pan = __instance;
+        if (!camera || camera != pan.mainCamera || !Mathf.Approximately(camera.fieldOfView, applied))
+        {
+            Plugin.LogLine("Scripted pan started without a fix-owned FOV. Keeping the current view.");
+            return;
+        }
+        Plugin.LogLine($"Scripted pan on {camera.name} restores {applied:F2} to {original:F2} degrees.");
+        camera.fieldOfView = original;
+        applied = camera.fieldOfView;
+    }
+
+    [HarmonyPostfix, HarmonyPatch(typeof(S_MoveCameraToObject), nameof(S_MoveCameraToObject.UnpauseGame))]
+    private static void EndPan(S_MoveCameraToObject __instance)
+    {
+        if (pan != __instance) return;
+        pan = null;
+        Plugin.LogLine("Scripted pan returned. Camera follow controls FOV again.");
+    }
 
     [HarmonyPostfix, HarmonyPatch(typeof(S_CameraFollowPlayer), nameof(S_CameraFollowPlayer.LateUpdate))]
     private static void Follow(S_CameraFollowPlayer __instance)
@@ -152,7 +179,8 @@ internal static class Patches
         }
         if (!Mathf.Approximately(camera.fieldOfView, applied)) { original = camera.fieldOfView; }
         var game = S_GameManager.Instance;
-        var reason = !__instance.followPlayer ? "scripted camera" : __instance.binocularMode ? "binoculars" :
+        var reason = pan && pan.mainCamera == camera ? "scripted pan" :
+            !__instance.followPlayer ? "scripted camera" : __instance.binocularMode ? "binoculars" :
             !__instance.playerStats || !__instance.playerStats.gameStarted ? "before gameplay" :
             !game ? "no game manager" : game.gamePaused ? "paused" : game.inEvent ? "event" :
             game.inDialogue ? "dialogue" : game.inMap ? "map" : game.changingLevel ? "level transition" : "gameplay";
