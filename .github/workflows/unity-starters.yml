@@ -11,6 +11,10 @@ on:
       - src/**/*.cs
       - src/**/*.csproj
       - tests/Test-PluginVersion.ps1
+      - tests/Test-ManagedFix.ps1
+      - tests/SavedResolution/**
+      - src/Directory.Build.targets
+      - src/**/update-game-code.ps1
       - src/Directory.Build.props
       - src/Interop/**
       - src/zip.target
@@ -26,6 +30,10 @@ on:
       - src/**/*.cs
       - src/**/*.csproj
       - tests/Test-PluginVersion.ps1
+      - tests/Test-ManagedFix.ps1
+      - tests/SavedResolution/**
+      - src/Directory.Build.targets
+      - src/**/update-game-code.ps1
       - src/Directory.Build.props
       - src/Interop/**
       - src/zip.target
@@ -44,5 +52,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: python -B tests/Starters/test_starters.py -v
+      - run: python -I -B tests/SavedResolution/test_build.py
       - run: pwsh -NoProfile -File src/_Template/tests/Test-CanvasScaler.ps1
       - run: pwsh -NoProfile -File src/Interop/Test-Provenance.ps1

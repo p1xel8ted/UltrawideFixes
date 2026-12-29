@@ -1,5 +1,8 @@
 ﻿namespace WildWoods;
 
+using OctofoxGames.Core.Systems.PlayerPreferencesSystem;
+using OctofoxGames.Core.Utils;
+
 [HarmonyPatch]
 public static class Patches
 {
@@ -378,6 +381,7 @@ public static class Patches
     {
         var width = Plugin.MonitorWidth;
         var height = Plugin.MonitorHeight;
+        if (width <= 0 || height <= 0) return;
         if (__instance.resolutions.Any(r => r.width == width && r.height == height))
         {
             LogChange("reslist", $"Resolution list: {width}x{height} is already there ({__instance.resolutions.Length} entries).");
@@ -393,6 +397,72 @@ public static class Patches
             __instance.currentResolutionIndex = __instance.resolutions.Length - 1;
         }
         Plugin.LogLine($"Added {width}x{height} to the resolution list ({__instance.resolutions.Length} entries now).");
+    }
+
+    // A list position can mean a different size after a monitor change.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(UIResolutionDropdown), nameof(UIResolutionDropdown.OnResolutionValueChanged))]
+    public static void RememberResolution(UIResolutionDropdown __instance, int index)
+    {
+        if ((uint)index >= __instance.resolutions.Length) return;
+        var size = __instance.resolutions[index];
+        var prefs = Singleton<PlayerPreferencesSystem>.Instance;
+        prefs.SetInt("WildWoodsUW.Index", index);
+        prefs.SetInt("WildWoodsUW.Width", size.width);
+        prefs.SetInt("WildWoodsUW.Height", size.height);
+        prefs.SetInt("WildWoodsUW.RateNumerator", (int)size.refreshRateRatio.numerator);
+        prefs.SetInt("WildWoodsUW.RateDenominator", (int)size.refreshRateRatio.denominator);
+        Plugin.LogLine($"Saved resolution {index}: {size.width}x{size.height} at {size.refreshRateRatio.value:F2} Hz.");
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(UIResolutionDropdown), nameof(UIResolutionDropdown.Initialize))]
+    public static void RestoreResolution(UIResolutionDropdown __instance)
+    {
+        var sizes = __instance.resolutions;
+        var saved = __instance.currentResolutionIndex;
+        if (sizes.Length == 0)
+        {
+            __instance.currentResolutionIndex = -1;
+            Plugin.LogLine("No resolutions available. Keeping the saved choice for the next menu.");
+            return;
+        }
+
+        var index = saved;
+        // Keep index-only saves and choices made without the fix. Never overwrite a missing mode on load.
+        if (PlayerSaveHelper.TryGetInt(PlayerSaveHelper.QualityResolutionIndex, out var gameIndex) &&
+            gameIndex >= 0 && PlayerSaveHelper.TryGetInt("WildWoodsUW.Index", out var previous) && previous == gameIndex)
+        {
+            var prefs = Singleton<PlayerPreferencesSystem>.Instance;
+            var width = prefs.GetInt("WildWoodsUW.Width");
+            var height = prefs.GetInt("WildWoodsUW.Height");
+            var rate = new RefreshRate
+            {
+                numerator = (uint)prefs.GetInt("WildWoodsUW.RateNumerator"),
+                denominator = (uint)prefs.GetInt("WildWoodsUW.RateDenominator")
+            };
+            index = Array.FindIndex(sizes, r => __instance.IsResolutionEqual(r, width, height, rate));
+            if (index < 0) index = Array.FindIndex(sizes, r => r.width == width && r.height == height);
+        }
+        if ((uint)index >= sizes.Length)
+        {
+            var current = Screen.currentResolution;
+            index = Array.FindIndex(sizes, r => __instance.IsResolutionEqual(r, current.width, current.height, current.refreshRateRatio));
+            if (index < 0) index = 0;
+        }
+        if (index == saved) return;
+        __instance.currentResolutionIndex = index;
+        __instance.resolutionDropdown.SetValueWithoutNotify(index);
+        var selected = sizes[index];
+        Plugin.LogLine($"Resolution index {saved} moved to {index}: {selected.width}x{selected.height} at {selected.refreshRateRatio.value:F2} Hz.");
+    }
+
+    // Changing window mode also calls SetScreenValue, even with no resolution to apply.
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(UIResolutionDropdown), nameof(UIResolutionDropdown.SetScreenValue))]
+    public static bool HasResolution(UIResolutionDropdown __instance)
+    {
+        return (uint)__instance.currentResolutionIndex < __instance.resolutions.Length;
     }
 
     [HarmonyPostfix]

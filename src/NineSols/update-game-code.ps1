@@ -152,3 +152,6 @@ Write-Host "Done. $($jobs.Count) assemblies decompiled, $count source files." -F
 if ($partial.Count -gt 0) {
     Write-Host "Some methods failed in: $($partial -join ', ')" -ForegroundColor Yellow
 }
+
+$menuChecks = Join-Path $PSScriptRoot '../../tests/SavedResolution/Register-Menus.ps1'
+if (Test-Path -LiteralPath $menuChecks) { & $menuChecks -GameDir $PSScriptRoot }

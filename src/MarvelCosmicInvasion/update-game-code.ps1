@@ -65,3 +65,6 @@ foreach ($name in $Decompile) {
 
 $count = @(Get-ChildItem -LiteralPath $outRoot -Recurse -Filter *.cs -File).Count
 Write-Host "Done. $($managed.Count) files stripped, $count source files." -ForegroundColor Green
+
+$menuChecks = Join-Path $PSScriptRoot '../../tests/SavedResolution/Register-Menus.ps1'
+if (Test-Path -LiteralPath $menuChecks) { & $menuChecks -GameDir $PSScriptRoot }

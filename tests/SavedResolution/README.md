@@ -16,10 +16,20 @@ Kodama requires its current decompiled menu source in `src/Kodama/libs/game_code
 
 The controls run before the registered test. `-SelfTest` runs only those controls. A successful control result says nothing about a game's restore behaviour.
 
-## Adding a menu
+## Automatic registration
 
-1. Trace the actual list, save and restore code. UW001 identifies possible index saves in compiled sources. It can miss indirect saves or flag a fixed preset. Inspect the game's own code even when the build is quiet.
-2. Add a uniquely named PowerShell adapter in this folder. It accepts `ProjectDir` and `Libs` and returns C# source for a public subclass of `Scenarios` with the same name. See `Kodama.ps1` and `Kodama.cs`. Keep game source and binaries local.
+The Unity starter, Mono game-code refresh and managed build look for editable lists saved by position. A blank starter has nothing to register until source appears. The build checks the compiled source list and refreshed game code again, even if only game code changed. Registration lives in `obj/<project>.saved-resolution.json`. The build recreates it without editing the project or committing game source.
+
+AutoMenu runs a single standard Unity menu's save and restore methods against simulated PlayerPrefs, a dropdown and a display. It supports an array or list of resolutions with a direct display request and standard labels. It checks the selected entry and request independently. It cannot establish the text of a custom label or live window behaviour.
+
+- **UW001** blocks the build before copying the DLL if a detected menu needs an adapter or a registered menu disappears. Check the recorded inputs. Refresh missing source. Remove an obsolete registration only after confirming that the editable list was removed.
+- **UW003** flags incomplete evidence such as a first-run write. Inspect the actual menu. Check indirect keys, serialized settings, other assemblies and IL2CPP even when discovery is silent.
+- A registration marked `registered` awaits a build. Confirm `passed` and the named case results. Run `python -I -B tests/SavedResolution/test_build.py` to exercise discovery and the build in isolated projects.
+
+## Adding a game adapter
+
+1. For every new fix and update, trace list construction, selection, save and restore. Add the test during the same work if AutoMenu cannot exercise the whole path. Include relevant patches, platform overrides and all owners. A disabled menu, a fixed preset or a dimensions-only save needs no changing-list test.
+2. Add a uniquely named PowerShell adapter in this folder. It accepts `ProjectDir` and `Libs` and returns C# source for a public subclass of `Scenarios` with the same name. See Kodama for dimensions and WildWoods for a separate settings assembly and multiple refresh rates. Keep game source and binaries local.
 3. Implement `Relaunch`. Start with clean simulated preferences, choose `Wide` in `Original`, save through the real callback and restart with the supplied modes and monitor. If supplied, replace the stored position with `replaceIndex` before restarting. Return the options, selected index, displayed label and independent display request. Use index -1 and no request for an empty list. Include platform overrides in `AdditionalCases`.
 4. Set `<SavedResolutionTest>AdapterName</SavedResolutionTest>` in the project. A registered adapter that goes missing fails the build. A matching project folder name also discovers the adapter automatically. The explicit setting avoids ambiguity for projects with the same folder name.
 5. Confirm that a stale selection fails, then verify the corrected callbacks on the same inputs. Check the live label and window separately when changing runtime behaviour.

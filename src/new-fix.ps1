@@ -129,6 +129,10 @@ try {
     Pop-Location
 }
 
+$menuChecks = Join-Path $PSScriptRoot '../tests/SavedResolution/Test-SavedResolution.ps1'
+if (Test-Path -LiteralPath $menuChecks) {
+    & $menuChecks -ProjectDir $project -ProjectFile "$project/$Name.csproj" -Prepare
+}
 Write-Host "Created $kind fix in $dest" -ForegroundColor Green
 if ($il2cpp) {
     Write-Host "Use the IL2CPP setup workflow in src\Interop to record generation before building."

@@ -65,6 +65,18 @@ public class Plugin : BaseUnityPlugin
             Patches.RefreshAll();
         };
         _harmony = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
+        var hooks = new global::Ultrawide.HookChecks(_harmony, LogLine);
+        var menu = typeof(UIResolutionDropdown);
+        hooks.Check(menu, nameof(UIResolutionDropdown.InitializeOptions), HarmonyPatchType.Postfix,
+            (Action<UIResolutionDropdown>)Patches.UIResolutionDropdown_InitializeOptions, "monitor resolution", Type.EmptyTypes);
+        hooks.Check(menu, nameof(UIResolutionDropdown.Initialize), HarmonyPatchType.Postfix,
+            (Action<UIResolutionDropdown>)Patches.RestoreResolution, "restore resolution", Type.EmptyTypes);
+        hooks.Check(menu, nameof(UIResolutionDropdown.OnResolutionValueChanged), HarmonyPatchType.Postfix,
+            (Action<UIResolutionDropdown, int>)Patches.RememberResolution, "save resolution", typeof(int));
+        hooks.Check(menu, nameof(UIResolutionDropdown.SetScreenValue), HarmonyPatchType.Prefix,
+            (Func<UIResolutionDropdown, bool>)Patches.HasResolution, "empty resolution list", Type.EmptyTypes);
+        hooks.Check(menu, nameof(UIResolutionDropdown.SetScreenValue), HarmonyPatchType.Postfix,
+            (Action)Patches.UIResolutionDropdown_SetScreenValue, "layout after resolution change", Type.EmptyTypes);
     }
 
     // Written on the first frame, once every other plugin has loaded.
