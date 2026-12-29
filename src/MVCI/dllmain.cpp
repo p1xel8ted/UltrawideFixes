@@ -635,6 +635,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
     int presses = 0;
     bool wasPressing = false;
     bool gaveUp = false;
+    NativeDisplay::WindowMonitor monitor;
     for (;;)
     {
         HWND window = g_window;
@@ -645,6 +646,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
             g_window = window;
         }
 
+        monitor.report(window, Log);
         RECT client = {};
         if (window != nullptr && GetClientRect(window, &client) && client.bottom > 0)
         {

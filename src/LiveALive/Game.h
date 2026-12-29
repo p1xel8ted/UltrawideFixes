@@ -376,6 +376,8 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     frame.render = { 0, 0, double(full.right), double(full.bottom) };
     RECT client{};
     HWND window = GetActiveWindow();
+    static thread_local NativeDisplay::WindowMonitor monitor;
+    monitor.report(window, Log);
     if (window && !IsIconic(window) && GetClientRect(window, &client))
     {
         frame.client = { 0, 0, double(client.right), double(client.bottom) };

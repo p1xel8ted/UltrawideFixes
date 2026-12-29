@@ -1084,6 +1084,8 @@ static void ReportDisplay(void* self, void* other)
     static GameSize last{};
     RECT r{};
     HWND window = GameWindow();
+    static WindowMonitor monitor;
+    monitor.report(window, Log);
     if (!window || IsIconic(window) || !GetClientRect(window, &r) || r.right <= 0 || r.bottom <= 0) return;
     UpdateShortcuts(window, double(r.right) / r.bottom);
     UpdatePanels(double(r.right) / r.bottom);

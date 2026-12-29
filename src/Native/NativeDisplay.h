@@ -1,10 +1,89 @@
 #pragma once
+#include <windows.h>
 #include <cmath>
 #include <limits>
 #include <initializer_list>
 
 namespace NativeDisplay
 {
+    // Sample separately from layout. Some views only rebuild on a resize.
+    class WindowMonitor
+    {
+        HWND window = nullptr;
+        HMONITOR monitor = nullptr;
+        ULONGLONG checked = 0;
+        unsigned number = 0, rate = 0;
+        bool started = false;
+
+        // Share anonymous numbers across views and threads in this ASI.
+        static unsigned identify(HMONITOR current)
+        {
+            static SRWLOCK lock = SRWLOCK_INIT;
+            static HMONITOR seen[64]{};
+            unsigned id = 0;
+            AcquireSRWLockExclusive(&lock);
+            for (unsigned i = 0; i < _countof(seen); ++i)
+            {
+                if (!seen[i] || seen[i] == current)
+                {
+                    seen[i] = current;
+                    id = i + 1;
+                    break;
+                }
+            }
+            ReleaseSRWLockExclusive(&lock);
+            return id;
+        }
+
+        struct WindowsDisplay
+        {
+            bool minimized(HWND owner) const { return IsIconic(owner) != FALSE; }
+            HMONITOR find(HWND owner) const { return MonitorFromWindow(owner, MONITOR_DEFAULTTONULL); }
+
+            unsigned frequency(HMONITOR current) const
+            {
+                MONITORINFOEXW info{};
+                info.cbSize = sizeof(info);
+                DEVMODEW mode{};
+                mode.dmSize = sizeof(mode);
+                if (!GetMonitorInfoW(current, &info) || !info.szDevice[0]
+                    || !EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)
+                    || !(mode.dmFields & DM_DISPLAYFREQUENCY)) return 0;
+                return mode.dmDisplayFrequency;
+            }
+        };
+
+    public:
+        template<class Logger>
+        void report(HWND owner, Logger log)
+        {
+            const DWORD error = GetLastError();
+            sample(owner, GetTickCount64(), WindowsDisplay{}, log);
+            SetLastError(error);
+        }
+
+        template<class Display, class Logger>
+        void sample(HWND owner, ULONGLONG now, const Display& source, Logger log)
+        {
+            const auto current = owner && !source.minimized(owner) ? source.find(owner) : nullptr;
+            if (started && owner == window && current == monitor && (!current || now - checked < 1000)) return;
+            window = owner;
+            checked = now;
+            const unsigned id = current == monitor ? number : current ? identify(current) : 0;
+            monitor = current;
+            const unsigned frequency = id ? source.frequency(current) : 0;
+            // Windows uses both 0 and 1 for the hardware default.
+            const unsigned hz = frequency > 1 ? frequency : 0;
+            if (started && id == number && hz == rate) return;
+            started = true;
+            number = id;
+            rate = hz;
+            if (!number) { log("Window display unknown, refresh unknown"); }
+            else if (!rate) { log("Window display %u, refresh unknown", number); }
+            else { log("Window display %u, refresh %u Hz", number, rate); }
+        }
+    };
+
     // Continuous coordinates, top left origin. Default construction means unknown.
     struct Point
     {

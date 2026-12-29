@@ -7,11 +7,13 @@
 struct View
 {
     NativeDisplay::Diagnostics diagnostics;
+    NativeDisplay::WindowMonitor monitor;
 
     NativeDisplay::Frame Update(HWND window, NativeDisplay::Frame frame,
         NativeDisplay::Rect hudCanvas, NativeDisplay::Rect menuCanvas,
         NativeDisplay::Point visibleNdc = {})
     {
+        monitor.report(window, Log);
         RECT client{};
         if (!IsIconic(window) && GetClientRect(window, &client))
             frame.client = { 0, 0, double(client.right), double(client.bottom) };
