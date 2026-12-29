@@ -174,14 +174,26 @@ public class Layout(IntPtr ptr) : MonoBehaviour(ptr)
                 r.anchoredPosition = new Vector2(edge, 0);
                 return;
             case "SharedBackedBackgroundScreen":
+                PinBottom(r);
                 Span(r, "BackgroundBars/BotBar", size.x);
                 Span(r, "BackgroundBars/RaycastTarget", size.x);
                 return;
+            case "BattleProgressScreen":
+                PinBottom(r);
+                r.anchoredPosition = new Vector2(edge, r.anchoredPosition.y);
+                return;
+            case "ArmyBattleScreen":
+            case "ArmyReserveScreen":
+            case "SuppliesScreen":
+                PinBottom(r);
+                return;
             case "ThroneSharedScreen":
+                PinBottom(r);
                 r.sizeDelta = new Vector2(hud, Design.y);
                 Span(r, "BotBarContainer/Background", size.x);
                 return;
             case "WeekProgressScreen":
+                PinBottom(r);
                 // The button groups use fractional widths. Move them without stretching their children.
                 var next = Child(r, "BotBarContainer/NextDayContainer");
                 if (next) { next.anchoredPosition = new Vector2(edge, 0); }
@@ -202,6 +214,12 @@ public class Layout(IntPtr ptr) : MonoBehaviour(ptr)
     {
         r.anchorMin = r.anchorMax = Center;
         r.anchoredPosition = Vector2.zero;
+    }
+
+    private static void PinBottom(RectTransform r)
+    {
+        // The game animates the panel's Y position relative to the bottom of the picture.
+        r.anchorMin = r.anchorMax = r.pivot = new Vector2(.5f, 0);
     }
 
     private static void AlignLeft(RectTransform root, string path)

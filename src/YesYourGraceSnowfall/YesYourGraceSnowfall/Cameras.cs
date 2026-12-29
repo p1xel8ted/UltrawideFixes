@@ -8,6 +8,10 @@ internal static class Cameras
 {
     private static (string State, string Shot, bool Playing, float Factor, float Aspect) lastState;
     private static int landscape;
+    private static Camera roomCamera;
+    private static int roomScene;
+    private static Color previousBackground;
+    private static bool clearingToBlack;
 
     [HarmonyPostfix, HarmonyPatch(typeof(CinemachineBrain), nameof(CinemachineBrain.ProcessActiveCamera))]
     private static void Frame(CinemachineBrain __instance)
@@ -15,6 +19,7 @@ internal static class Cameras
         var camera = __instance.OutputCamera;
         if (!camera || camera.orthographic || camera.targetTexture || camera.aspect <= 0 ||
             camera.name != "BackendCamera(Clone)") return;
+        UpdateRoomBackground(camera);
         var active = __instance.ActiveVirtualCamera;
         if (active == null) return;
         var lens = __instance.CurrentCameraState;
@@ -36,6 +41,31 @@ internal static class Cameras
         if (lastState == key) return;
         lastState = key;
         Plugin.Info($"{shot} in {state} at aspect {camera.aspect:F3} uses FOV {original:F2} to {camera.fieldOfView:F2} (gameplay {playing}, multiplier {factor}).");
+    }
+
+    private static void UpdateRoomBackground(Camera camera)
+    {
+        var scene = SceneManager.GetActiveScene();
+        if (roomCamera == camera && roomScene == scene.handle) return;
+
+        if (clearingToBlack && roomCamera && roomCamera.clearFlags == CameraClearFlags.SolidColor &&
+            roomCamera.backgroundColor == Color.black)
+        {
+            roomCamera.backgroundColor = previousBackground;
+            roomCamera.clearFlags = CameraClearFlags.Skybox;
+            Plugin.Info("Restored the gameplay camera skybox after leaving the council room.");
+        }
+        clearingToBlack = false;
+        roomCamera = camera;
+        roomScene = scene.handle;
+
+        // Only replace the pink sky seen past the walls. The skybox still lights the room.
+        if (scene.name != "CouncilRoom" || camera.clearFlags != CameraClearFlags.Skybox) return;
+        previousBackground = camera.backgroundColor;
+        camera.backgroundColor = Color.black;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        clearingToBlack = true;
+        Plugin.Info("Set the council room camera background to black.");
     }
 
     internal static void ExtendLandscape()
