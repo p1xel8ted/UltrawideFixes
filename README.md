@@ -322,7 +322,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="K"/>
-<details><summary>K (5)</summary>
+<details><summary>K (6)</summary>
 
 ## [Kats Trigger](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/KatsTrigger)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/KatsTrigger/total?label=downloads&style=for-the-badge)
@@ -346,6 +346,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/KlonoaPRS/total?label=downloads&style=for-the-badge)
 
 ![main_klonoa1_menu](https://github.com/user-attachments/assets/5352b102-3672-4718-9e5f-f25f127904d3) ![main_klonoa2_menu](https://github.com/user-attachments/assets/18e28ba5-8f4f-4648-808e-5a13ff8790ce)
+
+## [KYOTO XANADU -the Blooming Phantom- Demo](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/KyotoXanadu)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/KyotoXanadu/total?label=downloads&style=for-the-badge)
 
 </details>
 <div id="L"/>
