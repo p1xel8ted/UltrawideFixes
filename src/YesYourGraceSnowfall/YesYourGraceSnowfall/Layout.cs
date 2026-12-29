@@ -51,7 +51,10 @@ public class Layout(IntPtr ptr) : MonoBehaviour(ptr)
         Panels.RemoveAll(p => !p);
         // The parent canvas can still report its previous scale on the first frame of a resize.
         var size = new Vector2(width, height) / Mathf.Min(width / Design.x, height / Design.y);
-        var ui = Mathf.Min(size.x, Design.y * Ratio(Plugin.Ui.Value));
+        var menu = Plugin.Ui.Value;
+        var ui = menu == "Auto" && width * 9 >= height * 32
+            ? Design.x
+            : Mathf.Min(size.x, Design.y * Ratio(menu));
         var hud = Mathf.Min(size.x, Design.y * Ratio(Plugin.Hud.Value));
         Plugin.Info($"Layout spans {size} with menu width {ui:F0}, HUD width {hud:F0} and {(useHud ? "HUD" : "menu")} hints.");
         foreach (var panel in Panels)

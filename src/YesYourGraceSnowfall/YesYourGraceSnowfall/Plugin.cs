@@ -20,7 +20,7 @@ public class Plugin : BasePlugin
         var display = Display.main;
         var ratios = new[] { "Auto", "16:9", "21:9", "32:9", "48:9" }
             .Where(x => x == "Auto" || Layout.Ratio(x) <= (float)display.systemWidth / display.systemHeight + .001f).ToArray();
-        Ui = Choice("UI Aspect", "Width of menu controls and dialogue hints. Auto uses the window width.", ratios);
+        Ui = Choice("UI Aspect", "Width of menu controls and dialogue hints. Auto centres them at 16:9 on screens 32:9 or wider and uses the full width below 32:9.", ratios);
         Hud = Choice("HUD Aspect", "Width of gameplay controls. Auto uses the window width.", ratios);
         Limit = Choice("Frame Rate Limit", "Turn VSync off in the game to use this limit.",
             Screen.resolutions.Select(r => (int)Math.Round(r.refreshRateRatio.value)).Where(r => r > 0)
