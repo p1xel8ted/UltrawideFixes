@@ -15,6 +15,7 @@ PROXIES = {
     "winmm.dll", "dinput8.dll", "version.dll", "dsound.dll", "winhttp.dll",
     "wininet.dll", "d3d8.dll", "d3d9.dll", "d3d11.dll", "d3d12.dll",
     "ddraw.dll", "dxgi.dll", "opengl32.dll", "xinput1_3.dll", "xinput1_4.dll",
+    "dinput.dll", "xinput1_1.dll", "xinput1_2.dll", "xinput9_1_0.dll", "xinputuap.dll",
 }
 
 
