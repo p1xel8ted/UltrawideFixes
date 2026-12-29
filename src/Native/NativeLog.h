@@ -5,7 +5,7 @@
 #include <cwchar>
 #include <share.h>
 
-// Existing fixes set this path and open it per line until they switch to StartLog.
+// Standalone tests use a scratch path without loading an ASI. Game fixes call StartLog.
 static char g_logPath[MAX_PATH];
 static FILE* g_sessionLog;
 

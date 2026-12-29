@@ -1,9 +1,9 @@
 #include <windows.h>
 #include <winternl.h>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include "minhook/include/MinHook.h"
+#include "../Native/NativeLog.h"
 
 // Warhammer 40,000: Dawn of War IV ultrawide fix.
 // The game's code is found by class and method name when it starts, so a game update that only
@@ -25,7 +25,6 @@ typedef int (*InitFn)(const char* domainName);
 static HMODULE g_gameAssembly;
 static InitFn g_il2cppInit;
 static char g_iniPath[MAX_PATH];
-static char g_logPath[MAX_PATH];
 
 static Il2CppDomain* (*il2cpp_domain_get)();
 static const Il2CppAssembly** (*il2cpp_domain_get_assemblies)(const Il2CppDomain* domain, size_t* count);
@@ -35,26 +34,6 @@ static const MethodInfo* (*il2cpp_class_get_method_from_name)(Il2CppClass* klass
 static FieldInfo* (*il2cpp_class_get_field_from_name)(Il2CppClass* klass, const char* name);
 static size_t (*il2cpp_field_get_offset)(FieldInfo* field);
 static Il2CppObject* (*il2cpp_runtime_invoke)(const MethodInfo* method, void* self, void** args, Il2CppObject** exception);
-
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%5.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
 
 static Il2CppClass* FindClass(const char* nameSpace, const char* name)
 {
@@ -1071,12 +1050,11 @@ static void CALLBACK OnDllLoaded(ULONG reason, const DllLoaded* data, void*)
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
     sprintf_s(g_iniPath, "%s\\DawnOfWar4.Ultrawide.ini", folder);
-    sprintf_s(g_logPath, "%s\\DawnOfWar4.Ultrawide.log", folder);
-    DeleteFileA(g_logPath);
 
     if (MH_Initialize() != MH_OK)
     {

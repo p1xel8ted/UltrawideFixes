@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "minhook/include/MinHook.h"
+#include "../Native/NativeLog.h"
 
 // Castlevania Dominus Collection ultrawide fix.
 // The game's menus and screen layouts are Squirrel scripts, read as text when it starts. Each one
@@ -16,27 +17,6 @@
 
 static char g_folder[MAX_PATH];
 static char g_iniPath[MAX_PATH];
-static char g_logPath[MAX_PATH];
-
-static void Log(const char* format, ...)
-{
-    FILE* file = nullptr;
-    if (fopen_s(&file, g_logPath, "a") != 0)
-    {
-        return;
-    }
-
-    // Seconds since the game started.
-    static const ULONGLONG started = GetTickCount64();
-    fprintf(file, "[%5.1f] ", (GetTickCount64() - started) / 1000.0);
-
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
 
 struct Section
 {
@@ -566,11 +546,10 @@ static DWORD WINAPI WatchWindow(LPVOID)
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
     GetModuleFileNameA(self, g_folder, MAX_PATH);
     *strrchr(g_folder, '\\') = '\0';
     sprintf_s(g_iniPath, "%s\\CastlevaniaDominusCollection.Ultrawide.ini", g_folder);
-    sprintf_s(g_logPath, "%s\\CastlevaniaDominusCollection.Ultrawide.log", g_folder);
-    DeleteFileA(g_logPath);
 
     bool haveIni = GetFileAttributesA(g_iniPath) != INVALID_FILE_ATTRIBUTES;
     g_largerLayouts = GetPrivateProfileIntA("Display", "LargerLayouts", 1, g_iniPath) != 0;

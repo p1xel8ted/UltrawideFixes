@@ -345,13 +345,13 @@ static void __fastcall PlaceWindowHook(void* anchors, void* edx, int* box, int x
 
 static DWORD WINAPI Install(void* module)
 {
+    HMODULE self = static_cast<HMODULE>(module);
+    if (!StartLog(self)) return 0;
     char path[MAX_PATH];
-    GetModuleFileNameA(static_cast<HMODULE>(module), path, MAX_PATH);
+    GetModuleFileNameA(self, path, MAX_PATH);
     *strrchr(path, '\\') = '\0';
-    sprintf_s(g_logPath, "%s\\9thDawnII.Ultrawide.log", path);
     char ini[MAX_PATH];
     sprintf_s(ini, "%s\\9thDawnII.Ultrawide.ini", path);
-    DeleteFileA(g_logPath);
     g_base = reinterpret_cast<BYTE*>(GetModuleHandleA(nullptr));
     Log("9th Dawn II Ultrawide 0.1.1, Release x86, built " __DATE__ " " __TIME__ ".");
     LogGameAndSystem();

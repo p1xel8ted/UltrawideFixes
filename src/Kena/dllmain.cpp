@@ -589,11 +589,10 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
     GetModuleFileNameA(nullptr, path, MAX_PATH);
     if (_stricmp(FileName(path), "Kena-Win64-Shipping.exe")) { return FALSE; }
     DisableThreadLibraryCalls(module);
+    if (!StartLog(module)) { return FALSE; }
     GetModuleFileNameA(module, path, MAX_PATH);
     *strrchr(path, '\\') = 0;
-    sprintf_s(g_logPath, "%s\\Kena.Ultrawide.log", path);
     sprintf_s(ini, "%s\\Kena.Ultrawide.ini", path);
-    DeleteFileA(g_logPath);
     g_base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     skip = GetPrivateProfileIntA("General", "SkipIntro", 1, ini) != 0;
     Log("Kena: Bridge of Spirits ultrawide fix " FIX_VERSION ", built " __DATE__ ". Tested game version 2.08. SkipIntro=%d.", skip);

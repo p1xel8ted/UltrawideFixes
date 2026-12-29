@@ -1252,12 +1252,11 @@ static bool FindGameCode()
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
     sprintf_s(g_iniPath, "%s\\DrunkenGoddessReflux.Ultrawide.ini", folder);
-    sprintf_s(g_logPath, "%s\\DrunkenGoddessReflux.Ultrawide.log", folder);
-    DeleteFileA(g_logPath);
     Log("Drunken Goddess Reflux ultrawide fix " FIX_VERSION ", release build of " __DATE__);
 
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
