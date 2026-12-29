@@ -79,15 +79,14 @@ def guarded_mvci(root):
 
 def checked_build(project, bits):
     output = run("pwsh", "-NoProfile", "-File", project / "build.ps1")
-    for check in ("Native call destination checks", "Native log recovery"):
+    for check in ("Native loader checks", "Native call destination checks", "Native log recovery"):
         assert output.count(f"{check} passed") == 1, check
         assert f"{check} passed ({bits}-bit)" in output, check
     return output
 
 
 def exercise(fixture, packager):
-    run(sys.executable, "-I", "-B", SRC / "Native/tests/test_loader_inventory.py", "-v")
-    run(sys.executable, "-I", "-B", SRC / "Native/tests/LoaderModules.py")
+    run(sys.executable, "-I", "-B", SRC / "Native/tests/MonitorHost.py")
     guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
     for folder in ("Native", "_Template", "MVCI/minhook"):
@@ -142,6 +141,18 @@ else:
     assert "simulated log recovery failure" in failure and "Native log recovery checks failed" in failure
     assert not asi.exists() and not record.exists()
     logging_test.write_bytes(original_test)
+
+    # Preprocessing should catch a disabled call even when the shared include is present.
+    source = project / "dllmain.cpp"
+    startup = source.read_bytes()
+    for call, explanation in ((b"monitor.start(", "needs a window monitor"),
+                              (b"monitor.stop(", "stop the window monitor"),
+                              (b"StartLog(", "needs StartLog")):
+        assert call in startup
+        source.write_bytes(startup.replace(call, b"disabled("))
+        assert explanation in run(*build, fails=True)
+        assert not asi.exists() and not record.exists()
+    source.write_bytes(startup)
 
     game.write_text(original + '\n#include "Widget.hpp"\n')
     widget = project / "Widget.hpp"

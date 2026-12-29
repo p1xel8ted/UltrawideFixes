@@ -14,7 +14,7 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 - `Build-Native.ps1` preprocesses the configured translation units and their active includes, including probe guards. List additional units in the project wrapper with `-Sources dllmain.cpp,Other.cpp`. Use unique file stems. The build uses the project's MinHook copy or MVCI's copy, preserving architecture, libraries, probe modes and assembly inputs.
 - An active `#include <NativeMidHook.h>` selects [pinned SafetyHook](MidHook/README.md). Only those builds need CMake and first-use downloads. Use a persistent owner and a live `NativeMidChange` descriptor with `adjust.Change()` in the same transaction as its prerequisites.
 - An active `#include <UnrealSlot.h>` selects the [isolated widget reader](Unreal/README.md). Supply `UnrealSlot.json` beside the project script. Missing or rejected capture evidence disables the reader with a build diagnostic. Gate its feature on `Reader::bind` and verify live object lifetime. Ordinary Unreal entry hooks require no SDK. Never copy generated headers into source.
-- The build runs synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A failing test blocks output. Migration warnings flag missing API calls in active project code. They cannot establish coverage of individual features. Review each affected path, including direct hooks and local layout calculations, even if other features already use shared helpers.
+- The build checks active project code for StartLog and a display monitor. It runs loader inventory tests, a disposable loader host, and synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A missing startup or monitor call or failing test blocks output. Other migration warnings flag missing API calls. Source checks cannot establish that a game actually reaches each call.
 - The call test moves two matching functions, then redirects just the call. The second case must leave the dependent feature off and an unrelated feature working.
 - `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
 - Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
@@ -27,15 +27,15 @@ An invalid module stops startup. A busy log or failed rotation only disables log
 
 ## Adding game behaviour
 
-The starter logs and stops with no verified targets. Set up the actual process guard and unpack timing before enabling it. In `Game.h` define named `Target` objects and list their addresses in `Targets`. Check unique matches, instruction semantics, data widths, bounds and ownership against the current game. Use `AddressIn` for checked references. After the shared scan, call `InstallEntry` or group `Require` and `Detour` steps in one `InstallFeature` per independent change. See [MVCI](../MVCI/dllmain.cpp) for grouping and menu exceptions. Its existing startup timing is game-specific.
+The starter logs without modifying game behaviour when it has no verified targets. Its display monitor runs independently of layout. Set up the actual process guard and unpack timing before enabling features. In `Game.h` define named `Target` objects and list their addresses in `Targets`. Check unique matches, instruction semantics, data widths, bounds and ownership against the current game. Use `AddressIn` for checked references. After the shared scan, call `InstallEntry` or group `Require` and `Detour` steps in one `InstallFeature` per independent change. See [MVCI](../MVCI/dllmain.cpp) for grouping and menu exceptions. Its existing startup timing is game-specific.
 
 When a feature depends on a direct call between two independently identified functions, scan both and include `Require("expected call", CallsTarget(caller, offset, callee))` in its installation checks. Count from the start of the caller pattern to the first byte after the E8 opcode. Keep the full instruction inside the pattern. For a game-specific check, move the sample and then change only the destination while both patterns still match once. See [Warriors Abyss](../WarriorsAbyss/tests/Install.cpp).
 
-Call `View::Update` after layout per view with measured viewport, original canvas units and available observations. Use valid mappings for the appropriate layer and [check input, markers and clipping](NativeDisplay.md). Unknown measurements stay unset. The starter installs no callbacks. Live framing, resizing, widget recreation, input and loader behaviour still need in-game verification.
+Call `View::Update` after layout per view with measured viewport, original canvas units and available observations. Use valid mappings for the appropriate layer and [check input, markers and clipping](NativeDisplay.md). Unknown measurements stay unset. Live framing, resizing, widget recreation, input and loader behaviour still need in-game verification.
 
 ## Before testing an installation
 
-Check the directory of the actual game executable on a new install and after updates. Use Python 3.11+ and the loader names and SHA-256 values from the reviewed distribution for that game and store. For a reviewed file use `@file` in place of the digest. Repeat `--loader` for each intentional proxy.
+The test runner scans the directory of the actual game executable on new installs and updates. For a standalone check, use Python 3.11+ and the loader names and SHA-256 values from the reviewed distribution for that game and store. For a reviewed file use `@file` in place of the digest. Repeat `--loader` for each intentional proxy. With no approved digest the scan lists candidates and leaves the comparison unverified.
 
 ```powershell
 python -I -B src/Native/tests/loader_inventory.py "$exe" --loader "winmm.dll=$sha256"
@@ -55,6 +55,7 @@ For camera changes, include [projected effects](NativeDisplay.md#projected-effec
 .\src\Native\tests\Targets.ps1
 .\src\Native\tests\MidHook.ps1
 python -B src/Native/tests/Logging.py
+python -I -B src/Native/tests/MonitorHost.py
 python -B src/Native/Unreal/test_slot.py -v
 python -I -B src/Native/tests/test_loader_inventory.py -v
 python -B src/Native/tests/workflow.py

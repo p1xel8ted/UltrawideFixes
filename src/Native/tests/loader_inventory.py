@@ -10,7 +10,7 @@ import re
 import stat
 
 
-# Keep in sync with LogWhatIsLoaded in NativeFix.h.
+# Keep in sync with LogLocalLoaders in NativeLog.h.
 PROXIES = {
     "winmm.dll", "dinput8.dll", "version.dll", "dsound.dll", "winhttp.dll",
     "wininet.dll", "d3d8.dll", "d3d9.dll", "d3d11.dll", "d3d12.dll",
@@ -55,8 +55,13 @@ def inventory(executable, approved):
         print("UNKNOWN executable or folder (unavailable)")
         return
 
+    if not approved:
+        print("UNVERIFIED loader baseline unavailable")
     for path in files:
         name = path.name.lower()
+        if not approved:
+            print(f"UNKNOWN {path.name} (no reviewed bytes)")
+            continue
         actual = digest(path)
         if actual is None:
             print(f"UNKNOWN {path.name} (unreadable, changed or linked)")
@@ -80,7 +85,7 @@ def inventory(executable, approved):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--loader", action="append", required=True, metavar="NAME=SHA256",
+    parser.add_argument("--loader", action="append", default=[], metavar="NAME=SHA256",
                         help="Approved proxy basename and SHA-256 or @reviewed-file. Repeat for each proxy.")
     args, extra = parser.parse_known_args(argv)
     if extra:

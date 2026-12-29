@@ -1,4 +1,5 @@
 """Exercise the real startup snapshot in isolated processes with disposable DLLs."""
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -27,6 +28,7 @@ def build(root, bits):
 
 def check(root, bits):
     build(root, bits)
+    shutil.copyfile(root / "Empty.dll", root / "Empty.asi")
     other = root / "other"
     other.mkdir()
     for name in ADDED:
@@ -41,17 +43,25 @@ def check(root, bits):
                 continue
             if result.returncode:
                 raise RuntimeError(f"{bits}-bit {name} {mode} host failed ({result.returncode})")
-            lines = [line.partition("] ")[2] for line in result.stdout.splitlines()]
+            snapshot = (root / "Empty.log").read_text()
+            lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
             loaders = [line for line in lines if line.startswith("Loader:")]
             expected = [f"Loader: {name}"] if mode == "adjacent" else []
-            if not any(line.startswith("Steam:") for line in lines) or loaders != expected:
+            if (not any(line.startswith("Steam:") for line in lines) or loaders != expected or
+                    (expected and expected[0] not in snapshot.partition("Window opened")[0])):
                 raise AssertionError(f"{bits}-bit {name} {mode} unexpected snapshot")
-            if any(c in result.stdout for c in "\\/"):
+            if any(c in snapshot for c in "\\/"):
                 raise AssertionError("Path in startup log")
             print(f"{bits}-bit {name} {mode} -> {loaders or 'no Loader line'}")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--arch", choices=("x86", "x64"))
+    arch = parser.parse_args().arch
     for architecture in (32, 64):
+        if arch and arch != ("x86" if architecture == 32 else "x64"):
+            continue
         with tempfile.TemporaryDirectory(prefix="private loader host ") as temp:
             check(Path(temp), architecture)
+        print(f"Native loader checks passed ({architecture}-bit)")

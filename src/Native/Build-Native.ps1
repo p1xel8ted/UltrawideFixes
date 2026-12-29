@@ -61,8 +61,20 @@ try {
     $consumer = ([regex]::Split($code, '(?m)^#line \d+ ') | Where-Object {
         $_.Replace('\\','\').StartsWith('"' + $Project + '\', [StringComparison]::OrdinalIgnoreCase)
     }) -join [Environment]::NewLine
+    # Require the actual startup and monitor calls in active project code, not just a header.
+    if ($consumer -cnotmatch '\bStartLog\s*\(') {
+        throw "$name needs StartLog for loader diagnostics and log recovery"
+    }
+    $monitor = [regex]::Match($consumer, '\b(WindowMonitor|MonitorTimer)\s+(\w+)\s*[;{]')
+    $method = if ($monitor.Groups[1].Value -eq 'MonitorTimer') { 'start' } else { 'report' }
+    $receiver = '\b' + [regex]::Escape($monitor.Groups[2].Value) + '\s*\.\s*'
+    if (!$monitor.Success -or $consumer -cnotmatch ($receiver + $method + '\s*\(')) {
+        throw "$name needs a window monitor and a call to its start or report method"
+    }
+    if ($method -eq 'start' -and $consumer -cnotmatch ($receiver + 'stop\s*\(')) {
+        throw "$name needs to stop the window monitor on dynamic unload"
+    }
     $checks = @{
-        'StartLog\s*\(' = 'previous session log recovery (NativeLog.h)'
         'FindTargets\s*\(' = 'verified target discovery (NativeFix.h)'
         'InstallFeature\s*\(' = 'dependency preflight and rollback (InstallFeature, Require and Detour)'
         'NativeDisplay::|using namespace NativeDisplay' = 'live layout, input and marker mapping (NativeDisplay.h)'
@@ -75,6 +87,10 @@ try {
     }
 
     $tests = "$PSScriptRoot\tests"
+    python -I -B "$tests\test_loader_inventory.py" 2>&1 | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE) { throw "$name loader inventory checks failed" }
+    python -I -B "$tests\LoaderModules.py" --arch ($Arch.ToLowerInvariant())
+    if ($LASTEXITCODE) { throw "$name loader startup checks failed" }
     $features = 'cl /nologo /Od /EHsc /UNDEBUG "{0}\Targets.cpp" "{0}\Features.cpp" {1} /FeFeatures.exe user32.lib version.lib && .\Features.exe' -f $tests,$minhook
     $display = 'cl /nologo /EHsc /UNDEBUG "{0}\DisplayTests.cpp" /FeDisplay.exe && .\Display.exe' -f $tests
     $assemble = ''
