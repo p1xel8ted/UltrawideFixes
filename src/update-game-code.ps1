@@ -76,6 +76,8 @@ foreach ($name in $Assemblies) {
     if (-not (Test-Path -LiteralPath (Join-Path $ManagedPath "$name.dll") -PathType Leaf)) { throw "$name.dll not found in $ManagedPath" }
 }
 
+& "$PSScriptRoot\Invoke-UnityChecks.ps1" -ManagedPath $ManagedPath
+
 # Strip into a fresh temp folder so a failed run never touches libs/.
 $stripOut = Join-Path ([IO.Path]::GetTempPath()) ('game-strip-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $libs | Out-Null

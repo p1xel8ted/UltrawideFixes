@@ -1,4 +1,14 @@
 <Project>
+  <!-- Refreshes and new starters run this directly. Also cover an existing fix built on its own. -->
+  <Target Name="CheckUnityInputs" BeforeTargets="PrepareForBuild"
+          Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'
+                     and '$(SkipCompilerExecution)' != 'true' and '$(MSBuildProjectExtension)' == '.csproj'
+                     and Exists('$(MSBuildThisFileDirectory)../.git') and '$(GamePath)' != '' and Exists('$(GamePath)')
+                     and (('$(ManagedPath)' != '' and Exists('$(ManagedPath)')) or '$(InteropPath)' != '')">
+    <Exec Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildThisFileDirectory)Invoke-UnityChecks.ps1&quot; -Build"
+          EnvironmentVariables="FixGame=$(GamePath);FixPlayer=$(UnityPlayer);FixManaged=$(ManagedPath)" />
+  </Target>
+
   <!-- Check the intermediate DLL before a normal build writes to the game's plugin folder. -->
   <Target Name="CheckManagedFix" BeforeTargets="CopyFilesToOutputDirectory"
           Condition="'$(MSBuildProjectExtension)' == '.csproj' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and '$(SkipCompilerExecution)' != 'true'">
