@@ -15,6 +15,8 @@ using std::min;
 #include "Controls.h"
 #include "Display.h"
 
+static NativeDisplay::MonitorTimer monitor;
+
 static DWORD WINAPI Start(void* module)
 {
     char exe[MAX_PATH]{};
@@ -24,6 +26,7 @@ static DWORD WINAPI Start(void* module)
     Log("KYOTO XANADU demo ultrawide fix 0.1.0, native x64 ASI, built " __DATE__ " " __TIME__ ".");
     g_base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     LogGameAndSystem();
+    monitor.start(static_cast<HMODULE>(module), L"FDKAppClass", Log);
     ReadSettings(static_cast<HMODULE>(module));
 
     Target* targets[] = {
@@ -46,8 +49,9 @@ static DWORD WINAPI Start(void* module)
     return 0;
 }
 
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID reserved)
 {
+    if (reason == DLL_PROCESS_DETACH && !reserved) monitor.stop();
     if (reason == DLL_PROCESS_ATTACH)
     {
         HANDLE thread = CreateThread(nullptr, 0, Start, module, 0, nullptr);

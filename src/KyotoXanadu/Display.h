@@ -101,8 +101,6 @@ namespace Display
         if (!app || app != *application || app[0xd8] || !w || !h || w > 32768 || h > 32768)
             return setSize(app, w, h);
         const HWND window = *reinterpret_cast<HWND*>(app + 0xe8);
-        static NativeDisplay::WindowMonitor monitor;
-        monitor.report(window, Log);
         RECT rect{};
         if (!window || IsIconic(window) || !GetClientRect(window, &rect) ||
             rect.right != int(w) || rect.bottom != int(h)) return setSize(app, w, h);
