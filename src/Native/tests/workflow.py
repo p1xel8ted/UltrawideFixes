@@ -87,6 +87,7 @@ def checked_build(project, bits):
 
 def exercise(fixture, packager):
     run(sys.executable, "-I", "-B", SRC / "Native/tests/test_loader_inventory.py", "-v")
+    run(sys.executable, "-I", "-B", SRC / "Native/tests/LoaderModules.py")
     guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
     for folder in ("Native", "_Template", "MVCI/minhook"):
