@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - src/new-fix.ps1
+      - src/Invoke-UnityChecks.ps1
       - src/_Template/Mono/**
       - src/_Template/IL2CPP/**
       - src/_Template/tests/**
@@ -18,6 +19,7 @@ on:
   pull_request:
     paths:
       - src/new-fix.ps1
+      - src/Invoke-UnityChecks.ps1
       - src/_Template/Mono/**
       - src/_Template/IL2CPP/**
       - src/_Template/tests/**

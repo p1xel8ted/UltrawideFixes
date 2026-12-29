@@ -89,9 +89,10 @@ def exercise(fixture, packager):
     run(sys.executable, "-I", "-B", SRC / "Native/tests/MonitorHost.py")
     guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
-    for folder in ("Native", "_Template", "MVCI/minhook"):
+    for folder in ("Native", "_Template", "Shared", "MVCI/minhook"):
         shutil.copytree(SRC / folder, root / folder, ignore=shutil.ignore_patterns("bin", "__pycache__"))
     shutil.copy(SRC / "zip.target", root)
+    shutil.copy(SRC / "Invoke-UnityChecks.ps1", root)
     create = ["pwsh", "-NoProfile", "-File", shutil.copy(SRC / "new-fix.ps1", root)]
     for kind in ("Mono", "IL2CPP"):
         (root / "Sample_Data").mkdir(exist_ok=True)

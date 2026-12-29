@@ -56,6 +56,7 @@ if ($il2cpp) {
 
         <!-- Path to the interop assemblies BepInEx generates on first run -->
         <InteropPath>`$(GamePath)\BepInEx\interop</InteropPath>
+        <GameDataPath />
 "@
 } else {
     $paths = @"
@@ -78,7 +79,7 @@ $envProps = @"
         <!-- Path to your game installation -->
         <GamePath />
 
-        <UnityPlayer>$([Security.SecurityElement]::Escape($unity.Player))</UnityPlayer>
+        <UnityPlayer />
 $paths
 
         <ConfigManagerPath>..\..\ConfigManager</ConfigManagerPath>
@@ -92,7 +93,10 @@ $xml.LoadXml($envProps)
 $group = $xml.Project.PropertyGroup
 $group.GameFolderName = Split-Path $GamePath -Leaf
 $group.GamePath = $GamePath
-if (-not $il2cpp) {
+$group.UnityPlayer = [string]$unity.Player
+if ($il2cpp) {
+    $group.GameDataPath = '$(GamePath)\' + $dataDir[0].Name
+} else {
     $group.ManagedPath = '$(GamePath)\' + $dataDir[0].Name + '\Managed'
 }
 $xml.Save((Join-Path $project 'Environment.props'))

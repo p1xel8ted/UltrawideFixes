@@ -25,7 +25,7 @@ class UnityChecks(unittest.TestCase):
         for name in ("new-fix.ps1", "Invoke-UnityChecks.ps1", "update-game-code.ps1", "zip.target",
                      "Directory.Build.targets"):
             shutil.copyfile(SRC / name, self.src / name)
-        for name in ("_Template", "Interop"):
+        for name in ("_Template", "Interop", "Shared"):
             if (SRC / name).exists():
                 shutil.copytree(SRC / name, self.src / name)
         if (SRC / "Directory.Build.props").exists():
@@ -76,6 +76,7 @@ class UnityChecks(unittest.TestCase):
         project = self.starter(self.game / "Beta.exe", "IL2CPP")
         props = ElementTree.parse(project.with_name("Environment.props"))
         self.assertEqual(props.findtext(".//UnityPlayer"), "Beta.exe")
+        self.assertEqual(props.findtext(".//GameDataPath"), r"$(GamePath)\Beta_Data")
         self.assertIn("Beta_Data-", str(next(self.local.rglob("Scenes.txt"))))
         output = self.prepare(project)
         self.assertIn("Generic method table checks passed", output)

@@ -19,6 +19,7 @@ class StarterTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.script = shutil.copy(SRC / "new-fix.ps1", self.root)
+        shutil.copy(SRC / "Invoke-UnityChecks.ps1", self.root)
         shutil.copy(SRC / "zip.target", self.root)
         shutil.copy(SRC / "Directory.Build.props", self.root)
         for folder in ("Shared", "Interop"):
@@ -69,6 +70,9 @@ class StarterTests(unittest.TestCase):
                 evaluated = json.loads(subprocess.check_output(
                     msbuild + [f"-getProperty:{prop}", "-getItem:Compile"], text=True))
                 self.assertEqual(evaluated["Properties"][prop], str(expected))
+                if kind == "IL2CPP":
+                    selected = subprocess.check_output(msbuild + ["-getProperty:GameDataPath"], text=True)
+                    self.assertEqual(selected.strip(), str(data))
                 link = self.root / "Shared/HookChecks.cs"
                 self.assertTrue(link.is_file())
                 self.assertIn(link, [Path(item["FullPath"]) for item in evaluated["Items"]["Compile"]])
