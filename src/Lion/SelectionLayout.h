@@ -20,8 +20,9 @@ namespace Selection
     struct Plane { BYTE* component; BYTE* box; };
     struct Layout { Plane back, front; BYTE* mask; };
 
-    static BYTE* Child(BYTE* parent, const char* type, const char* slotType)
+    static BYTE* Child(BYTE* parent, const char* type, const char* slotType, const char* name = nullptr)
     {
+        if (!parent) return nullptr;
         auto children = Read<List>(parent, 0x178);
         if (!children.valid(32)) return nullptr;
         for (int i = 0; i < children.count; ++i)
@@ -29,7 +30,7 @@ namespace Selection
             auto slot = children.data[i];
             if (!Is(slot, slotType) || Ref(slot, 0x28) != parent) continue;
             auto child = Ref(slot, 0x30);
-            if (Slot(child, type, slotType) == slot) return child;
+            if (Slot(child, type, slotType) == slot && (!name || Named(child, name))) return child;
         }
         return nullptr;
     }
@@ -178,12 +179,13 @@ namespace Selection
         return false;
     }
 
-    static void Fit(BYTE* player, NativeDisplay::Frame& frame)
+    static void Fit(BYTE* player, NativeDisplay::Frame& frame, bool (*fitArt)(BYTE*, int))
     {
         static thread_local int last = 1080, owner = 0;
         static thread_local bool failed, reported;
+        static thread_local bool restoreArt;
         const auto height = Lion::SelectionHeight(frame.client);
-        if (!enabled || !height || (height == 1080 && last == 1080)) return;
+        if (!enabled || !height || (height == 1080 && last == 1080 && !restoreArt)) return;
         Layout layout{};
         if (!Locate(player, layout)) return;
         if (!layout.mask || !layout.back.box || !layout.front.box)
@@ -198,7 +200,7 @@ namespace Selection
         {
             owner = index;
             last = 1080;
-            failed = reported = false;
+            failed = reported = restoreArt = false;
         }
         if (failed) return;
         auto back = Read<Size>(layout.back.component, 0x570);
@@ -231,5 +233,7 @@ namespace Selection
             reported = true;
         }
         frame.menu = NativeDisplay::fitted(frame.client, {0, 0, 1920, fitted ? 1080.0 : double(height)});
+        // A switcher may be between screens on the first frame back at 16:9.
+        restoreArt = !fitArt(layout.back.box, height) && height == 1080;
     }
 }

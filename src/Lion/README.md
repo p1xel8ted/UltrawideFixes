@@ -16,7 +16,9 @@ In `PregameContent`, two world-space widgets draw the background and the control
 
 On taller landscape screens, the fix extends both layouts and render targets vertically and hides the bottom screen-shake mask. Equal padding above and below the foreground controls keeps the grids and prompts centered in a 1920×1080 area. At 1920×1200 the padding is 60 units on each side. The background and transition cover remain outside this padded area. Resizing to 16:9 clears the padding and restores the mask and original proportions.
 
-For a new build, check both widget trees, the mask mesh and material, and the signatures of `SetDrawSize`, `SetHeightOverride`, `USizeBoxSlot::SetPadding` and `SetActorHiddenInGame`. Compare both grids and the stage transition at 16:10 and 16:9.
+The portrait and stage materials use the image height to sample their textures. Extending the layout alone enlarges the art and cuts off the sides. The fix compensates for that extra height in each animated material, including the separate voting panels and the full-screen stage reveal. At 1920×1200 the portrait factor is 1080/1200. The stage factor is 1078/1198 because the image has a one-unit inset at both edges. The stage title stays in the original 16:9 area.
+
+For a new build, check both widget trees, the mask mesh and material, and the signatures of `SetDrawSize`, `SetHeightOverride`, `USizeBoxSlot::SetPadding`, `UOverlaySlot::SetPadding`, `SetScalarParameterValue` and `SetActorHiddenInGame`. Compare the same champion, stage preview, reveal and grids with stock. Check the scale and position of individual details near both edges, including after resizing to 16:9 and back.
 
 ## Training pause menu
 

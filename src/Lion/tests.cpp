@@ -93,6 +93,36 @@ static void CheckPause()
     }
 }
 
+static void CheckSelectionArt()
+{
+    ArtScale initial{};
+    const auto portrait = initial.fit(1, 1200, false);
+    CHECK(portrait.original == 1 && portrait.applied == 0.9f);
+    CHECK(portrait.fit(portrait.applied, 1200, false).applied == portrait.applied);
+    const auto animated = portrait.fit(1.06f, 1200, false);
+    CHECK(animated.original == 1.06f && animated.applied == 1.06f * 0.9f);
+    CHECK(animated.fit(animated.applied, 1080, false).applied == 1.06f);
+    CHECK(animated.fit(1, 1080, false).applied == 1);
+    for (float value : { 2.5f, 2.0f, 0.4f })
+    {
+        auto stage = initial.fit(value, 1200, true);
+        CHECK(std::abs(stage.applied * 1198 - value * 1078) < 0.001f);
+        for (int height : { 1200, 1201, 1440, 1920, 1200, 1080 })
+        {
+            stage = stage.fit(stage.applied, height, true);
+            CHECK(stage.original == value);
+            CHECK(std::abs(stage.applied * (height - 2) - value * 1078) < 0.001f);
+        }
+        CHECK(stage.applied == value);
+    }
+    CHECK(!initial.fit(0, 1200, true).applied);
+    CHECK(!initial.fit(-1, 1200, true).applied);
+    CHECK(!initial.fit(std::numeric_limits<float>::quiet_NaN(), 1200, false).applied);
+    CHECK(!initial.fit(std::numeric_limits<float>::infinity(), 1200, false).applied);
+    CHECK(!initial.fit(1, 2, true).applied);
+    CHECK(!initial.fit(1, 1921, true).applied);
+}
+
 static void CheckHud()
 {
     CHECK(Same(ControlPadding(1080), {}));
@@ -206,6 +236,7 @@ int main()
     CheckExpansion(3200, 600, { 1067, 0, 2133, 600 }, 1066.0 / 600);
     CheckExpansion(1921, 1200, { 0, 60, 1921, 1140 }, 1921.0 / 1080);
     CheckHud();
+    CheckSelectionArt();
     CheckPause();
     std::puts("Lion projection and HUD tests passed.");
 }

@@ -30,10 +30,8 @@ namespace LionUI
         return object && !(Read<DWORD>(object, 8) & unavailable) && Read<int>(object, 0xC) > 0;
     }
 
-    static bool Named(BYTE* object, const char* name)
+    static bool NameEquals(DWORD id, const char* name)
     {
-        if (!object) return false;
-        const DWORD id = Read<DWORD>(object, 0x18);
         const DWORD block = id >> 16;
         auto pool = g_base + 0xAFA0800;
         if (block >= 8192 || block > Read<DWORD>(pool, 8)) return false;
@@ -43,6 +41,11 @@ namespace LionUI
         const WORD header = Read<WORD>(entry, 0);
         return !(header & 1) && (header >> 6) == strlen(name) &&
             !memcmp(entry + 2, name, header >> 6);
+    }
+
+    static bool Named(BYTE* object, const char* name)
+    {
+        return object && NameEquals(Read<DWORD>(object, 0x18), name);
     }
 
     static bool Is(BYTE* object, const char* type)
@@ -59,13 +62,13 @@ namespace LionUI
 
     // Use native setters so Unreal also updates the underlying Slate layout
     // and scene proxies. Validate the reflected signature and implementation.
-    static BYTE* Setter(BYTE* type, const char* name, size_t size, DWORD rva)
+    static BYTE* Setter(BYTE* type, const char* name, size_t size, DWORD rva, BYTE count = 1)
     {
         auto field = Ref(type, 0x48);
         for (int i = 0; field && i < 512; ++i, field = Ref(field, 0x28))
         {
             if (Named(field, name) && Is(field, "Function") && Ref(field, 0x20) == type &&
-                (Read<DWORD>(field, 0xB8) & 0x400) && Read<BYTE>(field, 0xBC) == 1 &&
+                (Read<DWORD>(field, 0xB8) & 0x400) && Read<BYTE>(field, 0xBC) == count &&
                 Read<WORD>(field, 0xBE) == size && Read<WORD>(field, 0xC0) == 0xFFFF &&
                 Ref(field, 0xE0) == g_base + rva) return field;
         }

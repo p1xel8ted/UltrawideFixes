@@ -6,7 +6,7 @@
 #include <intrin.h>
 #include "Projection.h"
 #include "MeterLayout.h"
-#include "SelectionLayout.h"
+#include "SelectionArt.h"
 #include "PauseLayout.h"
 
 #pragma comment(lib, "advapi32.lib")
@@ -39,7 +39,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     frame.client = { 0, 0, double(client.right), double(client.bottom) };
     frame.viewport = { double(after.left), double(after.top), after.width(), after.height() };
     Meters::Fit(static_cast<BYTE*>(player), frame);
-    Selection::Fit(static_cast<BYTE*>(player), frame);
+    Selection::Fit(static_cast<BYTE*>(player), frame, SelectionArt::Fit);
     PauseLayout::Fit(static_cast<BYTE*>(player), frame);
     static thread_local bool expanded;
     if (display.report(frame, Log) || expanded != changed)

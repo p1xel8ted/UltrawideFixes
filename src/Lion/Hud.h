@@ -19,6 +19,22 @@ namespace Lion
         return (width * layoutHeight + (layoutHeight == 1080 ? 960 : 1919)) / 1920;
     }
 
+    // Both materials sample by image height. Keep the game's current animation
+    // value and cancel only the extra height of the selection layout.
+    struct ArtScale
+    {
+        float original{}, applied{};
+
+        ArtScale fit(float value, int height, bool stage) const
+        {
+            if (!(value > 0 && value <= 16) || height < 1080 || height > 1920) return {};
+            const float scale = value == applied ? original : value;
+            // StagePreview has a one-unit inset along each horizontal edge.
+            const int inset = stage ? 2 : 0;
+            return { scale, scale * (float(1080 - inset) / (height - inset)) };
+        }
+    };
+
     struct Padding
     {
         float left, top, right, bottom;
