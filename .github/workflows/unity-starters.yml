@@ -6,6 +6,12 @@ on:
       - src/new-fix.ps1
       - src/_Template/Mono/**
       - src/_Template/IL2CPP/**
+      - src/_Template/tests/**
+      - src/**/*.cs
+      - src/**/*.csproj
+      - tests/Test-PluginVersion.ps1
+      - src/Directory.Build.props
+      - src/Interop/**
       - src/zip.target
       - tests/Starters/**
       - .github/workflows/unity-starters.yml
@@ -14,6 +20,12 @@ on:
       - src/new-fix.ps1
       - src/_Template/Mono/**
       - src/_Template/IL2CPP/**
+      - src/_Template/tests/**
+      - src/**/*.cs
+      - src/**/*.csproj
+      - tests/Test-PluginVersion.ps1
+      - src/Directory.Build.props
+      - src/Interop/**
       - src/zip.target
       - tests/Starters/**
       - .github/workflows/unity-starters.yml
@@ -30,3 +42,5 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: python -B tests/Starters/test_starters.py -v
+      - run: pwsh -NoProfile -File src/_Template/tests/Test-CanvasScaler.ps1
+      - run: pwsh -NoProfile -File src/Interop/Test-Provenance.ps1

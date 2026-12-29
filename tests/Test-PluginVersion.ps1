@@ -16,8 +16,13 @@ try {
     try {
         if (!$pe.PEHeaders.CorHeader) { return }
         $md = [PEReaderExtensions]::GetMetadataReader($pe)
+        $plugin = $false
+        $sharedHooks = $false
         foreach ($handle in $md.TypeDefinitions) {
             $type = $md.GetTypeDefinition($handle)
+            if ($md.GetString($type.Name) -ceq 'HookChecks' -and $md.GetString($type.Namespace) -ceq 'Ultrawide') {
+                $sharedHooks = $true
+            }
             foreach ($item in $type.GetCustomAttributes()) {
                 $attribute = $md.GetCustomAttribute($item)
                 $ctor = $attribute.Constructor
@@ -35,6 +40,7 @@ try {
                 }
                 if ($md.GetString($owner.Name) -cne 'BepInPlugin' -or
                     $md.GetString($owner.Namespace) -cne 'BepInEx') { continue }
+                $plugin = $true
 
                 # BepInPlugin has an instance constructor with three string arguments.
                 try {
@@ -65,6 +71,20 @@ try {
                     throw "$summary, expected '$expected'"
                 }
                 Write-Output $summary
+            }
+        }
+        # Older fixes have no list of required callbacks. Flag them on each build
+        # without guessing which optional patches the game should have installed.
+        if ($plugin -and !$sharedHooks) {
+            foreach ($handle in $md.MemberReferences) {
+                $member = $md.GetMemberReference($handle)
+                if ($member.Parent.Kind -ne 'TypeReference' -or
+                    $md.GetString($member.Name) -cnotin 'Patch', 'PatchAll', 'CreateAndPatchAll', 'PatchAllUncategorized') { continue }
+                $owner = $md.GetTypeReference([TypeReferenceHandle]$member.Parent)
+                if ($md.GetString($owner.Namespace) -ceq 'HarmonyLib') {
+                    Write-Warning "$($file.Name) installs Harmony patches without the shared registration checks. Review required callbacks on update (src/Shared/Add-HookChecks.ps1)."
+                    break
+                }
             }
         }
     } finally { $pe.Dispose() }

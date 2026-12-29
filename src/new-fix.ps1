@@ -128,7 +128,7 @@ try {
 
 Write-Host "Created $kind fix in $dest" -ForegroundColor Green
 if ($il2cpp) {
-    Write-Host "Install BepInEx 6 and run the game once so BepInEx\interop exists, then build."
+    Write-Host "Use the IL2CPP setup workflow in src\Interop to record generation before building."
 } else {
     Write-Host "Next: cd $Name; ..\update-game-code.ps1   (fills libs\ and decompiles the game)"
 }

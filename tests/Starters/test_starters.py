@@ -1,5 +1,6 @@
 """Run the Unity starter against disposable installations on Windows."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -19,6 +20,9 @@ class StarterTests(unittest.TestCase):
         self.root = Path(scratch.name)
         self.script = shutil.copy(SRC / "new-fix.ps1", self.root)
         shutil.copy(SRC / "zip.target", self.root)
+        shutil.copy(SRC / "Directory.Build.props", self.root)
+        for folder in ("Shared", "Interop"):
+            shutil.copytree(SRC / folder, self.root / folder)
         for kind in ("Mono", "IL2CPP"):
             shutil.copytree(SRC / "_Template" / kind, self.root / "_Template" / kind)
 
@@ -61,11 +65,50 @@ class StarterTests(unittest.TestCase):
                 self.assertEqual(props.findtext(".//GameFolderName"), game.name)
                 prop = "ManagedPath" if kind == "Mono" else "InteropPath"
                 expected = data / "Managed" if kind == "Mono" else game / "BepInEx" / "interop"
-                evaluated = subprocess.check_output(
-                    ["dotnet", "msbuild", project, "-nologo", f"-getProperty:{prop}"], text=True)
-                self.assertEqual(evaluated.strip(), str(expected))
+                msbuild = ["dotnet", "msbuild", project, "-nologo"]
+                evaluated = json.loads(subprocess.check_output(
+                    msbuild + [f"-getProperty:{prop}", "-getItem:Compile"], text=True))
+                self.assertEqual(evaluated["Properties"][prop], str(expected))
+                link = self.root / "Shared/HookChecks.cs"
+                self.assertTrue(link.is_file())
+                self.assertIn(link, [Path(item["FullPath"]) for item in evaluated["Items"]["Compile"]])
+                # Missing references must be caught before compilation. Mono skips this check.
+                check = subprocess.run(msbuild + ["-t:CheckInteropProvenance"], text=True,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                if kind == "IL2CPP":
+                    self.assertNotEqual(check.returncode, 0, check.stdout)
+                    self.assertIn("IL2CPP interop missing", check.stdout)
+                    self.assertIn(str(expected), check.stdout)
+                else:
+                    self.assertEqual(check.returncode, 0, check.stdout)
+                    self.assertNotIn("IL2CPP interop", check.stdout)
                 listed = subprocess.check_output(["dotnet", "sln", f"{name}.sln", "list"], cwd=dest, text=True)
                 self.assertIn(str(project.relative_to(dest)), listed.splitlines())
+
+    def test_legacy_update_reminder(self):
+        csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        compiler = [csc, "/nologo", "/target:library"]
+        (self.root / "Dependency.cs").write_text(
+            "namespace HarmonyLib { public class Harmony { public static void PatchAll() {} } }")
+        subprocess.run(compiler + ["Dependency.cs"], cwd=self.root, check=True)
+        plugin = """
+        [assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+        namespace BepInEx {
+            public class BepInPlugin : System.Attribute {
+                public BepInPlugin(string id, string name, string version) {}
+            }
+        }
+        [BepInEx.BepInPlugin("demo", "Demo", "1.0.0")]
+        public class Mod { public void Awake() { HarmonyLib.Harmony.PatchAll(); } }
+        """
+        for text, reminder in [(plugin, True), (plugin.replace("HarmonyLib.Harmony.PatchAll();", ""), False),
+                               (plugin + "namespace Ultrawide { class HookChecks {} }", False)]:
+            (self.root / "Mod.cs").write_text(text)
+            subprocess.run(compiler + ["/reference:Dependency.dll", "Mod.cs"], cwd=self.root, check=True)
+            check = SRC.parent / "tests/Test-PluginVersion.ps1"
+            result = subprocess.check_output(["pwsh", "-NoProfile", "-File", check, "-PluginPath", "Mod.dll"],
+                                             cwd=self.root, text=True)
+            self.assertEqual("Add-HookChecks.ps1" in result, reminder, result)
 
     def test_incomplete_solution(self):
         for kind in ("Mono", "IL2CPP"):
