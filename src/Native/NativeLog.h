@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <climits>
 #include <cstdarg>
 #include <cstdio>
 #include <cwchar>
@@ -57,7 +58,9 @@ static void Log(const char* format, ...)
 static void LogLocalLoaders()
 {
     static const wchar_t* const loaders[] = { L"winmm.dll", L"dinput8.dll", L"version.dll", L"dsound.dll", L"winhttp.dll", L"wininet.dll",
-        L"d3d8.dll", L"d3d9.dll", L"d3d11.dll", L"d3d12.dll", L"ddraw.dll", L"dxgi.dll", L"opengl32.dll", L"xinput1_3.dll", L"xinput1_4.dll" };
+        L"d3d8.dll", L"d3d9.dll", L"d3d11.dll", L"d3d12.dll", L"ddraw.dll", L"dxgi.dll", L"opengl32.dll", L"xinput1_3.dll", L"xinput1_4.dll",
+        L"dinput.dll", L"xinput1_1.dll", L"xinput1_2.dll", L"xinput9_1_0.dll", L"xinputuap.dll" };
+    static_assert(_countof(loaders) <= sizeof(LONG) * CHAR_BIT, "One reporting bit per loader");
     static volatile LONG reported;
     wchar_t path[MAX_PATH];
     DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);

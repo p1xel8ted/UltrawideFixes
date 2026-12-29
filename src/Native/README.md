@@ -43,6 +43,8 @@ python -I -B src/Native/tests/loader_inventory.py "$exe" --loader "winmm.dll=$sh
 
 The inventory and startup log check the same names regardless of case, including `d3d8.dll`, `d3d12.dll`, `ddraw.dll`, `opengl32.dll` and `xinput1_4.dll`. Run `python -I -B src/Native/tests/LoaderModules.py` to check the startup log with disposable x86 and x64 hosts.
 
+Both checks also cover `dinput.dll`, `xinput1_1.dll`, `xinput1_2.dll`, `xinput9_1_0.dll` and `xinputuap.dll`. A controller DLL name alone does not identify the loader. Only loaded copies beside the executable appear in the startup log.
+
 The inventory reads files beside the executable. `OK` means the reviewed name and bytes match. `EXTRA` means the same bytes appear under another name. `DIFFERENT` and `MISSING` concern expected files. Unidentified wrappers, links and unreadable files stay `UNKNOWN`. These findings are advisory. Leave the files alone and compare with the actual module log after launch.
 
 A `Loader:` line gives only the basename of a module loaded from beside the executable at the startup snapshot. System copies and later loads can be absent from these lines. The separate `Draws with:` line can include system libraries. A name alone does not establish a conflict.
