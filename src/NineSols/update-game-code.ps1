@@ -90,6 +90,9 @@ function Update-References([string]$managed, [string]$dest, [string]$label) {
     }
 }
 
+& "$PSScriptRoot\..\Invoke-UnityChecks.ps1" -ManagedPath $SteamManaged
+if (!$SkipGamePass) { & "$PSScriptRoot\..\Invoke-UnityChecks.ps1" -ManagedPath $GamePassManaged }
+
 Update-References $SteamManaged $steamLibs 'Steam'
 if (-not $SkipGamePass) {
     Update-References $GamePassManaged $gpLibs 'GamePass'

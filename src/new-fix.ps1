@@ -4,7 +4,7 @@
 #
 # -Name is the folder, project and namespace name (letters and digits only).
 # -Title is the game's name as it should read in the plugin name.
-# The Mono or IL2CPP template is picked by looking for GameAssembly.dll in the game folder.
+# Pass the game executable when the folder contains multiple Unity players.
 
 param(
     [Parameter(Mandatory)][string]$Name,
@@ -29,14 +29,12 @@ if ($Native) {
     return
 }
 
-$GamePath = $GamePath.TrimEnd('\', '/')
-if (-not (Test-Path -LiteralPath $GamePath -PathType Container)) { throw "Game folder not found at $GamePath" }
-$il2cpp = Test-Path -LiteralPath (Join-Path $GamePath 'GameAssembly.dll')
+$unity = & "$PSScriptRoot\Invoke-UnityChecks.ps1" -GamePath $GamePath
+$dataDir = @($unity.DataDir)
+$GamePath = $unity.DataDir.Parent.FullName
+$il2cpp = $unity.Il2Cpp
 $kind = if ($il2cpp) { 'IL2CPP' } else { 'Mono' }
 $template = Join-Path $PSScriptRoot "_Template\$kind"
-
-$dataDir = @(Get-ChildItem -LiteralPath $GamePath -Directory -Filter '*_Data')
-if ($dataDir.Count -ne 1) { throw "Expected one *_Data folder in $GamePath, found $($dataDir.Count)." }
 
 Copy-Item -LiteralPath $template -Destination $dest -Recurse
 Rename-Item -LiteralPath (Join-Path $dest '__Name__') -NewName $Name
@@ -80,6 +78,7 @@ $envProps = @"
         <!-- Path to your game installation -->
         <GamePath />
 
+        <UnityPlayer>$([Security.SecurityElement]::Escape($unity.Player))</UnityPlayer>
 $paths
 
         <ConfigManagerPath>..\..\ConfigManager</ConfigManagerPath>
