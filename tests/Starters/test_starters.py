@@ -90,7 +90,7 @@ class StarterTests(unittest.TestCase):
                 listed = subprocess.check_output(["dotnet", "sln", f"{name}.sln", "list"], cwd=dest, text=True)
                 self.assertIn(str(project.relative_to(dest)), listed.splitlines())
 
-    def test_legacy_update_reminder(self):
+    def test_unchecked_harmony_plugin_cannot_ship(self):
         csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         compiler = [csc, "/nologo", "/target:library"]
         (self.root / "Dependency.cs").write_text(
@@ -106,14 +106,15 @@ class StarterTests(unittest.TestCase):
         [BepInEx.BepInPlugin("demo", "Demo", "1.0.0")]
         public class Mod { public void Awake() { HarmonyLib.Harmony.PatchAll(); } }
         """
-        for text, reminder in [(plugin, True), (plugin.replace("HarmonyLib.Harmony.PatchAll();", ""), False),
-                               (plugin + "namespace Ultrawide { class HookChecks {} }", False)]:
+        for text, blocked in [(plugin, True), (plugin.replace("HarmonyLib.Harmony.PatchAll();", ""), False),
+                              (plugin + "namespace Ultrawide { class HookChecks {} }", True)]:
             (self.root / "Mod.cs").write_text(text)
             subprocess.run(compiler + ["/reference:Dependency.dll", "Mod.cs"], cwd=self.root, check=True)
             check = SRC.parent / "tests/Test-PluginVersion.ps1"
-            result = subprocess.check_output(["pwsh", "-NoProfile", "-File", check, "-PluginPath", "Mod.dll"],
-                                             cwd=self.root, text=True)
-            self.assertEqual("Add-HookChecks.ps1" in result, reminder, result)
+            result = subprocess.run(["pwsh", "-NoProfile", "-File", check, "-PluginPath", "Mod.dll"],
+                                    cwd=self.root, text=True, stderr=subprocess.STDOUT, stdout=subprocess.PIPE)
+            self.assertEqual(result.returncode != 0, blocked, result.stdout)
+            self.assertEqual("without registration" in result.stdout, blocked, result.stdout)
 
     def test_incomplete_solution(self):
         for kind in ("Mono", "IL2CPP"):

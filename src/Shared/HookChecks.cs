@@ -6,7 +6,7 @@ using HarmonyLib;
 namespace Ultrawide;
 
 // Run once after each installation batch. Registration says nothing about execution.
-internal sealed class HookChecks
+internal sealed partial class HookChecks
 {
     private readonly string owner;
     private readonly Action<string> log;
@@ -18,7 +18,14 @@ internal sealed class HookChecks
     }
 
     internal void Skip(string purpose, string reason) =>
-        log($"Skipped optional hook for {purpose} ({reason}).");
+        WriteCheck($"Skipped optional hook for {purpose} ({reason}).");
+
+    private void WriteCheck(string message)
+    {
+        // A failing diagnostic sink must not interrupt the next patch batch.
+        try { log(message); }
+        catch (Exception) { }
+    }
 
     internal void Check(Type type, string name, HarmonyPatchType kind, Delegate callback, string purpose, params Type[] arguments)
     {
@@ -36,7 +43,7 @@ internal sealed class HookChecks
         {
             status = $"Unknown registration ({error.GetType().Name})";
         }
-        log($"{status} - {detail} for {purpose} (owner {owner}).");
+        WriteCheck($"{status} - {detail} for {purpose} (owner {owner}).");
     }
 
     private static string Signature(System.Collections.Generic.IEnumerable<Type> types) =>
@@ -47,9 +54,19 @@ internal sealed class HookChecks
         const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static |
                                    BindingFlags.Instance | BindingFlags.DeclaredOnly | BindingFlags.ExactBinding;
         var target = type.GetMethod(name, flags, null, arguments, null);
+        return Inspect(target, kind, callback);
+    }
+
+    private string Inspect(MethodBase target, HarmonyPatchType kind, MethodInfo callback)
+    {
         if (target == null) return "Missing target";
         if (target.ContainsGenericParameters) return "Unknown registration (open generic target)";
+        if (callback == null || callback.ContainsGenericParameters) return "Unknown registration (unresolved callback)";
+        return Registered(target, kind, callback) ? "Registered" : "Missing registration";
+    }
 
+    private bool Registered(MethodBase target, HarmonyPatchType kind, MethodInfo callback)
+    {
         var info = Harmony.GetPatchInfo(target);
         var patches = kind switch
         {
@@ -60,7 +77,6 @@ internal sealed class HookChecks
             HarmonyPatchType.ILManipulator => info?.ILManipulators,
             _ => throw new NotSupportedException()
         };
-        return patches != null && patches.Any(p => p.owner == owner && callback.Equals(p.PatchMethod))
-            ? "Registered" : "Missing registration";
+        return patches != null && patches.Any(p => p.owner == owner && callback.Equals(p.PatchMethod));
     }
 }

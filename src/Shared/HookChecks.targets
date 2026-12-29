@@ -1,0 +1,37 @@
+<Project>
+  <!-- Resolve the active loader and preprocessor symbols before instrumenting a build.
+       Restore the original item list for the source checks and packaging. -->
+  <Target Name="AddAutomaticHookChecks" BeforeTargets="CoreCompile"
+          Condition="'$(MSBuildProjectExtension)' == '.csproj' and '$(DesignTimeBuild)' != 'true'
+                     and '$(SkipCompilerExecution)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'
+                     and '@(ReferencePath->WithMetadataValue('Filename', '0Harmony'))' != ''">
+    <PropertyGroup>
+      <_HookDir>$(IntermediateOutputPath)HookChecks</_HookDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(_HookDir)" />
+    <WriteLinesToFile File="$(_HookDir)/sources.txt" Lines="@(Compile)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(_HookDir)/references.txt" Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(_HookDir)/defines.txt" Lines="$(DefineConstants)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Exec Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildThisFileDirectory)Prepare-HookChecks.ps1&quot; -Output &quot;$(_HookDir)&quot;" />
+    <ReadLinesFromFile File="$(_HookDir)/originals.txt">
+      <Output TaskParameter="Lines" ItemName="_HookOriginals" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="$(_HookDir)/generated.txt">
+      <Output TaskParameter="Lines" ItemName="_HookGenerated" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <FileWrites Include="$(_HookDir)/*.txt;$(_HookDir)/*/*.cs" />
+      <_HookSaved Include="@(Compile)" Condition="'@(_HookOriginals)' != ''" />
+      <CustomAdditionalCompileInputs Include="@(_HookOriginals)" />
+      <Compile Remove="@(_HookOriginals)" />
+      <Compile Include="@(_HookGenerated)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RestoreHookSources" AfterTargets="CoreCompile" Condition="'@(_HookSaved)' != ''">
+    <ItemGroup>
+      <Compile Remove="@(Compile)" />
+      <Compile Include="@(_HookSaved)" />
+    </ItemGroup>
+  </Target>
+</Project>

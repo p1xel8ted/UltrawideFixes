@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net481</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <LangVersion>latest</LangVersion>
+        <EmbedAllSources>true</EmbedAllSources>
+        <Loader Condition="'$(Loader)' == ''">Mono</Loader>
+        <AssemblyName>LegacyHooks.$(Loader)</AssemblyName>
+    </PropertyGroup>
+    <ItemGroup>
+        <!-- A legacy project may already link the helper without ever calling it. -->
+        <Compile Include="../../Shared/HookChecks.cs" Link="HookChecks.cs" Condition="'$(Loader)' == 'IL2CPP'" />
+        <PackageReference Include="HarmonyX" Version="2.7.0" Condition="'$(Loader)' == 'Mono'" />
+        <PackageReference Include="HarmonyX" Version="2.10.2" Condition="'$(Loader)' == 'IL2CPP'" />
+    </ItemGroup>
+</Project>

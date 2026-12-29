@@ -1,4 +1,6 @@
 <Project>
+  <Import Project="Shared/HookChecks.targets" />
+
   <!-- Refreshes and new starters run this directly. Also cover an existing fix built on its own. -->
   <Target Name="CheckUnityInputs" BeforeTargets="PrepareForBuild"
           Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'

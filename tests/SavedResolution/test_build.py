@@ -51,6 +51,7 @@ class SavedResolutionBuild(unittest.TestCase):
         self.project = self.src / "Demo/Demo"
         self.project.mkdir(parents=True)
         shutil.copytree(ROOT / "tests", root / "tests")
+        shutil.copytree(ROOT / "src/Shared", self.src / "Shared")
         shutil.copyfile(ROOT / "src/Directory.Build.targets", root / "src/Directory.Build.targets")
         sdk = subprocess.check_output(["dotnet", "--version"], cwd=root, text=True).strip()
         self.framework = "net" + sdk.split(".")[0] + ".0"

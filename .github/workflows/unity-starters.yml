@@ -8,6 +8,9 @@ on:
       - src/_Template/Mono/**
       - src/_Template/IL2CPP/**
       - src/_Template/tests/**
+      - src/_Template/LegacyHooks/**
+      - src/Shared/HookChecks.targets
+      - src/Shared/Prepare-HookChecks.ps1
       - src/**/*.cs
       - src/**/*.csproj
       - tests/Test-PluginVersion.ps1
@@ -27,6 +30,9 @@ on:
       - src/_Template/Mono/**
       - src/_Template/IL2CPP/**
       - src/_Template/tests/**
+      - src/_Template/LegacyHooks/**
+      - src/Shared/HookChecks.targets
+      - src/Shared/Prepare-HookChecks.ps1
       - src/**/*.cs
       - src/**/*.csproj
       - tests/Test-PluginVersion.ps1
@@ -54,4 +60,5 @@ jobs:
       - run: python -B tests/Starters/test_starters.py -v
       - run: python -I -B tests/SavedResolution/test_build.py
       - run: pwsh -NoProfile -File src/_Template/tests/Test-CanvasScaler.ps1
+      - run: pwsh -NoProfile -File src/_Template/LegacyHooks/Test-LegacyHooks.ps1
       - run: pwsh -NoProfile -File src/Interop/Test-Provenance.ps1

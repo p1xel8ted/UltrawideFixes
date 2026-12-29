@@ -1,4 +1,5 @@
-# Link the same source used by new fixes. Declare required callbacks at their installation sites.
+# Optional for explicit, feature-specific checks. Normal builds automatically
+# check older Harmony calls, including projects that only link this file.
 #requires -Version 7
 param([Parameter(Mandatory)][string] $Project)
 $ErrorActionPreference = 'Stop'
@@ -14,7 +15,7 @@ $existing = $xml.SelectNodes('//Compile[@Include]') | Where-Object {
     $_.Include.Replace('\', '/') -eq $relative
 }
 if ($existing) {
-    Write-Output 'HookChecks.cs already linked. Review required callbacks after each registration batch.'
+    Write-Output 'HookChecks.cs already linked. Automatic checks continue until you declare the required callbacks.'
     return
 }
 if ($text -match 'HookChecks\.cs' -or (Test-Path -LiteralPath "$($file.DirectoryName)/HookChecks.cs")) {
@@ -35,4 +36,4 @@ $updated = $text.Insert($text.LastIndexOf('</Project>'), $group)
 $null = [xml]$updated
 $utf8 = [Text.UTF8Encoding]::new([IO.File]::ReadAllBytes($file.FullName)[0] -eq 0xEF)
 [IO.File]::WriteAllText($file.FullName, $updated, $utf8)
-Write-Output 'Linked HookChecks.cs. Add checks for required callbacks after each registration batch (see _Template and YesYourGraceSnowfall).'
+Write-Output 'Linked HookChecks.cs for explicit callback checks (see _Template and YesYourGraceSnowfall).'
