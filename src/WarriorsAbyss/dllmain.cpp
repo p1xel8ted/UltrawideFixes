@@ -1283,12 +1283,11 @@ static DWORD WINAPI LogSystem(void*)
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
     sprintf_s(g_iniPath, "%s\\WarriorsAbyss.Ultrawide.ini", folder);
-    sprintf_s(g_logPath, "%s\\WarriorsAbyss.Ultrawide.log", folder);
-    DeleteFileA(g_logPath);
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     if (MH_Initialize() != MH_OK)

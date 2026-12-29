@@ -733,13 +733,12 @@ static bool FindGameCode()
 
 static void Install(HMODULE self)
 {
+    if (!StartLog(self)) return;
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
     char iniPath[MAX_PATH];
     sprintf_s(iniPath, "%s\\MVCI.Ultrawide.ini", folder);
-    sprintf_s(g_logPath, "%s\\MVCI.Ultrawide.log", folder);
-    DeleteFileA(g_logPath);
     Log("Marvel vs. Capcom: Infinite ultrawide fix " FIX_VERSION ", release build of " __DATE__);
 
     bool iniThere = GetFileAttributesA(iniPath) != INVALID_FILE_ATTRIBUTES;
