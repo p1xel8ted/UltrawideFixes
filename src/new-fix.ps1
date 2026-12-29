@@ -46,12 +46,11 @@ Rename-Item -LiteralPath (Join-Path $project '__Name__.csproj') -NewName "$Name.
 foreach ($file in Get-ChildItem -LiteralPath $project -File) {
     $text = [IO.File]::ReadAllText($file.FullName)
     # The project file names the DLL after the title, so keep characters like & out of it.
-    $title = if ($file.Extension -eq '.csproj') { $Title.Replace('&', 'and') } else { $Title }
-    $text = $text.Replace('__Name__', $Name).Replace('__Title__', $title).Replace('__guid__', $Name.ToLowerInvariant())
+    $fileTitle = if ($file.Extension -eq '.csproj') { $Title.Replace('&', 'and') } else { $Title }
+    $text = $text.Replace('__Name__', $Name).Replace('__Title__', $fileTitle).Replace('__guid__', $Name.ToLowerInvariant())
     [IO.File]::WriteAllText($file.FullName, $text)
 }
 
-$folderName = Split-Path $GamePath -Leaf
 if ($il2cpp) {
     $paths = @"
         <!-- Path to your BepInEx plugins folder -->
@@ -63,7 +62,7 @@ if ($il2cpp) {
 } else {
     $paths = @"
         <!-- Path to your game's managed folder -->
-        <ManagedPath>`$(GamePath)\$($dataDir[0].Name)\Managed</ManagedPath>
+        <ManagedPath />
 
         <!-- Path to your BepInEx plugins folder -->
         <BepInExPluginsPath>`$(GamePath)\BepInEx\plugins</BepInExPluginsPath>
@@ -76,10 +75,10 @@ $envProps = @"
 <Project>
     <PropertyGroup>
         <!-- Name of your game folder -->
-        <GameFolderName>$folderName</GameFolderName>
+        <GameFolderName />
 
         <!-- Path to your game installation -->
-        <GamePath>$GamePath</GamePath>
+        <GamePath />
 
 $paths
 
@@ -87,12 +86,42 @@ $paths
     </PropertyGroup>
 </Project>
 "@
-[IO.File]::WriteAllText((Join-Path $project 'Environment.props'), $envProps)
+# Let the XML writer escape installation names without changing the paths MSBuild reads.
+$xml = [System.Xml.XmlDocument]::new()
+$xml.PreserveWhitespace = $true
+$xml.LoadXml($envProps)
+$group = $xml.Project.PropertyGroup
+$group.GameFolderName = Split-Path $GamePath -Leaf
+$group.GamePath = $GamePath
+if (-not $il2cpp) {
+    $group.ManagedPath = '$(GamePath)\' + $dataDir[0].Name + '\Managed'
+}
+$xml.Save((Join-Path $project 'Environment.props'))
 
-Push-Location $dest
+function Invoke-StarterDotnet {
+    $output = dotnet @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet $args failed (exit $LASTEXITCODE). $output"
+    }
+    return $output
+}
+
+Push-Location -LiteralPath $dest
 try {
-    dotnet new sln --name $Name --format sln | Out-Null
-    dotnet sln "$Name.sln" add "$Name\$Name.csproj" | Out-Null
+    $relativeProject = Join-Path $Name "$Name.csproj"
+    try {
+        $xml.Load((Join-Path $project "$Name.csproj"))
+    } catch {
+        throw "Invalid project XML in $relativeProject. $_"
+    }
+    Invoke-StarterDotnet new sln --name $Name --format sln | Out-Null
+    Invoke-StarterDotnet sln "$Name.sln" add $relativeProject | Out-Null
+    $projects = Invoke-StarterDotnet sln "$Name.sln" list
+    if ($projects -notcontains $relativeProject) {
+        throw "$relativeProject is missing from $Name.sln."
+    }
+} catch {
+    throw "Incomplete starter in $dest. $_"
 } finally {
     Pop-Location
 }

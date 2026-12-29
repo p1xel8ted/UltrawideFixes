@@ -1,0 +1,32 @@
+name: Verify Unity starters
+
+on:
+  push:
+    paths:
+      - src/new-fix.ps1
+      - src/_Template/Mono/**
+      - src/_Template/IL2CPP/**
+      - src/zip.target
+      - tests/Starters/**
+      - .github/workflows/unity-starters.yml
+  pull_request:
+    paths:
+      - src/new-fix.ps1
+      - src/_Template/Mono/**
+      - src/_Template/IL2CPP/**
+      - src/zip.target
+      - tests/Starters/**
+      - .github/workflows/unity-starters.yml
+
+permissions:
+  contents: read
+
+jobs:
+  starters:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: python -B tests/Starters/test_starters.py -v
