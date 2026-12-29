@@ -6,6 +6,7 @@
 #include "minhook/include/MinHook.h"
 
 #include "../Native/NativeFix.h"
+#include "../Native/NativeDisplay.h"
 
 #define FIX_VERSION "0.1.1"
 
@@ -865,6 +866,7 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
 // Keeps the window size for the camera.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
+    NativeDisplay::WindowMonitor monitor;
     LogGameAndSystem();
     LogWhatIsLoaded();
     for (;;)
@@ -877,6 +879,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
             g_window = window;
         }
 
+        monitor.report(window, Log, L"UnrealWindow");
         RECT client = {};
         if (window != nullptr && GetClientRect(window, &client))
         {

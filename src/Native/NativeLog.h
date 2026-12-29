@@ -34,21 +34,6 @@ static FILE* OpenSessionLog(const wchar_t* path)
     return _wfsopen(path, L"wxN", _SH_DENYWR);
 }
 
-// Call once on the startup thread. Reject an invalid module, but let the fix
-// continue if the log is unavailable.
-static bool StartLog(HMODULE module)
-{
-    wchar_t path[MAX_PATH];
-    DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
-    if (!module || length <= 4 || length >= MAX_PATH || _wcsicmp(path + length - 4, L".asi")) return false;
-    if (path[length - 5] == L'\\' || path[length - 5] == L'/') return false;
-    wcscpy_s(path + length - 4, 5, L".log");
-
-    g_logPath[0] = 0;
-    g_sessionLog = OpenSessionLog(path);
-    return true;
-}
-
 static void Log(const char* format, ...)
 {
     FILE* file = g_sessionLog;
@@ -65,4 +50,47 @@ static void Log(const char* format, ...)
     fflush(file);
     _unlock_file(file);
     if (!g_sessionLog) fclose(file);
+}
+
+// Only query already loaded modules. An identically named system DLL is common.
+// Some fixes check again after the window opens, when more DLLs may have loaded.
+static void LogLocalLoaders()
+{
+    static const wchar_t* const loaders[] = { L"winmm.dll", L"dinput8.dll", L"version.dll", L"dsound.dll", L"winhttp.dll", L"wininet.dll",
+        L"d3d8.dll", L"d3d9.dll", L"d3d11.dll", L"d3d12.dll", L"ddraw.dll", L"dxgi.dll", L"opengl32.dll", L"xinput1_3.dll", L"xinput1_4.dll" };
+    static volatile LONG reported;
+    wchar_t path[MAX_PATH];
+    DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (!length || length >= MAX_PATH) return;
+    wchar_t* leaf = wcsrchr(path, L'\\');
+    if (!leaf) return;
+    ++leaf;
+    for (unsigned i = 0; i < _countof(loaders); ++i)
+    {
+        if (leaf - path + wcslen(loaders[i]) >= MAX_PATH) continue;
+        wcscpy_s(leaf, MAX_PATH - (leaf - path), loaders[i]);
+        HMODULE module = GetModuleHandleW(path);
+        if (!module) continue;
+        wchar_t actual[MAX_PATH];
+        DWORD size = GetModuleFileNameW(module, actual, MAX_PATH);
+        if (!size || size >= MAX_PATH || _wcsicmp(path, actual) != 0) continue;
+        LONG flag = 1L << i;
+        if (!(InterlockedOr(&reported, flag) & flag)) Log("Loader: %ls", actual + (leaf - path));
+    }
+}
+
+// Call once on the startup thread. Reject an invalid module, but let the fix
+// continue if the log is unavailable.
+static bool StartLog(HMODULE module)
+{
+    wchar_t path[MAX_PATH];
+    DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
+    if (!module || length <= 4 || length >= MAX_PATH || _wcsicmp(path + length - 4, L".asi")) return false;
+    if (path[length - 5] == L'\\' || path[length - 5] == L'/') return false;
+    wcscpy_s(path + length - 4, 5, L".log");
+
+    g_logPath[0] = 0;
+    g_sessionLog = OpenSessionLog(path);
+    if (g_sessionLog) LogLocalLoaders();
+    return true;
 }

@@ -24,6 +24,8 @@ int main(int argc, char** argv)
         if (!GetModuleFileNameA(module, actual, MAX_PATH) || _stricmp(path, actual)) return 4;
     }
 
-    g_sessionLog = stdout;
+    HMODULE fix = LoadLibraryW(L"Empty.asi");
+    if (!fix || !StartLog(fix) || !g_sessionLog) return 5;
+    Log("Window opened");
     LogWhatIsLoaded();
 }

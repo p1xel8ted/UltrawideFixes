@@ -317,18 +317,12 @@ static void LogGameAndSystem()
 // Once the game's window is up: where the game came from, how it draws, the loader and other mods.
 static void LogWhatIsLoaded()
 {
-    char folder[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, folder, MAX_PATH);
-    *strrchr(folder, '\\') = '\0';
-    size_t folderLength = strlen(folder);
-
+    LogLocalLoaders();
     bool steam = GetModuleHandleA("steam_api64.dll") != nullptr || GetModuleHandleA("steam_api.dll") != nullptr;
     Log("Steam: %s. Draws with:%s%s%s%s%s", steam ? "yes" : "no", GetModuleHandleA("d3d9.dll") != nullptr ? " Direct3D 9" : "",
         GetModuleHandleA("d3d11.dll") != nullptr ? " Direct3D 11" : "", GetModuleHandleA("d3d12.dll") != nullptr ? " Direct3D 12" : "",
         GetModuleHandleA("vulkan-1.dll") != nullptr ? " Vulkan" : "", GetModuleHandleA("opengl32.dll") != nullptr ? " OpenGL" : "");
 
-    static const char* const loaders[] = { "winmm.dll", "dinput8.dll", "version.dll", "dsound.dll", "winhttp.dll", "wininet.dll",
-        "d3d8.dll", "d3d9.dll", "d3d11.dll", "d3d12.dll", "ddraw.dll", "dxgi.dll", "opengl32.dll", "xinput1_3.dll", "xinput1_4.dll" };
     HMODULE modules[1024];
     DWORD bytes = 0;
     if (!EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules), &bytes)) return;
@@ -339,18 +333,9 @@ static void LogWhatIsLoaded()
         GetModuleFileNameA(modules[i], path, MAX_PATH);
         const char* name = FileName(path);
         size_t length = strlen(name);
-        bool beside = _strnicmp(path, folder, folderLength) == 0 && path + folderLength + 1 == name;
         if (length > 4 && _stricmp(name + length - 4, ".asi") == 0)
         {
             Log("Mod loaded: %s", name);
-        }
-
-        for (const char* loader : loaders)
-        {
-            if (beside && _stricmp(name, loader) == 0)
-            {
-                Log("Loader: %s", name);
-            }
         }
     }
 }

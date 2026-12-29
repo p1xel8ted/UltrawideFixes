@@ -38,10 +38,18 @@ class LoaderInventory(unittest.TestCase):
         return result.stdout
 
     def test_native_and_disk_names_match(self):
-        header = (Path(__file__).parents[1] / "NativeFix.h").read_text(encoding="utf-8")
+        header = (Path(__file__).parents[1] / "NativeLog.h").read_text(encoding="utf-8")
         table = re.search(r"loaders\[\]\s*=\s*\{([^}]+)\}", header)
         self.assertIsNotNone(table)
         self.assertCountEqual(re.findall(r'"([^"]+)"', table[1].lower()), inventory.PROXIES)
+
+    def test_missing_baseline_still_lists_names_without_trusting_installed_bytes(self):
+        (self.folder / "D3D8.dll").write_bytes(self.loader)
+        self.assertEqual(self.run_cli().splitlines(), [
+            "UNVERIFIED loader baseline unavailable",
+            "UNKNOWN D3D8.dll (no reviewed bytes)",
+            "UNKNOWN version.dll (no reviewed bytes)",
+        ])
 
     def test_mixed_case_reviewed_changed_unapproved_and_extra(self):
         def check(*pins):

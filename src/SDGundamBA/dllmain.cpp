@@ -3,6 +3,7 @@
 #include <initializer_list>
 #include "minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
+#include "../Native/NativeDisplay.h"
 
 #define FIX_VERSION "0.1.0"
 
@@ -731,6 +732,7 @@ static bool RemoveFrameCap()
 // Keeps the window's size and the settings current. The ini is read again whenever it is saved.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
+    NativeDisplay::WindowMonitor monitor;
     LogGameAndSystem();
     FILETIME lastSaved = {};
     GetSystemTimeAsFileTime(&lastSaved);
@@ -738,6 +740,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
     {
         HWND window = nullptr;
         EnumWindows(&FindGameWindow, (LPARAM)&window);
+        monitor.report(window, Log, L"UnrealWindow");
         RECT client = {};
         if (window != nullptr && GetClientRect(window, &client) && client.bottom > 0)
         {

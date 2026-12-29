@@ -2,18 +2,18 @@
 #include <NativeFix.h>
 #include <NativeDisplay.h>
 
+static NativeDisplay::MonitorTimer monitor;
+
 // Keep one per view on the layout thread. Supply current observations after
 // layout, including actual clip/drawn bounds and rebuild generation if known.
 struct View
 {
     NativeDisplay::Diagnostics diagnostics;
-    NativeDisplay::WindowMonitor monitor;
 
     NativeDisplay::Frame Update(HWND window, NativeDisplay::Frame frame,
         NativeDisplay::Rect hudCanvas, NativeDisplay::Rect menuCanvas,
         NativeDisplay::Point visibleNdc = {})
     {
-        monitor.report(window, Log);
         RECT client{};
         if (!IsIconic(window) && GetClientRect(window, &client))
             frame.client = { 0, 0, double(client.right), double(client.bottom) };
@@ -36,6 +36,8 @@ static DWORD WINAPI Start(void* module)
     Log("__Name__ development build " __DATE__);
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     LogGameAndSystem();
+    // Use the game's window class when known. Keep just one monitor per ASI.
+    monitor.start((HMODULE)module, nullptr, Log);
     if (!Targets.size())
     {
         Log("No verified targets configured. No changes made.");
@@ -49,8 +51,9 @@ static DWORD WINAPI Start(void* module)
     return 0;
 }
 
-BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID reserved)
 {
+    if (reason == DLL_PROCESS_DETACH && !reserved) monitor.stop();
     if (reason == DLL_PROCESS_ATTACH)
     {
         HANDLE thread = CreateThread(nullptr, 0, Start, module, 0, nullptr);

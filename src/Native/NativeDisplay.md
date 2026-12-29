@@ -4,8 +4,6 @@ Include `NativeDisplay.h` alongside `NativeFix.h`. See [the compiled example](te
 
 ```cpp
 static NativeDisplay::Diagnostics display;
-static NativeDisplay::WindowMonitor monitor;
-monitor.report(window, Log);
 NativeDisplay::Frame frame{};
 frame.client = client;       // Current client pixels
 frame.viewport = viewport;   // Active camera in the same space
@@ -17,9 +15,21 @@ frame.inputReference = frame.menu.toReference(clientPoint);
 display.report(frame, Log);
 ```
 
-Call `monitor.report` on the view's regular update or window watcher before skipping minimized or unchanged layouts. Pass the actual game HWND, or null when unavailable. A resize-only callback can only observe changes on its next invocation. A missing, minimized or off-screen window reports unknown once. Moves, replacement windows and restores trigger an immediate mode read. On the same monitor, the next sample after one second checks for a rate change.
+### Window display and refresh
+
+Use one monitor source per game window. The starter's `MonitorTimer` samples twice a second independently of layout, even before any game targets are configured. Start it once outside `DllMain` after logging starts. Give it the ASI module and a permanent window class string where known. For dynamic unload, call `stop()` on process detach with a null reserved argument, as the starter does. Skip cleanup at process termination.
+
+The timer accepts one visible, unowned top-level window belonging to this process. It rejects tool windows, empty clients, mismatched classes and ambiguous results. With no class supplied, it also excludes standard dialogs and consoles. A lone launcher can still look like a game, so verify the game process and class when adapting the starter.
+
+For fixes with their own regular window watcher, replace the timer and its cleanup with one `NativeDisplay::WindowMonitor monitor;` on the watcher thread. Call `monitor.report(window, Log);` before skipping minimized or unchanged layouts. Pass the actual game HWND, or null when unavailable. A third argument such as `L"UnrealWindow"` rechecks the class on cached handles. A resize-only callback can miss a move that leaves the client size unchanged.
+
+A missing, minimized or off-screen window reports unknown once. Moves, replacement windows and restores trigger a mode read at the next sample. On the same monitor, the next sample after one second checks for a rate change.
 
 Display numbers identify Windows monitor handles in order of first observation within the ASI session. Windows can replace handles during topology changes. After 64 distinct handles, additional displays report unknown. The rate is the current Windows mode in whole Hz. A failed or default rate stays unknown even when the display is known. This does not measure frame rate or instantaneous variable refresh. Only changes are logged, independently of layout.
+
+Run `python -I -B src/Native/tests/MonitorHost.py` for disposable 32-bit and 64-bit starters on a private Windows desktop. It checks automatic reporting, unchanged samples, ambiguous and replacement windows, minimize, restore and dynamic unload. It also moves the same client between two displays when available.
+
+### Layout
 
 Read fresh bounds on resize and widget creation, whichever comes last. Increment `frame.rebuild` from a persistent generation counter on recreation. Skip invalid writes, including while minimized. Leave unavailable fields default constructed. Never gate layout on the return value of `report`.
 
