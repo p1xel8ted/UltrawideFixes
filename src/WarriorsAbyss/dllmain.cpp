@@ -551,6 +551,7 @@ static bool FitAnchors(const InterfaceLayout& next)
 // The selected resolution can change before Windows resizes the client.
 static NativeDisplay::Rect ReadClient()
 {
+    static NativeDisplay::WindowMonitor monitor;
     static HWND window;
     DWORD process = 0;
     if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId())
@@ -559,9 +560,11 @@ static NativeDisplay::Rect ReadClient()
         if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId())
         {
             window = nullptr;
+            monitor.report(nullptr, Log);
             return {};
         }
     }
+    monitor.report(window, Log);
     RECT bounds{};
     if (IsIconic(window) || !GetClientRect(window, &bounds)) return {0, 0, 0, 0};
     return {0, 0, double(bounds.right), double(bounds.bottom)};

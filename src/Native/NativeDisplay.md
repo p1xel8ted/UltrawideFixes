@@ -4,6 +4,8 @@ Include `NativeDisplay.h` alongside `NativeFix.h`. See [the compiled example](te
 
 ```cpp
 static NativeDisplay::Diagnostics display;
+static NativeDisplay::WindowMonitor monitor;
+monitor.report(window, Log);
 NativeDisplay::Frame frame{};
 frame.client = client;       // Current client pixels
 frame.viewport = viewport;   // Active camera in the same space
@@ -14,6 +16,10 @@ frame.inputReference = frame.menu.toReference(clientPoint);
 // Fill known render, capture, clip, scissor and marker observations here.
 display.report(frame, Log);
 ```
+
+Call `monitor.report` on the view's regular update or window watcher before skipping minimized or unchanged layouts. Pass the actual game HWND, or null when unavailable. A resize-only callback can only observe changes on its next invocation. A missing, minimized or off-screen window reports unknown once. Moves, replacement windows and restores trigger an immediate mode read. On the same monitor, the next sample after one second checks for a rate change.
+
+Display numbers identify Windows monitor handles in order of first observation within the ASI session. Windows can replace handles during topology changes. After 64 distinct handles, additional displays report unknown. The rate is the current Windows mode in whole Hz. A failed or default rate stays unknown even when the display is known. This does not measure frame rate or instantaneous variable refresh. Only changes are logged, independently of layout.
 
 Read fresh bounds on resize and widget creation, whichever comes last. Increment `frame.rebuild` from a persistent generation counter on recreation. Skip invalid writes, including while minimized. Leave unavailable fields default constructed. Never gate layout on the return value of `report`.
 

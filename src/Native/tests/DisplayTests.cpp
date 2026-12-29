@@ -306,6 +306,79 @@ static void diagnostics()
     assert(log.report(f, Log));
 }
 
+static void monitorChanges()
+{
+    struct Source
+    {
+        HMONITOR current;
+        unsigned hz = 60;
+        bool iconic = false;
+        mutable unsigned reads = 0;
+
+        bool minimized(HWND) const { return iconic; }
+        HMONITOR find(HWND) const { assert(!iconic); return current; }
+        unsigned frequency(HMONITOR handle) const
+        {
+            assert(handle && handle == current);
+            ++reads;
+            return hz;
+        }
+    };
+    const auto a = reinterpret_cast<HMONITOR>(101);
+    const auto b = reinterpret_cast<HMONITOR>(102);
+    HWND owner = reinterpret_cast<HWND>(201);
+    Source source{a};
+    WindowMonitor monitor;
+    Diagnostics layout;
+    Frame frame{};
+    frame.client = frame.viewport = {0, 0, 1920, 1080};
+    assert(layout.report(frame, Log));
+    auto checkSample = [&](ULONGLONG now, const char* label, const char* expected)
+    {
+        output.clear();
+        monitor.sample(owner, now, source, Log);
+        assert(!layout.report(frame, Log));
+        assert(output == expected);
+        std::printf("1920x1080 %s: %s", label, output.empty() ? "silent\n" : output.c_str());
+    };
+    checkSample(0, "initial", "Window display 1, refresh 60 Hz\n");
+    checkSample(1, "duplicate", "");
+    assert(source.reads == 1);
+    source.current = b;
+    checkSample(2, "move", "Window display 2, refresh 60 Hz\n");
+    source.hz = 144;
+    checkSample(1001, "before next mode check", "");
+    assert(source.reads == 2);
+    checkSample(1002, "rate only", "Window display 2, refresh 144 Hz\n");
+    checkSample(2002, "unchanged mode", "");
+    source.iconic = true;
+    checkSample(2003, "minimized", "Window display unknown, refresh unknown\n");
+    checkSample(4003, "still minimized", "");
+    assert(source.reads == 4);
+    source.iconic = false;
+    source.current = a;
+    checkSample(4004, "restored elsewhere", "Window display 1, refresh 144 Hz\n");
+    source.current = nullptr;
+    checkSample(4005, "lookup failed", "Window display unknown, refresh unknown\n");
+    checkSample(4006, "lookup failed again", "");
+    source.current = b;
+    source.hz = 0;
+    checkSample(4007, "mode unavailable", "Window display 2, refresh unknown\n");
+    source.hz = 1;
+    checkSample(5007, "default rate", "");
+    source.hz = 120;
+    checkSample(6007, "rate recovered", "Window display 2, refresh 120 Hz\n");
+    owner = reinterpret_cast<HWND>(202);
+    source.hz = 75;
+    checkSample(6008, "replacement window", "Window display 2, refresh 75 Hz\n");
+    owner = nullptr;
+    checkSample(6009, "missing window", "Window display unknown, refresh unknown\n");
+    WindowMonitor second;
+    output.clear();
+    second.sample(reinterpret_cast<HWND>(203), 0, source, Log);
+    assert(output == "Window display 2, refresh 75 Hz\n");
+}
+
 int main()
 {
     geometry();
@@ -313,5 +386,6 @@ int main()
     mapBounds();
     projectedEffects();
     diagnostics();
+    monitorChanges();
     std::printf("NativeDisplay %zu-bit passed\n", sizeof(void*) * 8);
 }

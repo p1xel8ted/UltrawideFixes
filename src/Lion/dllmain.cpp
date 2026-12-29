@@ -22,7 +22,10 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     const bool success = original(player, viewport, data, stereo);
     // Only CalcSceneViewInitOptions. Widget sizing also queries the local
     // player's projection and must still see the original 16:9 rectangle.
-    if (!success || !data || _ReturnAddress() != g_base + 0x39BDC77 || IsIconic(window)) return success;
+    if (!success || !data || _ReturnAddress() != g_base + 0x39BDC77) return success;
+    static thread_local NativeDisplay::WindowMonitor monitor;
+    monitor.report(window, Log);
+    if (IsIconic(window)) return success;
     RECT client{};
     if (!GetClientRect(window, &client) || client.right != data->full.right ||
         client.bottom != data->full.bottom) return success;
