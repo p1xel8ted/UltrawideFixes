@@ -56,23 +56,31 @@ static volatile bool g_hooked;
 
 static bool g_monitorResolution;
 static bool g_skipIntro;
+static bool g_enableConsole;
 static volatile bool g_introOver;
 static volatile bool g_flatScenes;
 static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
 
+#include "Console.h"
 #include "Pose.h"
 #include "Interpolation.h"
+#include "PostProcessing.h"
 static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors,
     &FightStep, &FlowInstance, &LocalMode, &Replay, &OnlineReplay, &Spectator, &CameraDefaults, &FighterEdge,
     &BattleSettings, &TeamCPU, &AutoMatch,
+    &Console::Spawn, &Console::CanSpawn, &Console::ViewportReset,
+    &PostProcessing::FinishView, &PostProcessing::PlayerCall,
     &Pose::Skin, &Pose::Upload, &Pose::Bones, &Pose::Bind, &Pose::Dirty,
     &Interpolation::Emitters::Projectile, &Interpolation::Emitters::Effect,
     &Interpolation::Hud::Place, &Interpolation::Hud::Call,
     &Interpolation::Particles::Tick, &Interpolation::Particles::Copy, &Interpolation::Particles::Layout,
     &Interpolation::Particles::Sprite, &Interpolation::Particles::SpriteCall,
     &Interpolation::Particles::Mesh, &Interpolation::Particles::MeshCall,
+    &Interpolation::GpuParticles::Build, &Interpolation::GpuParticles::Emitter, &Interpolation::GpuParticles::Packet,
+    &Interpolation::GpuParticles::Layout, &Interpolation::GpuParticles::Submit, &Interpolation::GpuParticles::Pass,
+    &Interpolation::GpuParticles::Draw, &Interpolation::GpuParticles::Construct, &Interpolation::GpuParticles::Raw,
     &Interpolation::Rate, &Interpolation::Tick, &Interpolation::Present, &Interpolation::Visual, &Interpolation::Motion, &Interpolation::Player,
     &Interpolation::Mesh, &Interpolation::Render, &Interpolation::Submit, &Interpolation::Dirty, &Interpolation::Limiter };
 
@@ -180,6 +188,7 @@ static void LogCamera(bool held, bool flat, LONG width, LONG height, float angle
 static void ViewPointHook(void* player, BYTE* view, int stereo)
 {
     g_viewPoint(player, view, stereo);
+    Console::Ensure(static_cast<BYTE*>(player));
     LONG width = g_windowWidth;
     LONG height = g_windowHeight;
     float* fov = (float*)(view + ViewAngle);
@@ -667,6 +676,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
         bool valid = window && GetClientRect(window, &client) && client.bottom > 0;
         ReadWalkSettings(client.right, client.bottom);
         Interpolation::ReadSettings();
+        PostProcessing::ReadSettings();
         if (valid)
         {
             bool first = g_windowHeight == 0;
@@ -715,6 +725,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
 static void InstallGameHooks()
 {
     LogTargets(Targets, _countof(Targets));
+    PostProcessing::Install();
 
     // The camera, the resolution command and the map loading work as one: the camera needs to know
     // which map is up.
@@ -727,6 +738,7 @@ static void InstallGameHooks()
 
     g_hooked = true;
     InstallWalkArea();
+    Console::Install(g_enableConsole);
     Interpolation::Install();
     Log("Wider picture: on. Monitor resolution: %s. Skip intro: %s", g_monitorResolution ? "on" : "off (setting)", g_skipIntro ? "on" : "off (setting)");
 
@@ -765,6 +777,8 @@ static void Install(HMODULE self)
     bool iniThere = GetFileAttributesA(iniPath) != INVALID_FILE_ATTRIBUTES;
     g_monitorResolution = GetPrivateProfileIntA("Display", "MonitorResolution", 1, iniPath) != 0;
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, iniPath) != 0;
+    g_enableConsole = GetPrivateProfileIntA("General", "EnableConsole", 1, iniPath) != 0;
+    PostProcessing::ReadSettings();
     Log("Settings from MVCI.Ultrawide.ini (%s): MonitorResolution=%d, SkipIntro=%d", iniThere ? "found" : "missing, using defaults",
         g_monitorResolution, g_skipIntro);
 

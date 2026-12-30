@@ -166,6 +166,7 @@ static bool Queue(BYTE* mesh)
 }
 
 #include "Particles.h"
+#include "GpuParticles.h"
 #include "Emitters.h"
 static Track fighters[6], camera, rotation;
 static Clock clock;
@@ -191,6 +192,7 @@ static void Reset()
     sync.store(-1);
     Pose::Reset();
     Hud::Reset();
+    GpuParticles::Reset();
     Particles::Reset();
     Emitters::Reset();
     Publish({});
@@ -392,6 +394,7 @@ static void Install()
     {
         Pose::Install();
         Particles::Install();
+        GpuParticles::Install();
         Emitters::Install();
     }
 }

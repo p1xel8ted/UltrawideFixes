@@ -1,5 +1,17 @@
 # Marvel vs. Capcom: Infinite
 
+## Console and post-processing
+
+Press **F5** to open the settings panel. These three settings default to on.
+
+- **Enable console** (`EnableConsole` under `[General]`) applies on restart.
+  In local play, press **~** (the backtick key on a US keyboard) to open
+  the Unreal console, again to expand it and again to close it. Set this
+  to 0 to leave the game's console behaviour alone.
+- **Remove colour fringes** (`DisableChromaticAberration`) and **Remove dark
+  corners** (`DisableVignette`) are under `[Post-Processing]`. Both apply
+  live. Turn either off to let the game control that effect again.
+
 ## Experimental walk area
 
 Edit `MVCI.Ultrawide.ini` beside the ASI and save during play.
@@ -42,19 +54,28 @@ and `TrainingVSync` until the corresponding Battle setting is present.
 The battle runs at 60 steps per second. The fix draws intermediate camera
 positions, fighter movements and poses, projectile travel and moving
 particles between steps. It uses shared rendering paths across the roster.
-Some effects, such as flashes and texture changes, can still step. The
+For supported GPU sparks, the game draws a preview of up to one step of
+motion without advancing the next step of the particle simulation.
+New particles, flashes and texture changes can still step. The
 game controls hit detection, damage and the timing of attacks.
 
 The picture can trail the fight by up to one battle step (about 17 ms).
 Leave interpolation off for frame-by-frame practice. Sustained performance
 below 60 FPS can still slow the fight.
 
-## Checking movement
+## Checking the fix
 
 Run `pwsh -File src/MVCI/build.ps1` from the checkout root. The camera fixture
 checks both defaults' effective movement, five window sizes, mode transitions,
-special walls and restoration after a battle step. Run
+special walls and restoration after a battle step. It also checks console
+ownership, both graphics controls and GPU particle timing. Run
 `pwsh -File src/MVCI/tests/Training.ps1` separately for Training menu layout.
+
+In Training, compare the coloured outlines on the stage windows and
+brightness in the corners with each removal on and off. Check that
+`r.PostProcessAAQuality` returns a value in the console and that you
+can jump after closing it. Restart with the console disabled and check
+the same key against the unmodified game.
 
 For live checks use local Training with Fight Request off. Start at each
 corner, switch sides and compare off, 0%, 25% and 100% while resizing.
@@ -66,5 +87,6 @@ For interpolation, compare the same offline fight at stock and higher
 rates. Check the round clock, CPU attacks and damage, pause, rematch and
 return to the menu. Inspect consecutive frames of a standing punch and
 a projectile in flight. Check the attacker's hand, the projectile and
-the impact particles separately. Compare the hit frame and damage with
+the impact particles separately. Follow detached yellow streaks across
+frames that share a battle step. Compare the hit frame and damage with
 interpolation off.
