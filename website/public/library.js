@@ -198,11 +198,7 @@ $("restore").onclick = () => {
 };
 $("all").onclick = () => mode(false);
 $("saved").onclick = () => mode(true);
-const projects = $("projects");
-if (projects?.querySelector("li")) {
-  document.body.classList.add("with-projects");
-  projects.hidden = false;
-  const toggle = $("showProjects");
+for (const toggle of document.querySelectorAll("#projects button[aria-controls]")) {
   toggle.onclick = () => {
     toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
   };

@@ -53,6 +53,20 @@ class ProjectTests(unittest.TestCase):
         for icon in {"generic"} | {icon for _, icon in projects.LABELS.values()}:
             self.assertTrue((icons / f"{icon}.svg").is_file(), icon)
 
+    def test_profiles_are_available_without_pins(self):
+        public = Path(__file__).parent / "public"
+        page = projects.render_projects((public / "index.html").read_text(encoding="utf-8"), [])
+        for icon, url in {
+            "nexusmods": "https://www.nexusmods.com/profile/p1xel8ted/mods",
+            "linktree": "https://linktr.ee/p1xel8ted",
+            "patreon": "https://www.patreon.com/p1xel8ted",
+            "githubsponsors": "https://github.com/sponsors/p1xel8ted",
+        }.items():
+            self.assertIn(f'href="{url}"', page)
+            asset = f"assets/profiles/{icon}.svg"
+            self.assertIn(f'src="{asset}"', page)
+            self.assertTrue((public / asset).is_file())
+
     @patch("sys.stderr")
     def test_api_errors_and_timeouts_leave_the_library_available(self, stderr):
         for payload in [b'invalid', b'{"data":{"user":null}}', b'{"errors":[{}],"data":{}}']:

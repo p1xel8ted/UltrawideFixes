@@ -520,15 +520,18 @@ article .mark {
 .rows .name {
   white-space: normal;
 }
+#pinnedProjects:not(:has(li)) {
+  display: none;
+}
 #projects h2,
-#showProjects {
+#projects button {
   font: 600 24px/32px Space, sans-serif;
   letter-spacing: -0.04em;
 }
 #projects h2 {
   padding: 4px 0 24px;
 }
-#showProjects {
+#projects button {
   display: none;
 }
 #projects ul {
@@ -569,6 +572,27 @@ article .mark {
 .all-projects:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+#pinnedProjects:has(li) + #profiles {
+  margin-top: 16px;
+  border-top: 1px solid var(--edge);
+  padding-top: 20px;
+}
+#profiles h2 {
+  padding-bottom: 12px;
+}
+#profileLinks a {
+  justify-content: flex-start;
+  gap: 16px;
+  min-height: 48px;
+  font-weight: 500;
+}
+#profileLinks i {
+  margin-left: auto;
+  color: var(--muted);
+}
+#profileLinks a:is(:hover, :focus-visible) i {
+  color: var(--sky);
 }
 footer {
   margin-top: 56px;
@@ -687,9 +711,9 @@ li::marker {
 #release:hover {
   background: white;
 }
-/* Leave the full width for games when there are no other pinned repositories. */
+/* On smaller screens the two sidebar sections collapse independently. */
 @media (min-width: 1151px) {
-  .with-projects .library-layout {
+  .library-layout {
     display: grid;
     column-gap: 32px;
     grid-template-columns: minmax(0, 1fr) 312px;
@@ -707,7 +731,7 @@ li::marker {
   .library-layout footer {
     grid-column: 1 / -1;
   }
-  .with-projects #cards:not(.rows) .game {
+  #cards:not(.rows) .game {
     container-type: inline-size;
   }
   @container (max-width: 272px) {
@@ -720,30 +744,36 @@ li::marker {
   #projects {
     position: sticky;
     top: 24px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+  #projects a:focus-visible {
+    outline-offset: -3px;
   }
 }
 @media (min-width: 1151px) and (max-width: 1359px) {
-  .with-projects .wrap {
+  .wrap {
     width: 92%;
   }
-  .with-projects .library-layout {
+  .library-layout {
     column-gap: 24px;
     grid-template-columns: minmax(0, 1fr) 284px;
   }
   #projects {
     padding-left: 20px;
   }
-  #projects li a {
+  #projects li a,
+  #profileLinks a {
     gap: 12px;
   }
 }
 @media (min-width: 1151px) and (max-width: 1519px) {
-  .with-projects #cards:not(.rows) {
+  #cards:not(.rows) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (min-width: 1520px) and (max-width: 1799px) {
-  .with-projects .wrap {
+  .wrap {
     width: 87%;
   }
 }
@@ -764,11 +794,18 @@ li::marker {
   #projects {
     border-bottom: 1px solid var(--edge);
   }
+  #pinnedProjects:has(li) + #profiles {
+    margin: 0;
+    padding: 0;
+  }
+  #profileLinks {
+    padding-bottom: 12px;
+  }
   #projects h2,
-  #showProjects[aria-expanded="false"] + #projectLinks {
+  #projects button[aria-expanded="false"] + div {
     display: none;
   }
-  #showProjects {
+  #projects button {
     display: flex;
     width: 100%;
     height: 52px;
@@ -776,7 +813,7 @@ li::marker {
     letter-spacing: -0.02em;
     justify-content: space-between;
   }
-  #showProjects[aria-expanded="true"] i {
+  #projects button[aria-expanded="true"] i {
     transform: rotate(180deg);
   }
   #projects li:first-child a {

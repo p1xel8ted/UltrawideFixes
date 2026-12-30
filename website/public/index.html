@@ -85,17 +85,43 @@
       </div>
     </section>
     <div class="wrap library-layout">
-      <aside id="projects" aria-label="My other projects" hidden>
-        <h2>My other projects</h2>
-        <button id="showProjects" aria-expanded="false" aria-controls="projectLinks">
-          My other projects <i data-i="down"></i>
-        </button>
-        <div id="projectLinks">
-          <ul><!-- pinned projects --></ul>
-          <a class="all-projects" href="https://github.com/p1xel8ted?tab=repositories">
-            <i data-i="github"></i> All my repositories <i data-i="external"></i>
-          </a>
-        </div>
+      <aside id="projects" aria-label="Projects and profiles">
+        <section id="pinnedProjects">
+          <h2>My other projects</h2>
+          <button id="showProjects" aria-expanded="false" aria-controls="projectLinks">
+            My other projects <i data-i="down"></i>
+          </button>
+          <div id="projectLinks">
+            <ul><!-- pinned projects --></ul>
+            <a class="all-projects" href="https://github.com/p1xel8ted?tab=repositories">
+              <i data-i="github"></i> All my repositories <i data-i="external"></i>
+            </a>
+          </div>
+        </section>
+        <section id="profiles">
+          <h2>Find me elsewhere</h2>
+          <button id="showProfiles" aria-expanded="false" aria-controls="profileLinks">
+            Find me elsewhere <i data-i="down"></i>
+          </button>
+          <div id="profileLinks">
+            <a href="https://www.nexusmods.com/profile/p1xel8ted/mods">
+              <img src="assets/profiles/nexusmods.svg" width="36" height="24" alt="" />
+              Nexus Mods <i data-i="external"></i>
+            </a>
+            <a href="https://linktr.ee/p1xel8ted">
+              <img src="assets/profiles/linktree.svg" width="36" height="24" alt="" />
+              Linktree <i data-i="external"></i>
+            </a>
+            <a href="https://www.patreon.com/p1xel8ted">
+              <img src="assets/profiles/patreon.svg" width="36" height="24" alt="" />
+              Patreon <i data-i="external"></i>
+            </a>
+            <a href="https://github.com/sponsors/p1xel8ted">
+              <img src="assets/profiles/githubsponsors.svg" width="36" height="24" alt="" />
+              GitHub Sponsors <i data-i="external"></i>
+            </a>
+          </div>
+        </section>
       </aside>
       <main aria-labelledby="heading">
         <div class="toolbar">

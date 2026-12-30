@@ -43,7 +43,7 @@ def pinned_projects():
         return nodes
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         # A profile lookup should never hold up a game update.
-        print(f"::warning::Could not read GitHub pins ({type(exc).__name__}). Omitting the sidebar.", file=sys.stderr)
+        print(f"::warning::Could not read GitHub pins ({type(exc).__name__}). Omitting pinned projects.", file=sys.stderr)
         return []
 
 

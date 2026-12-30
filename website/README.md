@@ -68,8 +68,16 @@ are needed during releases.
 Edit a repository's description in its GitHub About section. The sidebar uses that
 text for every pin and omits it when blank. Only display names and icons can be
 customised in [projects.py](projects.py). New pins use the repository name and a
-folder icon. If no other repositories are pinned or the lookup
-fails, the library gets the full width. A failed lookup logs a workflow warning.
+folder icon. An empty or failed lookup hides just the pinned projects. A failed
+lookup logs a workflow warning.
+
+### Find me elsewhere
+
+The profile links in [index.html](public/index.html) stay available independently
+of GitHub pins. The Nexus Mods link opens the Mods tab of the author profile.
+The Linktree, Patreon and GitHub Sponsors icons come from
+[Simple Icons](https://github.com/simple-icons/simple-icons). All four profile
+icons are served from [assets/profiles](public/assets/profiles).
 
 ### Release checks
 
