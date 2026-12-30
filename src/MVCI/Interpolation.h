@@ -2,9 +2,9 @@
 #include <atomic>
 #include <intrin.h>
 
-// MVCI advances the battle once per actor tick. Only local Training can
-// request extra renders. Never speed up the other modes to change the picture.
-namespace Training
+// MVCI advances the battle once per actor tick. Only confirmed local
+// battles can request extra renders.
+namespace Interpolation
 {
 static Target Limiter = { "engine timing query", "48 8B 07 41 B0 01 41 0F 28 C9 48 8B CF FF 90 48 02 00 00 8B 87 08 06 00 00" };
 static Target Rate = { "engine frame limit", "48 83 EC 58 48 63 81 A0 0B 00 00 45 33 D2 0F 29 74 24 ? 48 89 74" };
@@ -37,24 +37,15 @@ static void ReadSettings()
 {
     char enabled[16], fps[32], vsync[16];
     GetPrivateProfileStringA("Experimental","VisualInterpolation","0",enabled,sizeof enabled,walkIni);
-    GetPrivateProfileStringA("Experimental","TrainingFPS","Unlimited",fps,sizeof fps,walkIni);
-    GetPrivateProfileStringA("Experimental","TrainingVSync","0",vsync,sizeof vsync,walkIni);
+    // Read existing Training-only INIs until the player saves the new controls.
+    char oldFPS[32], oldSync[16];
+    GetPrivateProfileStringA("Experimental","TrainingFPS","Unlimited",oldFPS,sizeof oldFPS,walkIni);
+    GetPrivateProfileStringA("Experimental","TrainingVSync","0",oldSync,sizeof oldSync,walkIni);
+    GetPrivateProfileStringA("Experimental","BattleFPS",oldFPS,fps,sizeof fps,walkIni);
+    GetPrivateProfileStringA("Experimental","BattleVSync",oldSync,vsync,sizeof vsync,walkIni);
     int limit = !strcmp(enabled,"1") ? RateSetting(fps) : -1;
     if (strcmp(vsync,"0") && strcmp(vsync,"1")) limit = -1;
     request.store(limit < 0 ? -1 : limit + (*vsync == '1' ? 1024 : 0));
-}
-
-static bool Allowed(int mode, bool watching, bool replay, bool onlineReplay)
-{
-    return mode == 6 && !watching && !replay && !onlineReplay;
-}
-
-static bool Local()
-{
-    BYTE* flow = *gameFlow;
-    if (!flow || (uintptr_t(flow) & 7) || flow[0xB9] != 6) return false;
-    using Check = bool (*)();
-    return Allowed(flow[0xB9],Check(Spectator.at)(),Check(Replay.at)(),Check(OnlineReplay.at)());
 }
 
 struct Clock
@@ -178,6 +169,7 @@ static BYTE* owner;
 static int stepNumber = -1;
 static bool sampleCamera, smooth, seen;
 static int running = -1;
+static int activeMode;
 
 static void Publish(const Frame& next)
 {
@@ -192,7 +184,8 @@ static void Reset()
     if (running<0) return;
     sync.store(-1);
     Publish({});
-    Log("Training interpolation off. Restored game timing. Adjusted %u mesh submissions", adjusted.exchange(0));
+    Log("Battle interpolation off. Restored game timing. Adjusted %u mesh submissions", adjusted.exchange(0));
+    activeMode = 0;
     actor = owner = nullptr;
     running = stepNumber = -1;
     clock = {};
@@ -245,6 +238,17 @@ static void UpdateMeshes(bool advance, bool blend)
     Publish(next);
 }
 
+static void StopBattle()
+{
+    if (running<0) return;
+    // A local fight can enter standby without changing scenes. Re-submit
+    // the last moving meshes at their real positions while still in it.
+    BYTE* flow = *gameFlow;
+    if (drawing.load() && owner==*battleOwner && flow && !(uintptr_t(flow)&7) && flow[0xB9]==activeMode)
+        UpdateMeshes(false,false);
+    Reset();
+}
+
 static void View(BYTE* player, BYTE* view, int stereo, bool flat)
 {
     if (!smooth || stereo!=0 || flat || view[0x30]!=0) return;
@@ -280,10 +284,10 @@ static bool fixedRate;
 static float Limit(float stock)
 {
     if (running<0) return stock;
-    if (fixedRate || !seen || !Local() || owner!=*battleOwner)
+    int mode = LocalFightMode();
+    if (fixedRate || !seen || !mode || mode!=activeMode || owner!=*battleOwner)
     {
-        if (!seen && owner==*battleOwner && Local()) UpdateMeshes(false,false);
-        Reset();
+        StopBattle();
         return stock;
     }
     seen=false;
@@ -299,33 +303,37 @@ static float RateHook(void* engine, float dt, bool smoothing)
     return Limit(stock);
 }
 
+static void Configure(BYTE* self, BYTE* battle, int mode, int setting)
+{
+    // Changing only the render limit or VSync must preserve the fractional
+    // battle step and the previous samples.
+    if (self!=actor || owner!=battle || activeMode!=mode) StopBattle();
+    if (running==setting) return;
+    running=setting;
+    activeMode=mode;
+    actor=self;
+    owner=battle;
+    sync.store(setting>>10);
+    Log("Battle interpolation on. Mode %d, render limit %d (0 unlimited), VSync %d, battle 60 Hz",mode,setting&1023,setting>>10);
+}
+
 static void TickHook(BYTE* self, float dt)
 {
     int setting=request.load();
     BYTE* battle=*battleOwner;
-    if (setting<0 || fixedRate || !battle || (uintptr_t(battle)&7) || !Local() ||
+    int mode = setting>=0 || running>=0 ? LocalFightMode() : 0;
+    if (setting<0 || fixedRate || !battle || (uintptr_t(battle)&7) || !mode ||
         dt<=0 || !std::isfinite(dt) || (self[0x148]&4) || !Field<BYTE*>(self,0x3C0))
     {
-        if (running>=0 && battle && owner==battle && actor==self && Local()) UpdateMeshes(false,false);
-        Reset();
+        StopBattle();
         battleTick(self,dt);
         return;
     }
-    if (self!=actor || owner!=battle || running!=setting)
-    {
-        if (owner==battle && actor==self) UpdateMeshes(false,false);
-        Reset();
-        running=setting;
-        actor=self;
-        owner=battle;
-        sync.store(setting>>10);
-        Log("Training interpolation on. Render limit %d (0 unlimited), VSync %d, battle 60 Hz",setting&1023,setting>>10);
-    }
-
+    Configure(self,battle,mode,setting);
     seen=true;
     bool advance=clock.Advance(Now());
     if (advance) battleTick(self,1.f/60.f);
-    if (running<0 || actor!=self || *battleOwner!=battle || !Local()) { Reset(); return; }
+    if (running<0 || actor!=self || *battleOwner!=battle || mode!=LocalFightMode()) { StopBattle(); return; }
     int number = Field<int>(battle,0x1A0);
     bool continuous = number>=0 && (advance ? number>0 && number-1==stepNumber : number==stepNumber);
     stepNumber=number;
@@ -339,8 +347,9 @@ static void Install()
 {
     manager=(BYTE**)AddressIn(Visual,12,sizeof(BYTE*));
     players=AddressIn(Player,10,6*0xE8);
-    InstallFeature("Training interpolation", {
+    InstallFeature("Battle interpolation", {
         Require("battle and mode owners", gameFlow && battleOwner && (BYTE*)battleOwner==AddressIn(FightStep,28,sizeof(BYTE*))),
+        Require("battle settings", gameSettings != nullptr),
         Require(LocalMode),Require(Spectator),Require(Replay),Require(OnlineReplay),
         Require("visual manager and snapshots", manager && players && (BYTE*)manager==players+0x6A8),
         Require("visual update call", CallsTarget(Visual,17,Motion)),

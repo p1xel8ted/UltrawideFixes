@@ -72,7 +72,9 @@ static void SimulateStep(void* self)
 
 static void CheckTransitions()
 {
-    alignas(16) BYTE flow[256] = {}, battle[512] = {};
+    alignas(16) BYTE flow[512] = {}, battle[512] = {}, settings[256] = {};
+    BYTE* options = settings;
+    gameSettings = &options;
     BYTE* owner = battle;
     BYTE* instance = flow;
     battleOwner = &owner;
@@ -93,6 +95,12 @@ static void CheckTransitions()
         if (steps != before + 1 || !bounds.Standard() || bounds.vertical != 11) exit(1);
     };
     step(6, 850);
+    step(2, 850);
+    step(3, 850);
+    step(7, 850);
+    settings[0x5B] = 1;
+    step(7, 320);
+    settings[0x5B] = 0;
     step(13, 320);
     step(10, 320);
     step(0, 320);
@@ -155,7 +163,7 @@ static void CheckClock()
     // tick cannot decide the count. Only 60 updates are due in one second.
     for (int fps : { 90, 120, 144, 240 })
     {
-        Training::Clock timer{0., .25};
+        Interpolation::Clock timer{0., .25};
         int updates = 0;
         for (int i = 1; i <= fps; ++i)
         {
@@ -167,7 +175,7 @@ static void CheckClock()
 
     // A 50 ms frame owes three steps. Recover one per render, with no
     // extrapolation or double input poll, and discard debt over a long pause.
-    Training::Clock timer{};
+    Interpolation::Clock timer{};
     assert(timer.Advance(.05) && timer.Fraction() == 1);
     assert(timer.Advance(.055) && timer.Fraction() == 1);
     assert(timer.Advance(.060) && fabs(timer.Fraction() - .6f) < .0001f);
@@ -175,13 +183,13 @@ static void CheckClock()
     assert(timer.Advance(.15) && timer.Fraction() == 1);
     assert(timer.Advance(1.) && timer.Fraction() == 0);
     assert(!timer.Advance(1.005));
-    puts("Training: 60 Hz battle clock, slow frames, catch-up and pauses passed");
+    puts("Interpolation: 60 Hz battle clock, slow frames, catch-up and pauses passed");
 }
 
 static void CheckSamples()
 {
-    using Training::Position;
-    Training::Track track{};
+    using Interpolation::Position;
+    Interpolation::Track track{};
     BYTE key{}, replacement{};
     Position a = {2, 4, 8}, b = {6, 0, 16};
     assert(!track.Sample(&key, a, true, 0).Moving());
@@ -194,38 +202,38 @@ static void CheckSamples()
 
     // The engine may query the view twice in one render. Both reads of
     // the original camera should yield the same result with no extra step.
-    Training::smooth = Training::sampleCamera = true;
-    Training::clock.due = .5;
+    Interpolation::smooth = Interpolation::sampleCamera = true;
+    Interpolation::clock.due = .5;
     alignas(16) BYTE output[128] = {};
     memcpy(output, &a, sizeof a);
-    Training::View(&key, output, 0, false);
-    Training::sampleCamera = true;
+    Interpolation::View(&key, output, 0, false);
+    Interpolation::sampleCamera = true;
     for (int i = 0; i < 2; ++i)
     {
         memcpy(output, &b, sizeof b);
         Position tilt = {2,0,0};
         memcpy(output + 12, &tilt, sizeof tilt);
-        Training::View(&key, output, 0, false);
-        assert(Training::Field<float>(output,12)==1);
+        Interpolation::View(&key, output, 0, false);
+        assert(Interpolation::Field<float>(output,12)==1);
         Position expected = {4, 2, 12};
         assert(!memcmp(output, &expected, sizeof expected));
     }
     memcpy(output, &b, sizeof b);
-    Training::View(&key, output, 0, true);
-    Training::View(&key, output, 1, false);
+    Interpolation::View(&key, output, 0, true);
+    Interpolation::View(&key, output, 1, false);
     assert(!memcmp(output, &b, sizeof b));
-    Training::smooth = Training::sampleCamera = false;
-    Training::camera = {};
-    Training::rotation = {};
-    Training::clock = {};
-    puts("Training: position samples, cuts, replacement, repeated view and flat screens passed");
+    Interpolation::smooth = Interpolation::sampleCamera = false;
+    Interpolation::camera = {};
+    Interpolation::rotation = {};
+    Interpolation::clock = {};
+    puts("Interpolation: position samples, cuts, replacement, repeated view and flat screens passed");
 }
 
-static void CheckTrainingSettings()
+static void CheckInterpolationSettings()
 {
     for (const char* text : {"", "0", "60", "30", "501", "-1", "120x", "1e2", "99999"})
-        assert(Training::RateSetting(text) == -1);
-    assert(Training::RateSetting("Unlimited") == 0 && Training::RateSetting("144") == 144);
+        assert(Interpolation::RateSetting(text) == -1);
+    assert(Interpolation::RateSetting("Unlimited") == 0 && Interpolation::RateSetting("144") == 144);
 
     char temp[MAX_PATH];
     DWORD length = GetTempPathA(MAX_PATH, temp);
@@ -234,55 +242,142 @@ static void CheckTrainingSettings()
         assert(WritePrivateProfileStringA("Experimental", "VisualInterpolation", enabled, walkIni));
         assert(WritePrivateProfileStringA("Experimental", "TrainingFPS", fps, walkIni));
         assert(WritePrivateProfileStringA("Experimental", "TrainingVSync", vsync, walkIni));
-        Training::ReadSettings();
-        assert(Training::request.load() == expected);
+        Interpolation::ReadSettings();
+        assert(Interpolation::request.load() == expected);
     };
     check("1", "120", "0", 120);
     check("1", "Unlimited", "1", 1024);
     check("1", "144", "2", -1);
     check("1", "60", "0", -1);
     check("0", "120", "1", -1);
+    assert(WritePrivateProfileStringA("Experimental", "BattleFPS", "144", walkIni));
+    assert(WritePrivateProfileStringA("Experimental", "BattleVSync", "1", walkIni));
+    check("1", "120", "0", 1168);
+    assert(WritePrivateProfileStringA("Experimental", "BattleFPS", "60", walkIni));
+    check("1", "120", "0", -1);
     if (!DeleteFileA(walkIni)) exit(1);
     walkIni[0] = 0;
-    puts("Training: live FPS settings, VSync and invalid input passed");
+    puts("Interpolation: live FPS settings, VSync and invalid input passed");
 }
 
-static void CheckTrainingModes()
+static void CheckStandby(BYTE* flow, BYTE* battle, BYTE* settings)
 {
-    alignas(16) BYTE flow[256] = {}, battle[512] = {};
+    namespace ip = Interpolation;
+    alignas(16) BYTE visual[0x400]{}, motion[0x800]{}, mesh[0x700]{};
+    BYTE* instance = visual;
+    BYTE* list[] = {motion};
+    ip::Array motions{list,1,1};
+    memcpy(visual+0x3B0,&motions,sizeof motions);
+    memcpy(motion+0x778,&instance,sizeof instance);
+    BYTE* component = mesh;
+    memcpy(motion+0x580,&component,sizeof component);
+    motion[0x775]=1;
+    mesh[0xA8]=3;
+    mesh[0x6A0]=mesh[0xE8]=1;
+    ip::manager = &instance;
+    ip::players = battle;
+    auto dirty = +[](BYTE* object) { ++object[0]; };
+    ip::Dirty.at = (BYTE*)dirty;
+    flow[0xB9]=2;
+    for (bool changed : {false,true})
+    {
+        ip::Configure(flow,battle,2,120);
+        ip::fighters[0]={mesh, {1,0,0}, {2,0,0}};
+        ip::Frame last{};
+        last.Add(mesh,{-1,0,0});
+        ip::Publish(last);
+        ip::seen=true;
+        settings[0x5B]=1;
+        if (changed) flow[0xB9]=13;
+        assert(ip::Limit(60.f)==60);
+        assert(!ip::drawing.load() && !ip::frame.count && ip::sync.load()==-1);
+        assert(mesh[0]==1); // exactly one stock submission, only in the same local scene
+        settings[0x5B]=0;
+    }
+    ip::Dirty.at=nullptr;
+    ip::manager=nullptr;
+    ip::players=nullptr;
+}
+
+static void CheckInterpolationModes()
+{
+    alignas(16) BYTE flow[512] = {}, battle[512] = {}, settings[256] = {};
+    BYTE* options = settings;
+    gameSettings = &options;
     BYTE *instance = flow, *state = battle;
     gameFlow = &instance;
     battleOwner = &state;
     Replay.at = (BYTE*)Playback;
     OnlineReplay.at = (BYTE*)NetworkPlayback;
     Spectator.at = (BYTE*)Watching;
-    Training::engineRate = [](void*, float, bool) { return 60.f; };
+    Interpolation::engineRate = [](void*, float, bool) { return 60.f; };
     for (int mode = 0; mode < 256; ++mode)
     {
         flow[0xB9] = BYTE(mode);
         for (flags = 0; flags < 8; ++flags)
-            assert(Training::Local() == (mode == 6 && !flags));
-    }
-    // Leave a running session for online Training or replay playback.
-    // The very next rate query must restore both the cap and VSync.
-    for (int mode : {13, 10, 6})
-    {
-        flow[0xB9] = 6;
-        flags = 0;
-        Training::owner = state;
-        Training::seen = true;
-        Training::running = 120;
-        Training::sync.store(0);
-        assert(Training::Limit(60.f) == 120);
-        Training::seen = true;
-        flow[0xB9] = BYTE(mode);
-        flags = mode == 6 ? 2 : 0;
-        assert(Training::Limit(60.f) == 60);
-        assert(Training::sync.load() == -1 && Training::running == -1);
+            assert(LocalFightMode() == ((mode == 2 || mode == 3 || mode == 6 || mode == 7) && !flags ? mode : 0));
     }
     flags = 0;
-    gameFlow = battleOwner = nullptr;
-    puts("Training: mode, spectator, network and replay fallbacks passed");
+    for (int start : {2, 3, 6, 7})
+    {
+        flow[0xB9] = BYTE(start);
+        options = nullptr;
+        assert(LocalFightMode()==0);
+        options = settings;
+        for (BYTE* status : {settings+0x59, settings+0x5B, flow+0x13F})
+        {
+            *status = 1;
+            assert(LocalFightMode()==0);
+            *status = 0;
+            assert(LocalFightMode()==start);
+        }
+    }
+    // Every supported mode must restore timing on a mode change, even
+    // if the battle owner is reused for another local match.
+    for (int start : {2, 3, 6, 7})
+    for (int mode : {0, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 255})
+    for (int veto : {0, 1, 2, 4})
+    {
+        if (mode == start && !veto) continue;
+        flow[0xB9] = BYTE(start);
+        flags = 0;
+        Interpolation::owner = state;
+        Interpolation::seen = true;
+        Interpolation::running = 120;
+        Interpolation::activeMode = start;
+        Interpolation::sync.store(0);
+        assert(Interpolation::Limit(60.f) == 120);
+        Interpolation::seen = true;
+        flow[0xB9] = BYTE(mode);
+        flags = veto;
+        assert(Interpolation::Limit(60.f) == 60);
+        assert(Interpolation::sync.load() == -1 && Interpolation::running == -1);
+        assert(!Interpolation::activeMode);
+    }
+    flags = 0;
+    for (int mode : {2, 3, 6, 7})
+    {
+        namespace ip = Interpolation;
+        flow[0xB9] = BYTE(mode);
+        ip::Configure(flow, battle, mode, 120);
+        ip::clock = {1., .25};
+        ip::stepNumber = 42;
+        ip::camera.owner = flow;
+        ip::Configure(flow, battle, mode, 144+1024);
+        assert(ip::running==1168 && ip::sync.load()==1);
+        assert(ip::stepNumber==42 && ip::camera.owner==flow);
+        assert(!ip::clock.Advance(1.005));
+        assert(ip::clock.Advance(1.013));
+        ip::Configure(flow, battle, mode, 0);
+        assert(ip::running==0 && ip::sync.load()==0 && !ip::clock.Advance(1.018));
+        ip::Configure(settings, battle, mode, 0);
+        assert(ip::stepNumber==-1 && !ip::camera.owner && ip::clock.previous==0.);
+        ip::StopBattle();
+    }
+    puts("Interpolation: live cap and VSync preserve battle steps and samples until actor change");
+    CheckStandby(flow,battle,settings);
+    gameFlow = battleOwner = gameSettings = nullptr;
+    puts("Interpolation: mode, spectator, network and replay fallbacks passed");
 }
 
 static void CheckVisualCall()
@@ -307,7 +402,7 @@ static void CheckVisualCall()
         auto check = [&](BYTE* target, int hits) {
             LONG displacement = LONG(target - (from + 21));
             memcpy(from + 17, &displacement, sizeof displacement);
-            Target a = Training::Visual, b = Training::Motion;
+            Target a = Interpolation::Visual, b = Interpolation::Motion;
             CountMatches(a, image, image + sizeof image);
             CountMatches(b, image, image + sizeof image);
             assert(Found(a) && a.at == from && b.matches == hits);
@@ -322,7 +417,7 @@ static void CheckVisualCall()
     }
     g_base = nullptr;
     g_imageSize = 0;
-    puts("Training: relocated, redirected, ambiguous and missing visual call targets passed");
+    puts("Interpolation: relocated, redirected, ambiguous and missing visual call targets passed");
 }
 
 int main()
@@ -332,8 +427,8 @@ int main()
     CheckTransitions();
     CheckClock();
     CheckSamples();
-    CheckTrainingSettings();
-    CheckTrainingModes();
+    CheckInterpolationSettings();
+    CheckInterpolationModes();
     CheckVisualCall();
     g_viewPoint = GameCamera;
     Check(0, 0, 40, true, false, 40);

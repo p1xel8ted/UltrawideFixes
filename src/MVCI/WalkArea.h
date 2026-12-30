@@ -11,10 +11,15 @@ static Target FightStep = { "battle update", "48 89 5C 24 ? 57 48 83 EC 20 48 8B
 static Target CameraDefaults = { "battle half width", "C7 81 D4 00 00 00 52 03 00 00 C7 81 D8 00 00 00 40 01 00 00 8B 05 ? ? ? ? 89 81 DC 00 00 00" };
 static Target FighterEdge = { "fighter edge", "48 8B 81 00 07 00 00 33 DB 38 99 DA 06 00 00 4C 8B D9 44 8B C2 48 8D 48 70 74 ? 48 8D 88 90 00 00 00 44 8B 09 8B 88 DC 00 00 00" };
 
+static Target BattleSettings = { "local team settings", "48 8B 0D ? ? ? ? 8B D3 E8 ? ? ? ? 84 C0 74 03 8D 73 01 FF C3 83 FB 02 7C E4 48 8B 05 ? ? ? ?" };
+static Target TeamCPU = { "team CPU check", "83 FA 01 77 1A 48 63 C2 48 6B D0 44 48 8D 41 64 48 03 C2 74 0A 8B 40 40 C1 E8 03 83 E0 01 C3 32 C0 C3" };
+static Target AutoMatch = { "fight request check", "48 8B 42 20 45 33 C9 48 85 C0 41 0F 95 C1 4C 03 C8 4C 89 4A 20 80 79 5B 00 0F 95 C0 41 88 00 C3" };
+
 static char walkIni[MAX_PATH];
 static volatile LONG requestedHalf = 320;
 static BYTE** battleOwner;
 static BYTE** gameFlow;
+static BYTE** gameSettings;
 static void (*battleStep)(void*);
 
 static int WalkWidth(int w, int h, int enabled, int percent)
@@ -43,9 +48,23 @@ static void ReadWalkSettings(int w, int h)
 
 static bool LocalFight(int mode, bool spectator, bool replay, bool onlineReplay)
 {
-    // EGameMode separates local Training (6) from network Training (13).
+    // EGameMode has two local Versus modes (2 and 3), Training (6) and
+    // Arcade (7). Network Training (13) has its own mode.
     // The OSS battle flag also turns on in solo Training with Fight Request off.
     return (mode == 2 || mode == 3 || mode == 6 || mode == 7) && !spectator && !replay && !onlineReplay;
+}
+
+static int LocalFightMode()
+{
+    BYTE* flow = *gameFlow;
+    BYTE* settings = *gameSettings;
+    if (!flow || (uintptr_t(flow) & 7) || !settings || (uintptr_t(settings) & 7)) return 0;
+    // Fight Request can run while the underlying fight still has a local
+    // mode. Also exclude lobby viewers and pending invitations.
+    if (settings[0x5B] || settings[0x59] || flow[0x13F]) return 0;
+    int mode = flow[0xB9];
+    using Check = bool (*)();
+    return LocalFight(mode, Check(Spectator.at)(), Check(Replay.at)(), Check(OnlineReplay.at)()) ? mode : 0;
 }
 
 // Battle + 0x10 owns the camera. Follow bounds constrain its centre.
@@ -70,13 +89,10 @@ struct WalkLimits
 static WalkLimits* LocalLimits(const char*& reason)
 {
     reason = "missing owner";
-    BYTE* flow = *gameFlow;
     BYTE* battle = *battleOwner;
-    if (!flow || !battle || (uintptr_t(battle) & 7) || (uintptr_t(flow) & 7)) return nullptr;
-    int mode = flow[0xB9];
+    if (!battle || (uintptr_t(battle) & 7)) return nullptr;
     reason = "mode, spectator or replay";
-    using Check = bool (*)();
-    if (!LocalFight(mode, Check(Spectator.at)(), Check(Replay.at)(), Check(OnlineReplay.at)())) return nullptr;
+    if (!LocalFightMode()) return nullptr;
     reason = "special camera or wall";
     BYTE* camera = battle + 0x10;
     if (camera[0xC] != 1 || camera[0xD] || camera[0xE] || battle[0x1AE]) return nullptr;
@@ -117,9 +133,13 @@ static void InstallWalkArea()
 {
     battleOwner = (BYTE**)AddressIn(FightStep, 16, sizeof(BYTE*));
     gameFlow = (BYTE**)AddressIn(FlowInstance, 3, sizeof(BYTE*));
+    gameSettings = (BYTE**)AddressIn(BattleSettings, 3, sizeof(BYTE*));
+    if ((BYTE*)gameSettings != AddressIn(BattleSettings, 31, sizeof(BYTE*)) ||
+        !CallsTarget(BattleSettings, 10, TeamCPU) || !Found(AutoMatch)) gameSettings = nullptr;
     InstallFeature("Experimental walk area", {
         Require("battle owner", battleOwner && (BYTE*)battleOwner == AddressIn(FightStep, 28, sizeof(BYTE*))),
-        Require("game flow", gameFlow != nullptr), Require(LocalMode), Require(Replay),
+        Require("game flow", gameFlow != nullptr), Require("battle settings", gameSettings != nullptr),
+        Require(LocalMode), Require(Replay),
         Require(OnlineReplay), Require(Spectator), Require(CameraDefaults), Require(FighterEdge),
         Detour(FightStep, &BattleHook, &battleStep)
     });
