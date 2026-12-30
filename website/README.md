@@ -63,11 +63,19 @@ with `gh workflow run collection.yml --ref main`.
 
 ### Header backgrounds
 
-Set `"hero": true` in [games.json](games.json) after checking the Steam
-`library_hero.jpg` crop on desktop and mobile. The page picks a random
-background on each load and skips retired games. The arrows follow catalog
-order. When local storage is available, `uwf-last-hero` remembers the last
-image shown so the next visit starts with a different one.
+The first `sync` for a new Steam game checks `library_hero.jpg` using the app ID
+from the release header or `--steam`. If Pillow can decode a wide, high-resolution
+JPEG, sync saves `"hero": true` in [games.json](games.json). A missing or unsuitable
+image, a network error or missing Pillow skips the background and prints a warning.
+The game and its cover still appear in the library.
+
+Check the crop on desktop and mobile. Set `"hero": false` to exclude a background,
+or `true` to add one later. Updates and repacks preserve that choice. Pages builds
+use the catalog without fetching artwork or requiring Pillow.
+
+The page picks a random background on each load and skips retired games. The
+arrows follow catalog order. When local storage is available, `uwf-last-hero`
+remembers the last image shown so the next visit starts with a different one.
 
 ### Download history
 

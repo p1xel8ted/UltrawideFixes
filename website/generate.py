@@ -2,6 +2,8 @@
 
 import argparse
 import html
+from http.client import HTTPException
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -9,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from urllib.parse import urlsplit
+from urllib.request import urlopen
 
 from downloads import read_history, total_downloads, validate_history, write_badges
 from projects import pinned_projects, render_projects
@@ -128,6 +131,35 @@ def public_releases(rows):
     return result
 
 
+def steam_hero_url(app_id):
+    return f"{STEAM}{app_id}/library_hero.jpg"
+
+
+def has_steam_hero(app_id):
+    """Check the wide artwork once on the release machine. Pages builds read the saved choice."""
+    try:
+        from PIL import Image
+    except ImportError:
+        print(f"Skipping Steam background for {app_id}: Pillow is not installed", file=sys.stderr)
+        return False
+
+    try:
+        limit = 5 * 1024 * 1024
+        with urlopen(steam_hero_url(app_id), timeout=5) as response:
+            data = response.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("image exceeds 5 MiB")
+        with Image.open(BytesIO(data), formats=["JPEG"]) as image:
+            width, height = image.size
+            if not (1600 <= width <= 4096 and height >= 500 and 2.8 <= width / height <= 3.4):
+                raise ValueError(f"unsuitable size {width}x{height}")
+            image.load()
+    except (OSError, HTTPException, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        print(f"Skipping Steam background for {app_id}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def build_catalog(games, rows, history=None):
     validate(games)
     by_tag = public_releases(rows)
@@ -158,7 +190,7 @@ def build_catalog(games, rows, history=None):
             approximate=record.get("approximate", False),
             updated=max((a["created_at"] for a in current), default=row["published_at"]),
             cover=g.get("cover", steam + "header.jpg" if steam else "") if artwork else "",
-            hero=steam + "library_hero.jpg" if artwork and g.get("hero") else "",
+            hero=steam_hero_url(g["steam"]) if artwork and g.get("hero") else "",
             retired=bool(retired), features=[retired] if retired else features(body),
             images=screenshots(body) if artwork else [],
         ))
@@ -180,7 +212,8 @@ def sync_release(games, rows, run, *, name=None, engine=None, loader=None, steam
             or current.keys() != plan.keys() or (row["body"] or "") != state["body"]):
         raise ValueError(f"{tag}: release has changed or the guard plan is incomplete")
     matched = [g for g in games if g["tag"] == tag]
-    if not matched:
+    first_release = not matched
+    if first_release:
         game = dict(name=name or row["name"], tag=tag, engine=engine, loader=loader)
         games.append(game)
         matched.append(game)
@@ -203,6 +236,9 @@ def sync_release(games, rows, run, *, name=None, engine=None, loader=None, steam
                 game[key] = value
         game["packages"] = sorted(current.values())
     validate(games)
+    if first_release and steam and has_steam_hero(steam):
+        matched[0]["hero"] = True
+        print(f"Added {tag} to the header backgrounds")
     return tag
 
 

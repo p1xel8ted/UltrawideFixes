@@ -1,3 +1,5 @@
+from importlib.util import find_spec
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
@@ -158,6 +160,32 @@ class CatalogTests(unittest.TestCase):
             fetch.assert_called_with("releases/123/assets")
 
 
+@unittest.skipUnless(find_spec("PIL"), "Steam artwork checks use Pillow on the release machine")
+class SteamArtworkTests(unittest.TestCase):
+    @staticmethod
+    def jpeg(size):
+        from PIL import Image
+
+        data = BytesIO()
+        Image.new("RGB", size).save(data, "JPEG")
+        return data.getvalue()
+
+    def test_checks_the_actual_steam_background(self):
+        with patch.object(generate, "urlopen", return_value=BytesIO(self.jpeg((1920, 620)))) as fetch:
+            self.assertTrue(generate.has_steam_hero(52))
+            fetch.assert_called_once_with(generate.STEAM + "52/library_hero.jpg", timeout=5)
+
+    @patch("sys.stderr")
+    def test_missing_broken_or_unsuitable_image_is_not_featured(self, stderr):
+        for data in (b"<html>Not found</html>", self.jpeg((460, 215)), self.jpeg((1920, 1080)),
+                     self.jpeg((1920, 620))[:-100]):
+            with self.subTest(length=len(data)), patch.object(generate, "urlopen", return_value=BytesIO(data)):
+                self.assertFalse(generate.has_steam_hero(52))
+        with patch.object(generate, "urlopen", side_effect=TimeoutError):
+            self.assertFalse(generate.has_steam_hero(52))
+        self.assertTrue(stderr.write.called)
+
+
 class SyncTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -177,17 +205,40 @@ class SyncTests(unittest.TestCase):
     def write_evidence(self, key):
         (self.run / (key + ".json")).write_text(json.dumps(self.evidence[key]), encoding="utf-8")
 
-    def test_new_title_uses_header_and_keeps_evidence_private(self):
+    @patch.object(generate, "has_steam_hero", return_value=True)
+    def test_new_title_uses_header_and_keeps_evidence_private(self, check):
         games = []
         generate.sync_release(games, [self.row], self.run, engine="Unity", loader="BepInEx 5")
-        self.assertEqual(games, [game(steam=52)])
+        self.assertEqual(games, [game(steam=52, hero=True)])
+        entry, = generate.build_catalog(games, [self.row])
+        self.assertEqual(entry["hero"], generate.STEAM + "52/library_hero.jpg")
+        generate.sync_release(games, [self.row], self.run)
+        check.assert_called_once_with(52)
         self.assertNotIn("private-folder", generate.catalog_text(games))
 
-    def test_explicit_app_id_wins_over_header(self):
+    @patch.object(generate, "has_steam_hero", return_value=False)
+    def test_explicit_app_id_wins_over_header(self, check):
         games = []
         generate.sync_release(games, [self.row], self.run, name="Game II", engine="Unity",
                               loader="BepInEx 5", steam=56)
+        check.assert_called_once_with(56)
         self.assertEqual(games, [game(name="Game II", steam=56)])
+        entry, = generate.build_catalog(games, [self.row])
+        self.assertEqual(entry["cover"], generate.STEAM + "56/header.jpg")
+        self.assertEqual(entry["hero"], "")
+
+    @patch.object(generate, "has_steam_hero")
+    def test_non_steam_title_and_existing_selections_skip_the_lookup(self, check):
+        self.row["body"] = self.evidence["expected"]["body"] = "#### Game"
+        self.write_evidence("expected")
+        games = []
+        generate.sync_release(games, [self.row], self.run, engine="Unity", loader="BepInEx 5")
+        self.assertNotIn("hero", games[0])
+        for metadata in ({}, {"hero": False}, {"hero": True}, {"artwork": False}):
+            games = [game(**metadata)]
+            generate.sync_release(games, [self.row], self.run)
+            self.assertEqual(games, [game(**metadata)])
+        check.assert_not_called()
 
     def test_update_shared_tag_changes_only_package_ids(self):
         games = [game(packages=[10]), game(name="Other", steam=88, packages=[10])]
