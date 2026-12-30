@@ -5,6 +5,7 @@
 #include "Layout.h"
 #include "OpenCode.h"
 #include "Intro.h"
+#include "Console.h"
 
 // The game's own camera maths: view, which side keeps its angle, viewport, result.
 static Target projection = { "camera projection", "48 8B C4 48 89 58 08 48 89 78 10 55 48 8D 68 E8 48 81 EC ? ? ? ? F6 41 30 01 49 8B F9 0F 29 78 D8 48 8B D9" };
@@ -146,6 +147,7 @@ static bool GetView(BYTE* player, void* viewport, int eye, ProjectionData* data)
     drawing = true;
     const bool drawn = getView(player, viewport, eye, data);
     drawing = playing = false;
+    if (drawn && consoleReady) EnsureConsole(player);
     return drawn;
 }
 
@@ -167,9 +169,6 @@ static bool GetSizes(unsigned monitor, SizeList* list, int mode)
     screen.dmSize = sizeof(screen);
     if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &screen)) return ok;
     Size size = { (int)screen.dmPelsWidth, (int)screen.dmPelsHeight };
-#ifdef PROBE
-    size = { 3333, 1111 };
-#endif
     bool there = false;
     for (int i = 0; i < list->count; ++i)
     {
@@ -225,6 +224,15 @@ static Feature features[] =
         return InstallFeature(name, { Require("camera projection hook", calculate != nullptr),
             Require("player projection call", CallsTarget(viewCall, ProjectionOperand, projection)),
             Require("name table", FindNames()), Detour(playerView, &GetView, &getView) }); } },
+    { "Unreal console", { &objects, &playerView, &nameTable, &projection, &viewCall }, [](const char* name) {
+        if (!settings.enableConsole)
+        {
+            Log("%s: EnableConsole is off.", name);
+            return true;
+        }
+        consoleReady = InstallFeature(name, { Require("player view hook", getView != nullptr),
+            Require("game objects", consoleObjects.Init()) });
+        return consoleReady.load(); } },
     { "Whole videos", { &scaled, &nameTable, &holder }, [](const char* name) {
         return InstallFeature(name, { Require("name table", FindNames()), Require("screen holder", FindHolder()),
             Detour(scaled, reinterpret_cast<ArrangeFn>(&ArrangeScaled), &arrangeScaled) }); } },
