@@ -16,11 +16,38 @@ namespace WalkArea
         return result;
     }
 
-    inline bool Offline(int mode, int previous, int network)
+    enum Mode
     {
-        // Local Training entered from the main menu. Waiting in a lobby
-        // can also select Training, so checking the current mode alone is unsafe.
-        return mode == 8 && previous == 14 && network == 0;
+        Arcade = 3, Versus = 6, Training = 8, Survival = 12, Menu = 14,
+        Tutorial = 15, Mission = 19, Combo = 26, Sparring = 28, TeamTutorial = 29
+    };
+
+    inline bool LocalMode(int mode)
+    {
+        switch (mode)
+        {
+        case Arcade: case Versus: case Training: case Survival:
+        case Tutorial: case Mission: case Combo: case Sparring: case TeamTutorial:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    struct Session
+    {
+        int mode, previous, route;
+        bool team, networkBattle, replay, standby;
+    };
+
+    inline bool Offline(Session s)
+    {
+        if (!LocalMode(s.mode) || s.networkBattle || s.replay || s.standby) return false;
+        // Network Local and Network World (2 and 3) both select Training.
+        if (s.route != 0 && s.route != 1 && s.route != 4) return false;
+        if (s.previous != Menu && !LocalMode(s.previous)) return false;
+        if (s.team != (s.mode == Sparring || s.mode == TeamTutorial)) return false;
+        return true;
     }
 
     struct Bounds { int left, right; };

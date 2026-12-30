@@ -156,14 +156,24 @@ static Target WalkLimits = { "Movement limits",
     "41 69 86 24 01 00 00 E8 03 00 00 45 8B F0 89 44 24 50 41 8B C5 C1 E8 02 24 01 41 C1 ED 06 89 44 24 70" };
 static Target Training = { "Training entry",
     "48 8B 05 ? ? ? ? 48 8B F2 0F B6 88 F0 02 00 00 80 F9 08 74 06 88 88 F2 02 00 00 C6 80 F0 02 00 00 08" };
-static Target Network = { "Network manager",
-    "40 53 48 83 EC 20 65 48 8B 04 25 58 00 00 00 8B 0D ? ? ? ? BA 14 00 00 00 48 8B 0C C8 8B 04 0A "
-    "39 05 ? ? ? ? 7F 0D 48 8D 05 ? ? ? ? 48 83 C4 20 5B C3" };
-static Target Connected = { "Network availability",
-    "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 84 C0 74 16 E8 ? ? ? ? 84 C0 75 0D 0F B6 83 84 41 2F 00 48 83 C4 20 5B C3" };
-static Target Theater = { "Offline theater check",
-    "E8 ? ? ? ? 48 8B C8 48 8B F0 E8 ? ? ? ? 84 C0 74 0C C7 87 70 06 00 00 02 00 00 00 EB 16 "
-    "48 8B CE E8 ? ? ? ? 84 C0 75 0A C7 87 70 06 00 00 01 00 00 00" };
+static Target Route = { "Training routes",
+    "88 83 F1 02 00 00 B9 20 00 00 00 84 C0 74 1C 3C 01 74 11 76 1B 3C 03 76 0B 3C 04 75 13 "
+    "B9 0C 00 00 00 EB 0C B9 08 00 00 00 EB 05 B9 03 00 00 00 0F B6 83 F0 02 00 00 3B C1 74 06 88 83 F2 02 00 00" };
+static Target NetworkBattle = { "Network battle",
+    "48 83 EC 28 48 8B 0D ? ? ? ? E8 ? ? ? ? 83 F8 16 0F 94 C0 48 83 C4 28 C3" };
+static Target BattleFlags = { "Battle network flags",
+    "E8 ? ? ? ? 88 87 24 0F 00 00 84 C0 74 16 E8 ? ? ? ? 84 C0 74 0D E8 ? ? ? ? 84 C0 75 04 B0 01 EB 02 32 C0 88 87 25 0F 00 00" };
+static Target Standby = { "Lobby and ranked standby",
+    "48 8B 05 ? ? ? ? 48 8B 88 28 0B 00 00 48 8B 89 98 01 00 00 E8 ? ? ? ? 48 8B 0D ? ? ? ? 84 C0 75 10 "
+    "48 8B 81 38 0C 00 00 80 B8 FC 06 00 00 00 74 05" };
+static Target RoomWaiting = { "Matching room standby", "0F B6 81 B6 00 00 00 C3" };
+static Target LobbyTraining = { "Lobby training entry",
+    "48 8B 05 ? ? ? ? 48 8D 4C 24 20 48 8B 90 28 0B 00 00 C6 82 1A 02 00 00 01 E8 ? ? ? ? "
+    "48 8D 4C 24 20 C7 44 24 28 04 00 00 00 C7 84 24 D8 00 00 00 08 00 00 00" };
+static Target ReplayGuide = { "Replay guide",
+    "49 89 9D 20 12 00 00 48 85 DB 74 19 48 8B CB E8 ? ? ? ? 49 8B 8D 20 12 00 00 BA C8 00 00 00" };
+static Target TeamMode = { "Team tutorial",
+    "48 8B 05 ? ? ? ? 48 85 C0 74 15 80 B8 F0 02 00 00 1D 75 0C F6 80 AF 06 00 00 04 74 03 B0 01 C3" };
 static Target* const Targets[] = {
     &ViewPoint, &SideBars, &Projection, &MenuLayout, &BattleStateClass,
     &WidgetPartClass, &SetDrawSize, &SetWidgetScale, &SetWidgetOffset, &AddToScreen,
@@ -171,7 +181,8 @@ static Target* const Targets[] = {
     &TitleIntro, &SaveWarning, &StepStart, &ResolutionList, &GrowCall,
     &FreeMemory, &ApplyDisplay, &ApplyLoaded, &SaveSettings, &WorldUse,
     &SettingsUse, &ReadModes, &SavedFields, &MainMenuClass, &MenuArtClass, &PauseClass, &BlurClass, &CanvasClass, &SetClipping, &ObjectLookup,
-    &WalkLimits, &Training, &Connected, &Theater
+    &WalkLimits, &Training, &Route, &NetworkBattle, &BattleFlags, &Standby, &RoomWaiting,
+    &LobbyTraining, &ReplayGuide, &TeamMode
 };
 
 struct GameList
@@ -885,7 +896,6 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
 // Keeps the window size for the camera.
 static NativeMidHook walkHook;
 static BYTE* modeOwner;
-static BYTE* networkReady;
 static volatile LONG walkPercent;
 
 static void ReadWalkSettings()
@@ -901,7 +911,17 @@ static void ReadWalkSettings()
     last = requested;
     lastEnabled = on;
     InterlockedExchange(&walkPercent, percent);
-    Log("Experimental WideWalkArea=%d WalkAreaPercent=%d (offline Training only)", on, requested);
+    Log("Experimental WideWalkArea=%d WalkAreaPercent=%d (offline battles only)", on, requested);
+}
+
+static bool WaitingForMatch(BYTE* game)
+{
+    // Check the same room and ranked flags as battle setup. A lobby can
+    // request Training before the room reports that it is waiting.
+    BYTE* lobby = *(BYTE**)(game + 0xb28);
+    BYTE* room = lobby ? *(BYTE**)(lobby + 0x198) : nullptr;
+    BYTE* ranked = *(BYTE**)(game + 0xc38);
+    return !room || !ranked || lobby[0x21a] || room[0xb6] || ranked[0x6fc];
 }
 
 static void AdjustWalk(safetyhook::Context& ctx)
@@ -912,13 +932,16 @@ static void AdjustWalk(safetyhook::Context& ctx)
     BYTE* state = world ? *(BYTE**)(world + WorldGameState) : nullptr;
     BYTE* game = *(BYTE**)modeOwner;
     if (!game || !IsA(state, BattleStateClass) || *(uintptr_t*)(state + 0xc38) != ctx.r15) return;
-    int mode = game[0x2f0], previous = game[0x2f2], network = *networkReady;
-    bool allowed = WalkArea::Offline(mode, previous, network);
+    WalkArea::Session s{game[0x2f0], game[0x2f2], game[0x2f1], (game[0x6af] & 4) != 0,
+        *(DWORD*)(state + 0xf24) != 0, *(void**)(state + 0x1220) != nullptr, WaitingForMatch(game)};
+    bool allowed = WalkArea::Offline(s);
     static int last = -1;
-    int key = mode | (previous << 8) | (network << 16);
+    int key = s.mode | (s.previous << 8) | (s.route << 16) | (s.team << 24)
+        | (s.networkBattle << 25) | (s.replay << 26) | (s.standby << 27);
     if (key != last)
     {
-        Log("WideWalkArea %s (mode %d from %d, network %d)", allowed ? "allowed" : "stock", mode, previous, network);
+        Log("WideWalkArea %s (mode %d from %d, route %d, team %d, network %d, replay %d, standby %d)",
+            allowed ? "allowed" : "stock", s.mode, s.previous, s.route, s.team, s.networkBattle, s.replay, s.standby);
         last = key;
     }
     if (!allowed) return;
@@ -934,19 +957,18 @@ static void AdjustWalk(safetyhook::Context& ctx)
 static void InstallWalk()
 {
     modeOwner = AddressIn(Training, 3, sizeof(void*));
-    // Many Unreal singletons have this getter. Only inspect the one used by
-    // the offline branch, and verify its complete fast path.
-    BYTE* getter = AddressIn(Theater, 1, 54);
-    if (getter) CountMatches(Network, getter, getter + 54);
-    BYTE* manager = AddressIn(Network, 44, 0x2f4185);
-    if (!modeOwner || !manager || !CallsTarget(Theater, 1, Network) || !CallsTarget(Theater, 36, Connected))
+    if (!modeOwner || AddressIn(NetworkBattle, 7, sizeof(void*)) != modeOwner ||
+        AddressIn(Standby, 3, sizeof(void*)) != modeOwner || AddressIn(Standby, 29, sizeof(void*)) != modeOwner ||
+        AddressIn(LobbyTraining, 3, sizeof(void*)) != modeOwner || AddressIn(TeamMode, 3, sizeof(void*)) != modeOwner ||
+        !CallsTarget(BattleFlags, 1, NetworkBattle) || !CallsTarget(Standby, 22, RoomWaiting))
     {
         Log("WideWalkArea unavailable, keeping stock movement");
         return;
     }
-    networkReady = manager + 0x2f4184;
     NativeMidChange limits{walkHook, WalkLimits, 76, AdjustWalk};
-    InstallFeature("Experimental WideWalkArea", {Require(Training), Require(Network), Require(Connected), Require(Theater), limits.Change()});
+    InstallFeature("Experimental WideWalkArea", {Require(Training), Require(Route), Require(NetworkBattle),
+        Require(BattleFlags), Require(Standby), Require(RoomWaiting), Require(LobbyTraining),
+        Require(ReplayGuide), Require(TeamMode), limits.Change()});
 }
 
 static DWORD WINAPI WatchWindow(LPVOID)
