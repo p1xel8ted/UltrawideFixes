@@ -1,3 +1,5 @@
+using SceneID = TransitionManager.SceneID;
+
 namespace NeonInferno;
 
 [HarmonyPatch]
@@ -6,9 +8,49 @@ internal static class Movement
     private const float HalfWidth = 212f / 60f;
     private static PlayerController _walker;
     private static BoxCollider _ground;
+    private static BoxCollider _streetFloor;
+    private static Bounds _streetSpan;
+    private static int _streetWidth;
+    private static CTPFirefightEvent _firefight;
     private static float _left, _right;
     private static (int Scene, int Width, string Reason) _lastMove;
     private static (int Scene, int Width) _lastAim;
+    internal static bool SoloWide => View.Width > 427 && !Globals.PlayerTwoPresent;
+
+    // These fights stop the camera while the player is still in control.
+    // The same camera mode is also used for cutscenes and vehicle sequences.
+    private static bool Arena => TransitionManager.CurrScene is
+        SceneID.S1_Streets or SceneID.S1_Park or SceneID.S2_Slums or SceneID.S2_BronxBattlefield or
+        SceneID.S2_HPLobby or SceneID.S4_ClubLowerStage or SceneID.S5_PSHallways or
+        SceneID.S6_CTExterior or SceneID.S6_CTLobby ||
+        (TransitionManager.CurrScene == SceneID.S6_CTPanicRooms && _firefight &&
+         _firefight.state is CTPFirefightEvent.Firefight { submode: < 6 });
+
+    // The later tank encounter opens the floor underneath the player.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(CTPFirefightEvent), nameof(CTPFirefightEvent.Start))]
+    private static void PanicRooms(CTPFirefightEvent __instance) => _firefight = __instance;
+
+    // The exits normally rely on the player being unable to reach them during combat.
+    // Leave the exit itself in charge of the walk and fade once the camera is free.
+    private static bool WaitingForFight()
+    {
+        if (!SoloWide || !Arena) return false;
+        var follow = ObjectUtil.GetCameraFollowPoint();
+        return follow && !follow.Attached;
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(WalkOffscreenTransition), nameof(WalkOffscreenTransition.FixedUpdate))]
+    private static bool WalkOff(WalkOffscreenTransition __instance) => __instance.submode != 0 || !WaitingForFight();
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(BBOutroEvent), nameof(BBOutroEvent.FixedUpdate))]
+    private static bool LeaveBattlefield(BBOutroEvent __instance) => __instance.submode != 0 || !WaitingForFight();
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(CMLowerStageOutro), nameof(CMLowerStageOutro.FixedUpdate))]
+    private static bool LeaveClub(CMLowerStageOutro __instance) => __instance.submode != 0 || !WaitingForFight();
 
     [HarmonyTranspiler]
     [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.FixedUpdate))]
@@ -47,7 +89,7 @@ internal static class Movement
                 CodeInstruction.Call(typeof(Movement), nameof(PlayerLimit))
             });
         }
-        Plugin.Info("PlayerLimit found both 212 pixel camera limits. Only solid ground inside the current room can extend them.");
+        Plugin.Info("PlayerLimit found both 212 pixel camera limits. Using level geometry and encounter boundaries for solo play.");
         return code;
     }
 
@@ -65,19 +107,47 @@ internal static class Movement
             _walker = player;
             _ground = player.CurrentCollider as BoxCollider;
         }
+        if (SoloWide && Rooftops.TryLimit(_ground, side, out var crane))
+        {
+            return Remember(side, crane);
+        }
         var follow = ObjectUtil.GetCameraFollowPoint();
-        if (!follow || !follow.Attached) return Original(original, "a locked encounter camera");
-        return Supported(original, side, _ground, player.transform.position);
+        if (!follow || (!follow.Attached && !(SoloWide && Arena)))
+            return Original(original, "a scripted camera");
+
+        // The exterior bridge panels switch between solids and triggers. Keep
+        // horizontal travel independent of footing during jumps and falls.
+        if (SoloWide && TransitionManager.CurrScene == SceneID.S6_CTExterior &&
+            (!follow.Attached || Mathf.Abs(player.x - ObjectUtil.GetCameraX()) > original - 16f / 60f) &&
+            ObjectUtil.GetCameraBoundsCollider() is BoxCollider exterior && exterior.enabled && exterior.gameObject.activeInHierarchy)
+        {
+            var bounds = exterior.bounds;
+            float edge = side < 0 ? bounds.min.x : bounds.max.x;
+            if (Changed("bridge"))
+            {
+                Plugin.Info($"Kept the exterior path from {bounds.min.x * 60f:F1} to {bounds.max.x * 60f:F1} pixels open across the moving bridges.");
+            }
+            return Remember(side, Mathf.Clamp((edge - ObjectUtil.GetCameraX()) * side, original, View.Width / 120f));
+        }
+        return Supported(original, side, _ground, player.transform.position, !follow.Attached);
     }
 
-    private static float Supported(float original, int side, BoxCollider floor, Vector3 position)
+    private static float Supported(float original, int side, BoxCollider floor, Vector3 position, bool locked)
     {
+        // Brooklyn and the generated street tiles use the default layer for ground.
+        // Only accept the box on which the game actually landed the player.
         if (!floor || !floor.enabled || !floor.gameObject.activeInHierarchy || floor.isTrigger ||
-            floor.gameObject.layer != 8 || floor.attachedRigidbody || Mathf.Abs(floor.transform.up.y) < 0.99999f ||
+            (floor.gameObject.layer != 8 && !(floor.gameObject.layer == 0 && Arena)) ||
+            floor.attachedRigidbody || Mathf.Abs(floor.transform.up.y) < 0.99999f ||
             Mathf.Abs(floor.transform.right.x) < 0.99999f)
             return Original(original, "no continuous level floor");
 
+        var street = TransitionManager.CurrScene is SceneID.S1_Streets or SceneID.S1_Park;
         var surface = floor.bounds;
+        if (street && (locked || floor == _streetFloor))
+        {
+            surface = StreetSpan(floor, position.z);
+        }
         if (position.x < surface.min.x || position.x > surface.max.x ||
             position.z < surface.min.z || position.z > surface.max.z)
             return Original(original, "outside the supporting floor");
@@ -89,16 +159,61 @@ internal static class Movement
             return Original(original, "no active rectangular camera bounds");
 
         var bounds = room.bounds;
+        // Hologram Park narrows the camera path before the fight, then moves its
+        // left edge forward. Let anyone behind that new edge walk back in.
+        if (street && (locked || (floor == _streetFloor && position.x < bounds.min.x + 16f / 60f)))
+        {
+            bounds = surface;
+        }
         float edge = side < 0 ? Mathf.Max(surface.min.x, bounds.min.x) : Mathf.Min(surface.max.x, bounds.max.x);
         float allowed = (edge - ObjectUtil.GetCameraX()) * side;
         float visible = View.Width / 120f;
-        if (Changed("supported"))
+        if (Changed(locked ? "fight" : "supported"))
         {
-            Plugin.Info($"Movement can use up to {visible * 60f:F1} pixels per side instead of 212. " +
+            Plugin.Info($"Movement can use up to {visible * 60f:F1} pixels per side instead of 212. Camera locked = {locked}. " +
                         $"Current room spans {bounds.min.x * 60f:F1} to {bounds.max.x * 60f:F1} pixels " +
                         $"and floor spans {surface.min.x * 60f:F1} to {surface.max.x * 60f:F1}.");
         }
-        var limit = Mathf.Clamp(allowed, original, visible);
+        return Remember(side, Mathf.Clamp(allowed, original, visible));
+    }
+
+    private static Bounds StreetSpan(BoxCollider floor, float z)
+    {
+        if (_streetFloor == floor && _streetWidth == View.Width) return _streetSpan;
+        _streetFloor = floor;
+        _streetWidth = View.Width;
+        // Brooklyn and the park use overlapping boxes for the same pavement.
+        // Check for joins only on landing on a new box.
+        var span = floor.bounds;
+        const float pixel = 1f / 60f;
+        var centre = new Vector3(ObjectUtil.GetCameraX(), span.max.y, z);
+        var nearby = Physics.OverlapBox(centre, new Vector3(View.Width / 120f, 2f * pixel, pixel),
+            Quaternion.identity, (1 << 8) | 1, QueryTriggerInteraction.Ignore);
+        float left = span.min.x, right = span.max.x;
+        bool extended;
+        do
+        {
+            extended = false;
+            foreach (var other in nearby)
+            {
+                if (other is not BoxCollider box || box == floor || box.attachedRigidbody ||
+                    Mathf.Abs(box.transform.up.y) < 0.99999f || Mathf.Abs(box.transform.right.x) < 0.99999f) continue;
+                var part = box.bounds;
+                if (part.min.z > z || part.max.z < z || Mathf.Abs(part.max.y - centre.y) > 1.01f * pixel ||
+                    part.min.x > right + 0.001f || part.max.x < left - 0.001f ||
+                    (part.min.x >= left && part.max.x <= right)) continue;
+                left = Mathf.Min(left, part.min.x);
+                right = Mathf.Max(right, part.max.x);
+                extended = true;
+            }
+        } while (extended);
+        span.SetMinMax(new Vector3(left, span.min.y, span.min.z), new Vector3(right, span.max.y, span.max.z));
+        _streetSpan = span;
+        return span;
+    }
+
+    private static float Remember(int side, float limit)
+    {
         if (side < 0)
         {
             _left = limit;
