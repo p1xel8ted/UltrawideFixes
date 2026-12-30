@@ -5,11 +5,15 @@ const VERSION: String = "0.1.0"
 const BASE: Vector2 = Vector2(640, 360)
 const CONFIG: String = "user://UltrawideFix.cfg"
 const LOG: String = "user://UltrawideFix.log"
+const SECOND_LOG: String = "user://UltrawideFix-2.log"
 const DISPLAY: String = "01. Display"
 const GENERAL: String = "02. General"
 const INTERNAL: String = "99. Internal"
 const HUD: String = "HUD Aspect"
 const LIMIT: String = "Frame Rate Limit"
+const TARGETS: String = "Ability Targets"
+const FULL: String = "Full View"
+const ORIGINAL: String = "Original"
 const SKIP: String = "Skip Intro"
 const WIDE_SET: String = "Ultrawide Turned On"
 const ASPECTS: Dictionary = {"Auto": 0.0, "16:9": 16.0 / 9, "21:9": 21.0 / 9, "21.5:9": 21.5 / 9, "32:9": 32.0 / 9}
@@ -36,12 +40,72 @@ var label: Label
 var label_time: float = 0.0
 var states: Dictionary = {}
 
+# Keep the game's target list, including its small margin around the view.
+# Only the attacks described as hitting every enemy in sight use this list.
+class PlayerTargeting extends "res://scenes/game/characters/player/player.gd":
+	var fix: Node
+
+	func _onscreen_ability_targets() -> Array[Node2D]:
+		var selected: Array[Node2D] = super()
+		var view: Rect2 = get_viewport_rect()
+		if fix.config.get_value(DISPLAY, TARGETS) != FULL or view.size == BASE or not get_viewport().get_camera_2d():
+			return selected
+		for enemy: Node2D in get_tree().get_nodes_in_group("enemy"):
+			if not "is_dead" in enemy or enemy.is_dead or enemy.is_in_group("ability_no_target"):
+				continue
+			if enemy.is_visible_in_tree() and view.has_point(enemy.get_global_transform_with_canvas().origin) and not selected.has(enemy):
+				selected.append(enemy)
+		return selected
+
+# The game briefly switches to exclusive fullscreen even on the way to Windowed.
+class WindowOptions extends "res://scenes/menu/general/window_mode.gd":
+	var fix: Node
+
+	func _ready() -> void:
+		check_box_1.hide()
+		var above: Control = check_box_1.get_node(check_box_1.focus_neighbor_top)
+		above.focus_neighbor_bottom = above.get_path_to(check_box_2)
+		check_box_2.focus_neighbor_top = check_box_2.get_path_to(above)
+		super()
+
+	func _load_data() -> void:
+		if GameSettings._get_window_mode_index() == 0:
+			GameSettings._set_window_mode_index(3)
+			fix.say("Changed saved exclusive fullscreen to borderless fullscreen.")
+		super()
+
+	func _on_option_button_item_selected(index: int) -> void:
+		if index == 0:
+			reset_buttons()
+			check_box_4.button_pressed = true
+			index = 3
+		fix.say("Window Mode changed to %s." % WINDOW_MODE_ARRAY[index])
+		if index == 3:
+			super(index)
+			return
+		GameSettings._set_window_mode_index(index)
+		var screen: int = DisplayServer.window_get_current_screen()
+		var rect: Rect2i = DisplayServer.screen_get_usable_rect(screen)
+		if index == 2:
+			rect = Rect2i(DisplayServer.screen_get_position(screen), DisplayServer.screen_get_size(screen) - Vector2i.ONE)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, index == 2)
+		if index == 1:
+			rect.size -= DisplayServer.window_get_size_with_decorations() - DisplayServer.window_get_size()
+			rect.position += DisplayServer.window_get_position() - DisplayServer.window_get_position_with_decorations()
+		DisplayServer.window_set_size(rect.size)
+		DisplayServer.window_set_position(rect.position)
+		InputHelper.apply_mouse_mode()
+
 # The game's own HUD placement, without its 21:9 cap and its drop to 16:9 in menus.
 class Placement extends "res://globals/wide_screen.gd":
 	var fix: Node
 
 	func _process(_delta: float) -> void:
 		pass
+
+	func gameplay_view_size(viewport_size: Vector2) -> Vector2:
+		return super(viewport_size.min(Vector2(BASE_SIZE)))
 
 	func shift_for(node: Node) -> float:
 		var layer: CanvasLayer = fix.layer_of(node)
@@ -66,6 +130,14 @@ class Placement extends "res://globals/wide_screen.gd":
 		return home + Vector2(shift_for(node), floorf(down))
 
 	func _place(node: Node) -> void:
+		# Voidthorn is created from the already repositioned stamina bar.
+		# Store its original height before the game uses it to place particles.
+		if node is ProgressBar and node.get_parent() == fix.hud_layer and node == fix.hud_layer.voidthorn_bar and not node.has_meta(BASE_POSITION_META):
+			var stamina: ProgressBar = fix.hud_layer.stamina_bar
+			var home: Vector2 = node.position
+			home.y += base_position(stamina).y - stamina.position.y
+			node.set_meta(BASE_POSITION_META, home)
+			fix.say("Voidthorn meter starts at %s before HUD placement." % home)
 		super(node)
 		if node is CanvasLayer and node.name == &"MiniMap":
 			node.offset.y = floorf(fix.shift.y if node.is_in_group(CENTER_GROUP) else fix.canvas.y - BASE_SIZE.y)
@@ -83,6 +155,8 @@ func _ready() -> void:
 	var choice: String = str(config.get_value(DISPLAY, HUD, "Auto"))
 	config.set_value(DISPLAY, HUD, choice if ASPECTS.has(choice) else "Auto")
 	config.set_value(DISPLAY, LIMIT, maxi(0, int(config.get_value(DISPLAY, LIMIT, 0))))
+	var targets: String = str(config.get_value(DISPLAY, TARGETS, FULL))
+	config.set_value(DISPLAY, TARGETS, ORIGINAL if targets == ORIGINAL else FULL)
 	config.set_value(GENERAL, SKIP, bool(config.get_value(GENERAL, SKIP, true)))
 	_header()
 	if not config.get_value(INTERNAL, WIDE_SET, false):
@@ -102,13 +176,17 @@ func _ready() -> void:
 	get_tree().process_frame.connect(_frame)
 	RenderingServer.frame_pre_draw.connect(_repeat_backdrops)
 
-# Keeps the last launch's log as .bak. If something else has the log open, this launch gets its own file.
+# Do not truncate the previous log until its backup has succeeded.
 func _open_log() -> FileAccess:
 	if FileAccess.file_exists(LOG):
-		if FileAccess.open(LOG, FileAccess.READ_WRITE) == null:
-			return FileAccess.open("user://UltrawideFix-2.log", FileAccess.WRITE)
-		DirAccess.copy_absolute(LOG, LOG + ".bak")
-	return FileAccess.open(LOG, FileAccess.WRITE)
+		var previous := FileAccess.open(LOG, FileAccess.READ_WRITE)
+		if previous and DirAccess.copy_absolute(LOG, LOG + ".bak") == OK and previous.resize(0) == OK:
+			return previous
+	else:
+		var fresh := FileAccess.open(LOG, FileAccess.WRITE)
+		if fresh:
+			return fresh
+	return FileAccess.open(SECOND_LOG, FileAccess.WRITE)
 
 func say(text: String) -> void:
 	if log_file:
@@ -123,17 +201,23 @@ func say_change(about: String, text: String) -> void:
 
 func _header() -> void:
 	var exe: String = OS.get_executable_path()
-	say("Katanaut Ultrawide Fix %s, loaded by Godot's override.cfg autoload." % VERSION)
+	say("Katanaut Ultrawide Fix %s, release script loaded by Godot's override.cfg autoload." % VERSION)
+	if log_file and log_file.get_path().get_file() == SECOND_LOG.get_file():
+		say("Could not open or back up the main log. Using the second log for this launch.")
 	say("Game: %s %s, %d bytes, dated %s, Godot %s." % [exe.get_file(), Global.version, FileAccess.open(exe, FileAccess.READ).get_length(), Time.get_datetime_string_from_unix_time(FileAccess.get_modified_time(exe), true), Engine.get_version_info().string])
 	var wine: bool = OS.has_environment("WINEPREFIX") or OS.has_environment("STEAM_COMPAT_DATA_PATH")
 	say("System: %s %s%s. GPU %s, %s %s." % [OS.get_name(), OS.get_version(), " through Wine or Proton" if wine else "", RenderingServer.get_video_adapter_name(), RenderingServer.get_current_rendering_driver_name(), RenderingServer.get_video_adapter_api_version()])
 	for i: int in DisplayServer.get_screen_count():
 		say("Monitor %d: %s at %.0f Hz%s." % [i, DisplayServer.screen_get_size(i), DisplayServer.screen_get_refresh_rate(i), ", main" if i == DisplayServer.get_primary_screen() else ""])
-	say("Files beside the game: %s." % ", ".join(DirAccess.get_files_at(exe.get_base_dir())))
-	for key: String in [HUD, LIMIT]:
+	var mods := PackedStringArray()
+	for file: String in DirAccess.get_files_at(exe.get_base_dir()):
+		if file.get_extension().to_lower() in ["dll", "asi", "gd", "pck"] and file != "UltrawideFix.gd":
+			mods.append(file)
+	say("Game libraries, scripts and packs beside the executable: %s." % ", ".join(mods))
+	for key: String in [HUD, LIMIT, TARGETS]:
 		say("Setting %s = %s." % [key, _shown(key)])
 	say("Setting %s = %s." % [SKIP, config.get_value(GENERAL, SKIP)])
-	say("Shortcuts: %s changes HUD Aspect, %s changes Frame Rate Limit." % [_shortcut(KEY_U).text, _shortcut(KEY_L).text])
+	_shortcuts()
 
 func _option() -> String:
 	return "On" if GameSettings._get_wide_screen_index() == 0 else "Off"
@@ -224,6 +308,23 @@ func layer_of(node: Node) -> CanvasLayer:
 
 func _added(node: Node) -> void:
 	var path: String = node.scene_file_path
+	if node.name == &"WindowMode" and node.get_script() == preload("res://scenes/menu/general/window_mode.gd"):
+		node.set_script(WindowOptions)
+		node.fix = self
+		say("Found Window Mode. Windowed modes now switch directly, and fullscreen uses borderless.")
+	elif path == "res://scenes/game/characters/player/player.tscn" and node.get_script() == preload("res://scenes/game/characters/player/player.gd"):
+		# Changing the script resets the three jump settings stored in the scene.
+		var jump_height: float = node.jump_height
+		var jump_time_to_peak: float = node.jump_time_to_peak
+		var jump_time_to_descent: float = node.jump_time_to_descent
+		node.set_script(PlayerTargeting)
+		node.fix = self
+		node.jump_height = jump_height
+		node.jump_time_to_peak = jump_time_to_peak
+		node.jump_time_to_descent = jump_time_to_descent
+		say("Found player targeting for Hookstorm, the time rupture and blade dance. Using %s." % _shown(TARGETS))
+	elif node.name == &"SettingsTabContainer":
+		node.ready.connect(_shortcuts, CONNECT_ONE_SHOT)
 	if path and node.owner == null and (path.begins_with("res://scenes/menu/") or node.get_parent() == Global.levels):
 		say_change("loaded", "Loaded %s." % path.trim_prefix("res://scenes/"))
 	if node is ParallaxLayer:
@@ -386,6 +487,8 @@ func _anchor(node: Control, box: Rect2, parent: Vector2) -> void:
 
 func _take_hud(node: Node) -> void:
 	hud_layer = node
+	var map: CanvasLayer = node.get_node("MiniMap")
+	map.get_node("MinimapAnimationPlayer").animation_started.connect(_map_animation.bind(map))
 	say("HUD found, %d parts. Placing it %.0f units in from the sides." % [node.get_child_count(), inset])
 	_remember(layers, {"node": node, "kind": "hud"})
 	for child: Node in node.get_children():
@@ -396,6 +499,15 @@ func _take_hud(node: Node) -> void:
 			_remember(fits, {"node": child, "kind": "cover", "place": "hud", "local": Transform2D.IDENTITY})
 		elif a != Vector4.ZERO:
 			_remember(fits, {"node": child, "kind": "anchor", "place": "hud", "anchors": a})
+
+# The teleporter uses its own animation and never sets the ordinary map's zoom flag.
+func _map_animation(animation: StringName, map: CanvasLayer) -> void:
+	if animation == &"zoom_in_teleport":
+		WideScreen.set_group(map, WideScreen.CENTER_GROUP)
+		say("Teleporter map opened. Centred its controls at offset %s." % map.offset)
+	elif animation in [&"zoom_out", &"RESET"] and not map.is_zoomed and map.is_in_group(WideScreen.CENTER_GROUP):
+		WideScreen.set_group(map, WideScreen.RIGHT_GROUP)
+		say("Teleporter map closed. Returned the minimap to HUD offset %s." % map.offset)
 
 # Effects the game adds to the HUD while playing.
 func _hud_effect(node: Node) -> void:
@@ -460,51 +572,73 @@ func _limit_choices() -> Array:
 		list.append(top)
 	return list
 
-# Ctrl first, then the next modifier or letter the player has not bound to something.
-func _shortcut(letter: Key) -> Dictionary:
+# Use both the printed key and its physical position when checking remaps.
+func _shortcuts() -> Dictionary:
 	var used: Dictionary = {}
 	for action: StringName in InputMap.get_actions():
 		if str(action).begins_with("ui_"):
 			continue
 		for event: InputEvent in InputMap.action_get_events(action):
 			if event is InputEventKey:
-				used[event.keycode if event.keycode else event.physical_keycode] = true
-	var keys: Array = [letter, KEY_H, KEY_J, KEY_K, KEY_N] if letter == KEY_U else [letter, KEY_O, KEY_P, KEY_Y, KEY_B]
-	var key: Key = letter
-	for option: Key in keys:
-		if not used.has(option):
-			key = option
-			break
-	var held: Key = KEY_CTRL
+				used[event.keycode] = true
+				if event.physical_keycode:
+					used[event.physical_keycode] = true
+					used[DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)] = true
+	var held: Key = KEY_NONE
 	for option: Key in [KEY_CTRL, KEY_ALT, KEY_SHIFT]:
 		if not used.has(option):
 			held = option
 			break
-	return {"key": key, "held": held, "text": "%s+%s" % [OS.get_keycode_string(held), OS.get_keycode_string(key)]}
+	var shortcuts: Dictionary = {}
+	var alternatives: Array = [KEY_H, KEY_O, KEY_J, KEY_K, KEY_N, KEY_P, KEY_Y, KEY_B]
+	var preferred: Dictionary = {HUD: KEY_U, LIMIT: KEY_L, TARGETS: KEY_T}
+	for setting: String in preferred:
+		var options: Array = [preferred[setting]] + alternatives if held else []
+		options.append_array(range(KEY_F1, KEY_F12 + 1))
+		for key: Key in options:
+			if used.has(key):
+				continue
+			used[key] = true
+			var prefix: String = OS.get_keycode_string(held) + "+" if held else ""
+			shortcuts[setting] = {"key": key, "held": held}
+			say_change("keys " + setting, "Shortcut for %s is %s%s." % [setting, prefix, OS.get_keycode_string(key)])
+			break
+		if not shortcuts.has(setting):
+			say_change("keys " + setting, "No free shortcut for %s was found." % setting)
+	return shortcuts
 
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or not get_window().has_focus():
+	if not event is InputEventKey or event.echo or not get_window().has_focus():
+		return
+	if not event.pressed:
+		if Global.is_menu_show or Global.is_in_mainmenu or Global.is_pause_menu_open:
+			_shortcuts.call_deferred()
 		return
 	var held: int = int(event.ctrl_pressed) + int(event.alt_pressed) + int(event.shift_pressed) + int(event.meta_pressed)
-	if held != 1:
+	if held > 1 or event.meta_pressed or (held == 0 and (event.keycode < KEY_F1 or event.keycode > KEY_F12)):
 		return
-	for setting: String in [HUD, LIMIT]:
-		var keys: Dictionary = _shortcut(KEY_U if setting == HUD else KEY_L)
-		var down: bool = {KEY_CTRL: event.ctrl_pressed, KEY_ALT: event.alt_pressed, KEY_SHIFT: event.shift_pressed}[keys.held]
+	var shortcuts: Dictionary = _shortcuts()
+	for setting: String in shortcuts:
+		var keys: Dictionary = shortcuts[setting]
+		var down: bool = {KEY_NONE: held == 0, KEY_CTRL: event.ctrl_pressed, KEY_ALT: event.alt_pressed, KEY_SHIFT: event.shift_pressed}[keys.held]
 		if down and event.keycode == keys.key:
 			_next(setting)
 			get_viewport().set_input_as_handled()
 			return
 
 func _next(setting: String) -> void:
-	var choices: Array = _hud_choices() if setting == HUD else _limit_choices()
+	var choices: Array
+	match setting:
+		HUD: choices = _hud_choices()
+		LIMIT: choices = _limit_choices()
+		TARGETS: choices = [FULL, ORIGINAL]
 	var before: String = _shown(setting)
 	config.set_value(DISPLAY, setting, choices[(choices.find(config.get_value(DISPLAY, setting)) + 1) % choices.size()])
 	config.save(CONFIG)
 	say("Setting %s: %s changed to %s and saved. Choices here: %s." % [setting, before, _shown(setting), choices])
 	if setting == HUD:
 		_refresh()
-	else:
+	elif setting == LIMIT:
 		_apply_limit()
 	label.text = "%s: %s" % [setting, _shown(setting)]
 	label.visible = true
