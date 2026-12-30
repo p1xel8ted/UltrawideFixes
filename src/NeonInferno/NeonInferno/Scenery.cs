@@ -7,6 +7,9 @@ internal static class Scenery
     private static readonly List<GameObject> Panels = new();
     private static readonly List<Sprite> Strips = new();
     private static Texture2D _backdrop;
+    private static S6MCShot5 _closingLine;
+    private static ChildAlphaController _portrait;
+    private static readonly List<SpriteRenderer> Margins = new(2);
     private static int _width, _height;
 
     internal static void Clear()
@@ -26,6 +29,9 @@ internal static class Scenery
             }
         }
         Panels.Clear();
+        Margins.Clear();
+        _closingLine = null;
+        _portrait = null;
         Strips.Clear();
         if (_backdrop)
         {
@@ -38,7 +44,11 @@ internal static class Scenery
     // Wait for ScrollTexture.Start to create the materials which it animates.
     internal static void Fit(Camera camera)
     {
-        if (_width == View.Width && _height == View.Height) return;
+        if (_width == View.Width && _height == View.Height)
+        {
+            FadeMargins();
+            return;
+        }
         Clear();
         _width = View.Width;
         _height = View.Height;
@@ -128,8 +138,31 @@ internal static class Scenery
             var sprite = panel.AddComponent<SpriteRenderer>();
             sprite.sortingOrder = short.MinValue;
             sprite.sprite = gradient;
+            Margins.Add(sprite);
+        }
+        if (SceneManager.GetActiveScene().name == "S6_MidCutscene")
+        {
+            _closingLine = UnityEngine.Object.FindAnyObjectByType<S6MCShot5>(FindObjectsInactive.Include);
+            var shot = UnityEngine.Object.FindAnyObjectByType<S6MCShot4>(FindObjectsInactive.Include);
+            _portrait = shot ? shot.GetComponent<ChildAlphaController>() : null;
+            FadeMargins();
         }
         Plugin.Info("Added a backdrop outside the original frame where the default sky would show through.");
+    }
+
+    // The last line appears over black as the preceding portrait dissolves.
+    // The game destroys the portrait when its alpha reaches zero.
+    private static void FadeMargins()
+    {
+        if (!_closingLine || !_closingLine.isActiveAndEnabled) return;
+        var colour = Color.Lerp(Color.black, Color.white, _portrait ? _portrait.Alpha : 0f);
+        foreach (var margin in Margins)
+        {
+            if (margin && margin.color != colour)
+            {
+                margin.color = colour;
+            }
+        }
     }
 
     private static GameObject Panel(Renderer source)
