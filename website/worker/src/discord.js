@@ -1,3 +1,5 @@
+import { lookupOwnership } from "./library.js";
+
 // Player input stays inside inline code so it cannot format links or mentions.
 function literal(text) {
   return "`" + text.replaceAll("`", "'").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ") + "`";
@@ -90,6 +92,18 @@ function privateReply(content, embeds = []) {
   return Response.json({ type: 4, data: { content, embeds, flags: 64, allowed_mentions: noMentions } });
 }
 
+function libraryStatus({ status, stores, syncedAt }) {
+  const labels = {
+    exact: "In your library", possible: "Possible match", missing: "Not found", unavailable: "Library unavailable",
+  };
+  let value = labels[status];
+  if (stores.length) value += " · " + literal(stores.join(", ").slice(0, 256));
+  if (syncedAt && Date.now() - Date.parse(syncedAt) > 48 * 60 * 60 * 1000) {
+    value += `\nLast synced <t:${Math.floor(Date.parse(syncedAt) / 1000)}:R>`;
+  }
+  return value;
+}
+
 export async function handleInteraction(request, env, payload) {
   if (!await verified(request.headers, payload, env.DISCORD_PUBLIC_KEY)) {
     return new Response("Invalid Discord signature.", { status: 401 });
@@ -110,11 +124,15 @@ export async function handleInteraction(request, env, payload) {
   const action = match[2];
   const dashboard = new URL("/", request.url).href;
   if (action === "review") {
-    const row = await env.DB.prepare("SELECT name, problem, fixes, store FROM requests WHERE id = ? AND status = 'Pending'")
+    const row = await env.DB.prepare("SELECT name, problem, fixes, store, store_key FROM requests WHERE id = ? AND status = 'Pending'")
       .bind(id).first();
     if (!row) return privateReply("This request is no longer pending.");
     const report = text => "```\n" + text.replaceAll("`", "'").replace(/\p{Cf}/gu, "") + "\n```";
-    const embeds = [{ title: `Request #${id} · Open dashboard`, url: dashboard, description: report(row.problem) }];
+    const [ownership] = await lookupOwnership(env.DB, [row]);
+    const embeds = [{
+      title: `Request #${id} · Open dashboard`, url: dashboard, description: report(row.problem),
+      fields: [{ name: "My Games", value: libraryStatus(ownership) }],
+    }];
     if (row.fixes) embeds.push({ title: "Existing fixes", description: report(row.fixes) });
     return privateReply(literal(row.name) + "\n" + literal(row.store), embeds);
   }

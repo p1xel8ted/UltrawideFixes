@@ -9,6 +9,8 @@ const site = "https://collection.example";
 const webhook = "https://discord.com/api/webhooks/123456789012345678/" + "test-only_".repeat(7);
 const moderator = crypto.randomUUID();
 const authorization = "Bearer " + moderator;
+const syncToken = crypto.randomUUID();
+const syncAuth = "Bearer " + syncToken;
 const voter = crypto.randomUUID();
 const migrations = new URL("../migrations/", import.meta.url);
 const migration = readdirSync(migrations).filter(file => file.endsWith(".sql")).sort()
@@ -20,9 +22,11 @@ const example = {
 
 async function setup(t, discordStatus, bindings = {}) {
   const messages = [];
+  const steam = { calls: [], games: [{ appid: 42, name: "A different title", playtime_forever: 123 }] };
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
-    modules: ["src/worker.js", "src/screenshots.js", "src/discord.js"].map(path => ({ type: "ESModule", path })),
+    modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js"]
+      .map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
     bindings: {
@@ -31,6 +35,11 @@ async function setup(t, discordStatus, bindings = {}) {
       ...bindings,
     },
     async outboundService(request) {
+      if (new URL(request.url).hostname === "api.steampowered.com") {
+        steam.calls.push(request);
+        return Response.json({ response: { game_count: steam.count ?? steam.games.length, games: steam.games } },
+          { status: steam.status ?? 200 });
+      }
       if (new URL(request.url).hostname === "discord.com") {
         const id = String(500000000000000000n + BigInt(messages.length));
         messages.push({ id, url: request.url, method: request.method, body: await request.json(),
@@ -75,8 +84,142 @@ async function setup(t, discordStatus, bindings = {}) {
       body: JSON.stringify(data),
     }, status);
   }
-  return { mf, db, call, submit, vote, moderate, messages };
+  function sync(games, status = 200, headers = {}) {
+    return call("/admin/library", {
+      method: "PUT", headers: { "Content-Type": "application/json", authorization: syncAuth, ...headers },
+      body: JSON.stringify({ games }),
+    }, status);
+  }
+  const syncSteam = (status = 200, auth = authorization) =>
+    call("/admin/library/steam", { method: "POST", headers: { authorization: auth } }, status);
+  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam };
 }
+
+const account = { key: crypto.randomUUID().replaceAll("-", ""), steamId: "10000000000000000" };
+const libraryBindings = { LIBRARY_SYNC_TOKEN: syncToken, STEAM_LIBRARY: JSON.stringify(account) };
+const admin = { headers: { authorization } };
+const game = { name: "An extra game", store: "Epic Games" };
+
+test("Playnite has write-only access and the public site cannot query library data", async (t) => {
+  const { call, sync, syncSteam, submit, moderate, mf } = await setup(t, null, libraryBindings);
+  await call("/admin/library", {}, 401);
+  await sync([game], 401, { authorization });
+  await sync([game], 401, { authorization: "" });
+  for (const path of ["/admin/requests", "/admin/library"]) {
+    await call(path, { headers: { authorization: syncAuth } }, 401);
+    await call(path, { headers: { authorization, origin: site } }, 403);
+  }
+  await sync([game], 403, { origin: site });
+  await syncSteam(401, syncAuth);
+  assert.deepEqual(await call("/admin/library", admin),
+    { syncedAt: null, steamSyncedAt: null, playniteSyncedAt: null, games: [] });
+  const { id } = await submit();
+  assert.equal((await call("/admin/requests", admin))[0].ownership.status, "unavailable");
+  await syncSteam();
+  const response = await mf.dispatchFetch(api + "/admin/library", admin);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.equal(response.headers.has("access-control-allow-origin"), false);
+  const { syncedAt, games } = await response.json();
+  assert.ok(Number.isFinite(Date.parse(syncedAt)));
+  assert.deepEqual(games, [{ name: "A different title", store: "Steam" }]);
+  const [row] = await call("/admin/requests", admin);
+  assert.deepEqual(row.ownership, { status: "exact", stores: ["Steam"], syncedAt });
+  await moderate(id, { status: "Requested" });
+  assert.deepEqual((await call("/requests")).requests, [{ id, name: example.name, status: "Requested", votes: 1 }]);
+});
+
+test("disabled library sync refuses updates", async (t) => {
+  const { sync, syncSteam } = await setup(t);
+  await sync([game], 401);
+  await syncSteam(503);
+});
+
+test("the daily trigger imports Steam when Playnite is offline", async (t) => {
+  const { call, mf, steam } = await setup(t, null, libraryBindings);
+  const worker = await mf.getWorker();
+  const { triggers } = JSON.parse(readFileSync(new URL("../wrangler.json", import.meta.url), "utf8"));
+  await worker.scheduled({ cron: triggers.crons[0] });
+  assert.equal(steam.calls.length, 1);
+  const library = await call("/admin/library", admin);
+  assert.equal(library.playniteSyncedAt, null);
+  assert.ok(library.steamSyncedAt);
+  assert.deepEqual(library.games, [{ name: "A different title", store: "Steam" }]);
+});
+
+test("Steam keeps its own snapshot, distinct IDs and credentials through failures and Playnite refreshes", async (t) => {
+  const { call, sync, syncSteam, steam, db, submit } = await setup(t, null, libraryBindings);
+  steam.games.push({ ...steam.games[0], appid: 43 });
+  await submit();
+  await sync([game]);
+  assert.deepEqual(await syncSteam(), { ok: true, count: 2 });
+  const request = steam.calls[0];
+  assert.equal(request.headers.get("x-webapi-key"), account.key);
+  assert.ok(!request.url.includes(account.key));
+  const url = new URL(request.url);
+  assert.equal(url.pathname, "/IPlayerService/GetOwnedGames/v1/");
+  assert.equal(url.searchParams.get("steamid"), account.steamId);
+  assert.equal(url.searchParams.get("include_played_free_games"), "0");
+  assert.equal(url.searchParams.get("include_appinfo"), "1");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM library_games WHERE source = 'steam'").first()).n, 2);
+  const saved = await call("/admin/library", admin);
+  assert.ok(saved.steamSyncedAt && saved.playniteSyncedAt);
+  assert.ok(saved.games.some(g => g.name === game.name));
+  steam.status = 403;
+  await syncSteam(502);
+  steam.status = 200;
+  steam.count = 3;
+  await syncSteam(502);
+  steam.count = 0;
+  steam.games = [];
+  await syncSteam(502);
+  assert.deepEqual(await call("/admin/library", admin), saved);
+  await sync([{ name: example.name, store: "GOG" }]);
+  const [row] = await call("/admin/requests", admin);
+  assert.deepEqual(row.ownership, { status: "exact", stores: ["Steam"], syncedAt: saved.steamSyncedAt });
+  steam.count = 1;
+  steam.games = [{ name: "New title", appid: 99 }];
+  await syncSteam();
+  assert.deepEqual((await call("/admin/requests", admin))[0].ownership.stores, ["GOG"]);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM library_parts").first()).n, 0);
+});
+
+test("cross-store title matches are tentative and never persist after replacement", async (t) => {
+  const { sync, call, submit } = await setup(t, null, libraryBindings);
+  await submit({ name: "Moon: Garden" });
+  await sync([{ name: "Móon Garden", store: "GOG" }, { name: "Moon-Garden", store: "Epic Games" }]);
+  const match = async () => (await call("/admin/requests", admin))[0].ownership;
+  const possible = await match();
+  assert.equal(possible.status, "possible");
+  assert.deepEqual(possible.stores.sort(), ["Epic Games", "GOG"]);
+  await sync([{ name: "Another game", store: "GOG" }]);
+  assert.equal((await match()).status, "missing");
+  assert.deepEqual((await match()).stores, []);
+});
+
+test("an incomplete, malformed or out-of-order upload leaves the last complete library intact", async (t) => {
+  const { sync, call } = await setup(t, null, libraryBindings);
+  await sync([game]);
+  const saved = await call("/admin/library", admin);
+  for (const games of [[], [null], [{ ...game, name: "" }], [{ ...game, store: "Steam" }],
+    [{ ...game, appId: "no" }], Array(501).fill(game)]) await sync(games, 400);
+  const part = (id, index) => ({
+    "X-Library-Sync": id, "X-Library-Parts": "2", "X-Library-Part": String(index),
+  });
+  const id = crypto.randomUUID();
+  const games = Array.from({ length: 500 }, (_, i) => ({ name: "Test " + i, store: "Epic Games" }));
+  await sync(games, 200, part(id, 1));
+  await sync([game], 409, part(crypto.randomUUID(), 2));
+  await sync([], 400, part(id, 2));
+  assert.deepEqual(await call("/admin/library", admin), saved);
+  const next = crypto.randomUUID();
+  await sync(games, 200, part(next, 1));
+  await sync([game], 409, part(id, 2));
+  await sync([{ name: "Final", store: "GOG" }], 200, part(next, 2));
+  const actual = await call("/admin/library", admin);
+  assert.equal(actual.games.length, 501);
+  assert.deepEqual(actual.games[0], { name: "Final", store: "GOG" });
+  assert.ok(!actual.games.some(g => g.name === game.name));
+});
 
 test("Discord gets one private summary per new request, without mentions or report details", async (t) => {
   const { submit, vote, moderate, messages } = await setup(t, 200);
@@ -115,6 +258,7 @@ async function discordApp(t) {
   const app = "100000000000000001", guild = "200000000000000001", channel = "300000000000000001";
   const user = "400000000000000001", token = crypto.randomUUID();
   const worker = await setup(t, 200, {
+    ...libraryBindings,
     DISCORD_APP_ID: app, DISCORD_GUILD_ID: guild, DISCORD_CHANNEL_ID: channel, DISCORD_USER_ID: user,
     DISCORD_BOT_TOKEN: token,
     DISCORD_PUBLIC_KEY: Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("hex"),
@@ -153,6 +297,23 @@ async function discordApp(t) {
   }
   return { ...worker, interact, request };
 }
+
+test("only the moderator's ephemeral Review reply contains the current library match", async (t) => {
+  const { request, messages, sync, syncSteam, steam } = await discordApp(t);
+  await syncSteam();
+  const click = await request("Game from the form", { store: example.store });
+  const privateInfo = /Steam|GOG|In your library|Possible match/i;
+  assert.doesNotMatch(JSON.stringify(messages[0].body), privateInfo);
+  const review = await click("review");
+  assert.equal(review.data.flags, 64);
+  assert.match(JSON.stringify(review.data.embeds), /Steam/);
+  steam.games = [{ appid: 43, name: "Another game" }];
+  await syncSteam();
+  await sync([{ name: "Game from the form", store: "GOG" }]);
+  assert.match(JSON.stringify((await click("review")).data.embeds), /GOG/);
+  assert.doesNotMatch(JSON.stringify(await click("review", { member: null })), privateInfo);
+  assert.doesNotMatch(JSON.stringify(await click("approve")), privateInfo);
+});
 
 test("Discord verifies signatures and limits the controls to one user, server and channel", async (t) => {
   const { interact, request, call, vote, messages } = await discordApp(t);

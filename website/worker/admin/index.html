@@ -21,7 +21,10 @@
       </div>
     </header>
     <main class="wrap">
-      <h1>Game requests <span id="count"></span></h1>
+      <div class="heading">
+        <h1><span id="title">Game requests</span> <span id="count"></span></h1>
+        <button id="library-toggle" hidden>My Games</button>
+      </div>
       <form id="login" autocomplete="off">
         <label for="token">Admin token</label>
         <input id="token" type="password" autocomplete="off" required aria-describedby="help" />
@@ -33,13 +36,29 @@
         <select id="filter" aria-label="Filter by status"><option value="">All statuses</option></select>
         <button id="refresh">Refresh</button>
       </div>
+      <div id="library-filters" hidden>
+        <input id="library-search" type="search" placeholder="Search my games" aria-label="Search my games" autocomplete="off" />
+        <select id="store" aria-label="Filter by store"><option value="">All stores</option></select>
+        <button id="library-refresh">Refresh</button>
+      </div>
       <p id="message" role="status"></p>
       <div id="requests"></div>
+      <div id="library" hidden>
+        <div class="sync-actions">
+          <div id="sync" role="status"></div>
+          <button id="steam-sync">Sync Steam</button>
+        </div>
+        <table id="games" aria-label="My games" hidden>
+          <thead><tr><th scope="col">Game</th><th scope="col">Store</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button id="more" hidden>Show more</button>
+      </div>
     </main>
     <template id="row">
       <details name="requests">
         <summary>
-          <bdi></bdi>
+          <span class="game"><bdi></bdi><span class="ownership"></span></span>
           <span class="status"></span>
           <span class="votes"></span>
         </summary>
