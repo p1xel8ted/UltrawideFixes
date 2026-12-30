@@ -65,9 +65,10 @@ and writes the links into the published HTML. Changes appear on the next build.
 Run the workflow manually to refresh sooner. No profile edits or extra credentials
 are needed during releases.
 
-New pins use their GitHub name, optional description and a folder icon.
-The optional labels and pixel icons in [projects.py](projects.py) customise the display
-without adding or reordering pins. If no other repositories are pinned or the lookup
+Edit a repository's description in its GitHub About section. The sidebar uses that
+text for every pin and omits it when blank. Only display names and icons can be
+customised in [projects.py](projects.py). New pins use the repository name and a
+folder icon. If no other repositories are pinned or the lookup
 fails, the library gets the full width. A failed lookup logs a workflow warning.
 
 ### Release checks

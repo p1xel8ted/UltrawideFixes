@@ -18,16 +18,13 @@ query($login: String!) {
 }
 """
 
-# Only the presentation is customised here. GitHub determines membership and order.
+# Only display names and icons are local. GitHub supplies the pins and descriptions.
 LABELS = {
-    "p1xel8ted/game-mods": ("Game Mods", "Mod source for Dredge, Cult of the Lamb and more", "pad"),
-    "p1xel8ted/specialklocalupdater": (
-        "Special K Local Updater", "Update Special K across multiple games at once", "update"),
-    "p1xel8ted/bepinexpackager": ("BepInEx Packager", "Build BepInEx packs for Steam games", "pack"),
-    "p1xel8ted/graveyard-keeper-mods": (
-        "Graveyard Keeper Mods", "Quick saves, camera zoom and HUD tweaks", "grave"),
-    "p1xel8ted/sun-haven-mods": (
-        "Sun Haven Mods", "Automatic tool switching, UI scaling and farming tweaks", "farm"),
+    "p1xel8ted/game-mods": ("Game Mods", "pad"),
+    "p1xel8ted/specialklocalupdater": ("Special K Local Updater", "update"),
+    "p1xel8ted/bepinexpackager": ("BepInEx Packager", "pack"),
+    "p1xel8ted/graveyard-keeper-mods": ("Graveyard Keeper Mods", "grave"),
+    "p1xel8ted/sun-haven-mods": ("Sun Haven Mods", "farm"),
 }
 
 
@@ -63,8 +60,8 @@ def render_projects(page, nodes):
             continue
         if path.casefold() == REPOSITORY.casefold():
             continue
-        title, summary, icon = LABELS.get(
-            path.casefold(), (path.split("/")[1], node.get("description"), "generic"))
+        title, icon = LABELS.get(path.casefold(), (path.split("/")[1], "generic"))
+        summary = node.get("description")
         description = f"<small>{escape(summary)}</small>" if isinstance(summary, str) and summary else ""
         links.append(
             f'<li><a href="https://github.com/{path}">'

@@ -40,9 +40,17 @@ class ProjectTests(unittest.TestCase):
         self.assertIn("NoDescription</span>", result)
         self.assertEqual(result.count("assets/projects/generic.svg"), 2)
 
+    def test_custom_icons_and_titles_always_use_the_github_description(self):
+        for path, (title, icon) in projects.LABELS.items():
+            with self.subTest(path=path):
+                result = self.render(repo(path, "New & updated"))
+                self.assertIn(f"{title}<small>New &amp; updated</small>", result)
+                self.assertIn(f"assets/projects/{icon}.svg", result)
+                self.assertNotIn("<small>", self.render(repo(path)))
+
     def test_project_artwork_is_packaged(self):
         icons = Path(__file__).parent / "public" / "assets" / "projects"
-        for icon in {"generic"} | {row[2] for row in projects.LABELS.values()}:
+        for icon in {"generic"} | {icon for _, icon in projects.LABELS.values()}:
             self.assertTrue((icons / f"{icon}.svg").is_file(), icon)
 
     @patch("sys.stderr")

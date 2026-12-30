@@ -554,10 +554,7 @@ article .mark {
   padding-top: 0;
 }
 #projects small {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
+  display: block;
   font: 400 14px/20px DM, sans-serif;
   color: var(--muted);
   margin-top: 4px;
