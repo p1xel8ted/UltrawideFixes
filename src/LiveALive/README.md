@@ -28,6 +28,8 @@ On Auto, the HUD uses the available width. Fighter selection and tutorial prompt
 
 The same FOV setting applies while the field camera follows the player and during normal battle turns. The game keeps its own field of view for event cameras, scripted attacks and the main menu. The multiplier resumes when the gameplay camera returns.
 
+In Present Day, the paving, platform and steps continue beyond the edges of Namkiat's arena. The extra scenery has no collision and leaves the battle grid unchanged.
+
 Requests for exclusive fullscreen through the game's mode setter use borderless. Windowed requests stay windowed.
 
 `SkipIntro=1` skips all four startup logos, including Square Enix. Set it to `0` before launch to play them. The autosave prompt remains.
