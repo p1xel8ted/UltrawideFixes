@@ -1,0 +1,55 @@
+import json
+from pathlib import Path
+import subprocess
+import unittest
+from unittest.mock import patch
+
+import projects
+
+
+def repo(name, description=None, visibility="PUBLIC"):
+    return {"nameWithOwner": name, "description": description, "visibility": visibility}
+
+
+class ProjectTests(unittest.TestCase):
+    def render(self, *nodes):
+        return projects.render_projects("<!-- pinned projects -->", nodes)
+
+    def test_follows_pin_order_and_removals(self):
+        first = repo("p1xel8ted/Sun-Haven-Mods")
+        second = repo("p1xel8ted/Game-Mods")
+        response = {"data": {"user": {"pinnedItems": {"nodes": [first, second]}}}}
+        with patch("subprocess.check_output", return_value=json.dumps(response)):
+            result = self.render(*projects.pinned_projects())
+        self.assertLess(result.index("Sun Haven Mods"), result.index("Game Mods"))
+        reversed_result = self.render(second, first)
+        self.assertLess(reversed_result.index("Game Mods"), reversed_result.index("Sun Haven Mods"))
+        self.assertNotIn("Sun Haven Mods", self.render(second))
+        self.assertEqual(self.render(), "")
+
+    def test_excludes_collection_and_nonpublic_projects(self):
+        self.assertEqual(self.render(
+            repo("p1xel8ted/ultrawidefixes"), repo("user/private", visibility="PRIVATE"),
+            repo("org/internal", visibility="INTERNAL"), None, {}, repo('user/name"'), repo("user/.."),
+        ), "")
+
+    def test_new_pins_use_public_metadata_and_local_icon(self):
+        result = self.render(repo("other/New-Project", "<script> & text"), repo("user/NoDescription"))
+        self.assertIn('href="https://github.com/other/New-Project"', result)
+        self.assertIn("New-Project<small>&lt;script&gt; &amp; text</small>", result)
+        self.assertIn("NoDescription</span>", result)
+        self.assertEqual(result.count("assets/projects/generic.svg"), 2)
+
+    def test_project_artwork_is_packaged(self):
+        icons = Path(__file__).parent / "public" / "assets" / "projects"
+        for icon in {"generic"} | {row[2] for row in projects.LABELS.values()}:
+            self.assertTrue((icons / f"{icon}.svg").is_file(), icon)
+
+    @patch("sys.stderr")
+    def test_api_errors_and_timeouts_leave_the_library_available(self, stderr):
+        for payload in [b'invalid', b'{"data":{"user":null}}', b'{"errors":[{}],"data":{}}']:
+            with patch("subprocess.check_output", return_value=payload):
+                self.assertEqual(projects.pinned_projects(), [])
+        with patch("subprocess.check_output", side_effect=subprocess.TimeoutExpired("gh", 20)):
+            self.assertEqual(projects.pinned_projects(), [])
+        self.assertTrue(stderr.write.called)

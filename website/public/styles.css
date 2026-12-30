@@ -520,6 +520,59 @@ article .mark {
 .rows .name {
   white-space: normal;
 }
+#projects h2,
+#showProjects {
+  font: 600 24px/32px Space, sans-serif;
+  letter-spacing: -0.04em;
+}
+#projects h2 {
+  padding: 4px 0 24px;
+}
+#showProjects {
+  display: none;
+}
+#projects ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+#projects li + li {
+  border-top: 1px solid var(--edge);
+}
+#projects li a {
+  justify-content: start;
+  padding: 16px 0;
+  gap: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+#projects img {
+  flex-shrink: 0;
+}
+#projects li:first-child a {
+  padding-top: 0;
+}
+#projects small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font: 400 14px/20px DM, sans-serif;
+  color: var(--muted);
+  margin-top: 4px;
+  text-wrap: pretty;
+}
+.all-projects {
+  justify-content: start;
+  padding-block: 12px;
+  color: var(--sky);
+  font: 500 14px/20px DM, sans-serif;
+}
+.all-projects:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 footer {
   margin-top: 56px;
   border-top: 1px solid var(--edge);
@@ -637,6 +690,66 @@ li::marker {
 #release:hover {
   background: white;
 }
+/* Leave the full width for games when there are no other pinned repositories. */
+@media (min-width: 1151px) {
+  .with-projects .library-layout {
+    display: grid;
+    column-gap: 32px;
+    grid-template-columns: minmax(0, 1fr) 312px;
+  }
+  #projects {
+    grid-area: 1 / 2;
+    align-self: start;
+    margin-top: 36px;
+    padding-left: 28px;
+    border-left: 1px solid var(--edge);
+  }
+  .library-layout main {
+    grid-area: 1 / 1;
+  }
+  .library-layout footer {
+    grid-column: 1 / -1;
+  }
+  .with-projects #cards:not(.rows) .game {
+    container-type: inline-size;
+  }
+  @container (max-width: 272px) {
+    time::before {
+      content: none;
+    }
+  }
+}
+@media (min-width: 1151px) and (min-height: 820px) {
+  #projects {
+    position: sticky;
+    top: 24px;
+  }
+}
+@media (min-width: 1151px) and (max-width: 1359px) {
+  .with-projects .wrap {
+    width: 92%;
+  }
+  .with-projects .library-layout {
+    column-gap: 24px;
+    grid-template-columns: minmax(0, 1fr) 284px;
+  }
+  #projects {
+    padding-left: 20px;
+  }
+  #projects li a {
+    gap: 12px;
+  }
+}
+@media (min-width: 1151px) and (max-width: 1519px) {
+  .with-projects #cards:not(.rows) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1520px) and (max-width: 1799px) {
+  .with-projects .wrap {
+    width: 87%;
+  }
+}
 /* Large monitors show one extra column. */
 @media (min-width: 1800px) {
   .wrap {
@@ -651,6 +764,30 @@ li::marker {
   }
 }
 @media (max-width: 1150px) {
+  #projects {
+    border-bottom: 1px solid var(--edge);
+  }
+  #projects h2,
+  #showProjects[aria-expanded="false"] + #projectLinks {
+    display: none;
+  }
+  #showProjects {
+    display: flex;
+    width: 100%;
+    height: 52px;
+    font-size: 18px;
+    letter-spacing: -0.02em;
+    justify-content: space-between;
+  }
+  #showProjects[aria-expanded="true"] i {
+    transform: rotate(180deg);
+  }
+  #projects li:first-child a {
+    padding-top: 12px;
+  }
+  .all-projects {
+    padding-bottom: 20px;
+  }
   .wrap {
     width: 92%;
   }

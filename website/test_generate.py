@@ -181,15 +181,19 @@ class SyncTests(unittest.TestCase):
         readme.write_text(generate.render_readme(f"{START}\n{END}\n", games), encoding="utf-8")
         build = ["generate.py", "build", "--output", str(output)]
         with patch.object(generate, "CATALOG", catalog), patch.object(generate, "README", readme), \
-                patch.object(generate, "releases", return_value=[self.row]), patch("builtins.print"):
+                patch.object(generate, "releases", return_value=[self.row]), patch("builtins.print"), \
+                patch.object(generate, "pinned_projects", return_value=[]) as pins:
             with patch("sys.argv", build + ["--defer-pending"]):
                 generate.main()
             self.assertFalse((output / "games.js").exists())
             with patch("sys.argv", ["generate.py", "sync", "--run", str(self.run)]):
                 generate.main()
             self.assertEqual(generate.read_json(catalog), [game()])
+            pins.assert_not_called()
             with patch("sys.argv", build):
                 generate.main()
+            pins.assert_called_once_with()
+            self.assertNotIn("<!-- pinned projects -->", (output / "index.html").read_text(encoding="utf-8"))
             payload = (output / "games.js").read_text(encoding="utf-8")
             entry, = json.loads(payload.removeprefix("const games = ").strip().removesuffix(";"))
             self.assertEqual(entry["downloads"], 37)

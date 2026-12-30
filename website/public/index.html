@@ -84,55 +84,69 @@
         </div>
       </div>
     </section>
-    <main class="wrap" aria-labelledby="heading">
-      <div class="toolbar">
-        <h2 id="heading">Game library</h2>
-        <span id="count" aria-live="polite"></span>
-        <div class="options">
-          <label class="control sort">
-            <i data-i="sort"></i>
-            <select id="order" aria-label="Sort games">
-              <option value="popular">Most popular</option>
-              <option value="newest">Recently updated</option>
-              <option value="name">Name (A–Z)</option>
-            </select>
-            <i data-i="down"></i>
-          </label>
-          <div class="views">
-            <button id="grid" aria-label="Grid view" aria-pressed="true"><i data-i="grid"></i></button>
-            <button id="list" aria-label="List view" aria-pressed="false"><i data-i="list"></i></button>
+    <div class="wrap library-layout">
+      <aside id="projects" aria-label="My other projects" hidden>
+        <h2>My other projects</h2>
+        <button id="showProjects" aria-expanded="false" aria-controls="projectLinks">
+          My other projects <i data-i="down"></i>
+        </button>
+        <div id="projectLinks">
+          <ul><!-- pinned projects --></ul>
+          <a class="all-projects" href="https://github.com/p1xel8ted?tab=repositories">
+            <i data-i="github"></i> All my repositories <i data-i="external"></i>
+          </a>
+        </div>
+      </aside>
+      <main aria-labelledby="heading">
+        <div class="toolbar">
+          <h2 id="heading">Game library</h2>
+          <span id="count" aria-live="polite"></span>
+          <div class="options">
+            <label class="control sort">
+              <i data-i="sort"></i>
+              <select id="order" aria-label="Sort games">
+                <option value="popular">Most popular</option>
+                <option value="newest">Recently updated</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+              <i data-i="down"></i>
+            </label>
+            <div class="views">
+              <button id="grid" aria-label="Grid view" aria-pressed="true"><i data-i="grid"></i></button>
+              <button id="list" aria-label="List view" aria-pressed="false"><i data-i="list"></i></button>
+            </div>
           </div>
         </div>
-      </div>
-      <div id="cards">
-        <p>
-          <a href="https://github.com/p1xel8ted/UltrawideFixes#readme">Browse the game list on GitHub</a>
-        </p>
-      </div>
-      <template id="card">
-        <article>
-          <button class="game" aria-haspopup="dialog">
-            <img alt="" loading="lazy" decoding="async" />
-            <span class="copy">
-              <span class="name"></span>
-              <span class="info">
-                <span class="dl">
-                  <i data-i="download"></i>
-                  <span></span>
+        <div id="cards">
+          <p>
+            <a href="https://github.com/p1xel8ted/UltrawideFixes#readme">Browse the game list on GitHub</a>
+          </p>
+        </div>
+        <template id="card">
+          <article>
+            <button class="game" aria-haspopup="dialog">
+              <img alt="" loading="lazy" decoding="async" />
+              <span class="copy">
+                <span class="name"></span>
+                <span class="info">
+                  <span class="dl">
+                    <i data-i="download"></i>
+                    <span></span>
+                  </span>
+                  <time></time>
+                  <span class="retired" hidden>Retired</span>
                 </span>
-                <time></time>
-                <span class="retired" hidden>Retired</span>
               </span>
-            </span>
-          </button>
-          <button class="mark"><i data-i="bookmark"></i></button>
-        </article>
-      </template>
-      <div id="empty" hidden>
-        <h3></h3>
-        <p></p>
-        <button class="control" id="restore">Show all games</button>
-      </div>
+            </button>
+            <button class="mark"><i data-i="bookmark"></i></button>
+          </article>
+        </template>
+        <div id="empty" hidden>
+          <h3></h3>
+          <p></p>
+          <button class="control" id="restore">Show all games</button>
+        </div>
+      </main>
       <footer>
         <span>The Ultra-Wide Collection by p1xel8ted</span>
         <a href="https://github.com/p1xel8ted/UltrawideFixes/issues">Report an issue</a>
@@ -149,7 +163,7 @@
           permitted by law. Use them at your own risk.
         </p>
       </footer>
-    </main>
+    </div>
     <dialog id="detail" aria-labelledby="title">
       <div class="detailhead">
         <h2 id="title"></h2>

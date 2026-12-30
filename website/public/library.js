@@ -198,6 +198,15 @@ $("restore").onclick = () => {
 };
 $("all").onclick = () => mode(false);
 $("saved").onclick = () => mode(true);
+const projects = $("projects");
+if (projects?.querySelector("li")) {
+  document.body.classList.add("with-projects");
+  projects.hidden = false;
+  const toggle = $("showProjects");
+  toggle.onclick = () => {
+    toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+  };
+}
 for (const view of ["grid", "list"]) {
   $(view).onclick = () => {
     catalog.classList.toggle("rows", view === "list");

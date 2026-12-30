@@ -57,6 +57,21 @@ features and the public screenshots from release notes. Editing a release reques
 a fresh build from main. A refresh also runs every six hours and can be triggered
 with `gh workflow run collection.yml --ref main`.
 
+### My other projects
+
+Pin, unpin or reorder repositories on [the GitHub profile](https://github.com/p1xel8ted).
+Each site build reads the public repository pins in profile order, skips this collection
+and writes the links into the published HTML. Changes appear on the next build.
+Run the workflow manually to refresh sooner. No profile edits or extra credentials
+are needed during releases.
+
+New pins use their GitHub name, optional description and a folder icon.
+The optional labels and pixel icons in [projects.py](projects.py) customise the display
+without adding or reordering pins. If no other repositories are pinned or the lookup
+fails, the library gets the full width. A failed lookup logs a workflow warning.
+
+### Release checks
+
 If a release edit arrives during upload, the workflow waits for the catalog push by
 skipping the early deployment. An unexpected tag or changed package set fails a
 regular build and leaves the last deployment intact. Reconcile the specific release

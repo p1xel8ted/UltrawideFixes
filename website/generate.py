@@ -10,6 +10,7 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
+from projects import pinned_projects, render_projects
 from readme import REPOSITORY, render_readme
 
 HERE = Path(__file__).resolve().parent
@@ -248,6 +249,8 @@ def main():
         if not (output / "games.js").is_file() or output.resolve() == (HERE / "public").resolve():
             raise ValueError("Use a dedicated empty output directory")
     shutil.copytree(HERE / "public", output, dirs_exist_ok=True)
+    index = output / "index.html"
+    write_changed(index, render_projects(index.read_text(encoding="utf-8"), pinned_projects()))
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))
     (output / "games.js").write_text(f"const games = {payload};\n", encoding="utf-8")
     print(f"Built {len(library)} games, {len(set(g['tag'] for g in library))} public releases")
