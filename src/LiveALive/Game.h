@@ -60,8 +60,12 @@ static thread_local int battleIndex = -1, fieldIndex = -1;
 static thread_local int tutorialIndex = -1, fighterIndex = -1;
 static thread_local bool tutorial, opponents;
 static thread_local int nameIndex = -1, normalIndex = -1, shoutIndex = -1, thinkIndex = -1;
+// Prehistory and the Distant Future have their own bubbles.
+static thread_local int genshiNormalIndex = -1, genshiShoutIndex = -1, genshiThinkIndex = -1;
+static thread_local int miraiShoutIndex = -1, miraiThinkIndex = -1, sfIndex = -1, choiceIndex = -1;
 static thread_local int movieIndex = -1, armageddonIndex = -1, bestEndIndex = -1, burikiIndex = -1;
 static thread_local int creditsIndex = -1;
+static thread_local int encounterIndex = -1, circleIndex = -1;
 
 static bool FollowingPlayer(BYTE* actor)
 {
@@ -104,6 +108,13 @@ static bool Visible(BYTE* panel)
     return state == 0 || state == 3 || state == 4;
 }
 
+// Some widgets stay marked visible after the game takes them off the screen.
+static bool OnScreen(BYTE* panel)
+{
+    return panel && Found(inViewport) &&
+        reinterpret_cast<bool(*)(BYTE*)>(inViewport.at)(panel) && Visible(panel);
+}
+
 static void Layout(BYTE* obj, int width, const char* label)
 {
     if (!obj || !Found(rootWidget) || !Found(content) || !Found(setWidth)) return;
@@ -112,7 +123,7 @@ static void Layout(BYTE* obj, int width, const char* label)
     auto box = reinterpret_cast<BYTE*(*)(BYTE*)>(content.at)(root);
     if (!box || !Named(*reinterpret_cast<BYTE**>(box + 16), "SizeBox")) return;
     const float current = *reinterpret_cast<float*>(box + 0x130);
-    if (current == width || !(current >= 1920 && current <= 5760) ||
+    if (current == width || !(current > 0 && current <= 5760) ||
         *reinterpret_cast<float*>(box + 0x134) != 1080 || (box[0x150] & 3) != 3) return;
     reinterpret_cast<void(*)(BYTE*,float)>(setWidth.at)(box, float(width));
     Log("%s %.0f to %d, read back %.0f",label,current,width,*reinterpret_cast<float*>(box + 0x130));
@@ -151,6 +162,25 @@ static void MoveGuides(BYTE* panel, float inset, int depth = 0)
     }
 }
 
+// The game places the Speak prompt and enemy alerts from the left edge of its 1920 wide view.
+// Shift their canvases to where that view starts inside the wider HUD.
+static void MoveFieldIcons(BYTE* field, int width)
+{
+    if (!field || !Found(translate)) return;
+    const float x = (width - 1920) * .5f;
+    for (int offset : { 0x270, 0x278 })
+    {
+        BYTE* icons = *reinterpret_cast<BYTE**>(field + offset);
+        if (!icons || !Named(*reinterpret_cast<BYTE**>(icons + 16), "CanvasPanel") ||
+            (!Named(icons, "EnemyIcon") && !Named(icons, "InteractionIcon"))) continue;
+        const auto& current = *reinterpret_cast<const Translation*>(icons + 0x90);
+        if (current.x == x || current.y != 0) continue;
+        const float before = current.x;
+        reinterpret_cast<void(*)(BYTE*, Translation)>(translate.at)(icons, { x, 0 });
+        Log("%s offset %.0f to %.0f, read back %.0f.", offset == 0x270 ? "Enemy alert" : "Field prompt", before, x, current.x);
+    }
+}
+
 static void Event(BYTE* obj, BYTE* fn, void* args)
 {
     if (Named(obj, "WB_BattleMain_C")) { battleIndex = *reinterpret_cast<int*>(obj + 12); }
@@ -160,10 +190,19 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     else if (Named(obj, "WB_BestEndMovie_C")) bestEndIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_GoGoBurikiMovie_C")) burikiIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_RICCredit_Root_C")) creditsIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_Encount_C")) encounterIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_CircleWipe_C")) circleIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EnterName_PC_C")) nameIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Normal_C")) normalIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Shout_C")) shoutIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Think_C")) thinkIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Normal_Genshi_C")) genshiNormalIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Shout_Genshi_C")) genshiShoutIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Think_Genshi_C")) genshiThinkIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Shout_Mirai_C")) miraiShoutIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_Think_Mirai_C")) miraiThinkIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SpeechBubble_SF_C")) sfIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_ChoiceWindow_C")) choiceIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(fn, "OnOpeningWindow") || Named(fn, "OnClosingWindow"))
     {
         bool open = Named(fn, "OnOpeningWindow");
@@ -266,18 +305,13 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     static thread_local bool battle, picker, menu, field, fittedUI, movie;
     if (caller == scene.at || (Found(layer) && caller == layer.at))
     {
-        // Chapter videos fill their parent. The game keeps the widget alive and
-        // marked visible even after removing it from the viewport.
-        auto playingIn = [](BYTE* panel) {
-            return panel && Found(inViewport) &&
-                reinterpret_cast<bool(*)(BYTE*)>(inViewport.at)(panel) && Visible(panel);
-        };
+        // Chapter videos fill their parent.
         // The credits alternate between clips and a small live set in the same frame.
-        bool playing = playingIn(LivePanel(creditsIndex, "WB_RICCredit_Root_C")) ||
-            playingIn(LivePanel(movieIndex, "WB_EventMovie_C")) ||
-            playingIn(LivePanel(armageddonIndex, "WB_HarmagedonMovie_C")) ||
-            playingIn(LivePanel(bestEndIndex, "WB_BestEndMovie_C")) ||
-            playingIn(LivePanel(burikiIndex, "WB_GoGoBurikiMovie_C"));
+        bool playing = OnScreen(LivePanel(creditsIndex, "WB_RICCredit_Root_C")) ||
+            OnScreen(LivePanel(movieIndex, "WB_EventMovie_C")) ||
+            OnScreen(LivePanel(armageddonIndex, "WB_HarmagedonMovie_C")) ||
+            OnScreen(LivePanel(bestEndIndex, "WB_BestEndMovie_C")) ||
+            OnScreen(LivePanel(burikiIndex, "WB_GoGoBurikiMovie_C"));
         if (movie != playing)
         {
             movie = playing;
@@ -301,7 +335,14 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         bool fixed = Visible(LivePanel(nameIndex, "WB_EnterName_PC_C")) ||
             Visible(LivePanel(normalIndex, "WB_SpeechBubble_Normal_C")) ||
             Visible(LivePanel(shoutIndex, "WB_SpeechBubble_Shout_C")) ||
-            Visible(LivePanel(thinkIndex, "WB_SpeechBubble_Think_C"));
+            Visible(LivePanel(thinkIndex, "WB_SpeechBubble_Think_C")) ||
+            OnScreen(LivePanel(genshiNormalIndex, "WB_SpeechBubble_Normal_Genshi_C")) ||
+            OnScreen(LivePanel(genshiShoutIndex, "WB_SpeechBubble_Shout_Genshi_C")) ||
+            OnScreen(LivePanel(genshiThinkIndex, "WB_SpeechBubble_Think_Genshi_C")) ||
+            Visible(LivePanel(miraiShoutIndex, "WB_SpeechBubble_Shout_Mirai_C")) ||
+            Visible(LivePanel(miraiThinkIndex, "WB_SpeechBubble_Think_Mirai_C")) ||
+            Visible(LivePanel(sfIndex, "WB_SpeechBubble_SF_C")) ||
+            OnScreen(LivePanel(choiceIndex, "WB_ChoiceWindow_C"));
         if (fixed != fittedUI)
         {
             fittedUI = fixed;
@@ -353,7 +394,18 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         }
         int width = Settings::Width(settings.hud, available);
         Layout(LivePanel(battleIndex, "WB_BattleMain_C"), width, "Battle");
-        Layout(LivePanel(fieldIndex, "WB_FieldMainWidget_C"), width, "Field");
+        BYTE* fieldPanel = LivePanel(fieldIndex, "WB_FieldMainWidget_C");
+        Layout(fieldPanel, width, "Field");
+        MoveFieldIcons(fieldPanel, width);
+    }
+    // The battle and circle wipes cover the whole screen, whatever the HUD width.
+    if (Found(layer) && caller == layer.at)
+    {
+        // They are 1080 high and scaled to fit, so match the shape of the area they are drawn in.
+        const RECT area = data->fitted;
+        const int width = min(5760, int(1080.f * (area.right - area.left) / (area.bottom - area.top) + .5f));
+        Layout(LivePanel(encounterIndex, "WB_Encount_C"), width, "Battle wipe");
+        Layout(LivePanel(circleIndex, "WB_CircleWipe_C"), width, "Circle wipe");
     }
     if (caller != scene.at) return;
     // Extend the short dimension of a centred 16:9 camera. Leave deliberate crops alone.
