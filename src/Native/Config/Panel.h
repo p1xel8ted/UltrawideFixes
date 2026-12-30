@@ -6,6 +6,7 @@ namespace NativeConfig
 {
     #include <GameSettings.inc>
     using namespace ImGui;
+    constexpr char Website[] = "https://p1xel8ted.github.io/";
 
     struct Panel
     {
@@ -53,6 +54,7 @@ namespace NativeConfig
             c[ImGuiCol_Header] = c[ImGuiCol_ButtonActive] = {0.094f,0.31f,0.30f,1};
             c[ImGuiCol_HeaderHovered] = c[ImGuiCol_HeaderActive] = c[ImGuiCol_FrameBgActive] = {0.12f,0.37f,0.36f,1};
             c[ImGuiCol_SliderGrab] = c[ImGuiCol_NavCursor] = c[ImGuiCol_CheckMark] = accent;
+            c[ImGuiCol_TextLink] = accent;
             c[ImGuiCol_SliderGrabActive] = {0.78f,1,0.96f,1};
         }
 
@@ -121,13 +123,11 @@ namespace NativeConfig
             const auto& s = field.spec;
             PushID(&field);
             const float width = GetContentRegionAvail().x;
-            float controls = std::min(width * 0.43f, 214 * unit);
+            const float controls = s.kind == Kind::Boolean ? 75 * unit : std::min(width * 0.43f, 214 * unit);
             bool stack = CalcTextSize(s.label).x + controls + 14 * unit > width;
             AlignTextToFramePadding();
             TextWrapped("%s", s.label);
             if (!stack) SameLine(width - controls);
-            if (s.kind == Kind::Boolean && !stack)
-                SetCursorPosX(width - 75 * unit);
             control(field, stack ? width : controls);
             if (field.custom)
             {
@@ -204,6 +204,7 @@ namespace NativeConfig
             height = int(GetCursorScreenPos().y + GetScrollY() + 80*unit);
             EndChild();
             Separator();
+            const bool showMessage = !confirming;
             if (confirming)
             {
                 if (Button("Restore defaults")) { model.reset(); confirming = false; }
@@ -215,13 +216,22 @@ namespace NativeConfig
                 BeginDisabled(model.fields.empty());
                 if (Button("Reset all")) confirming = true;
                 EndDisabled();
-                SameLine();
-                PushFont(nullptr, 17*unit);
-                PushStyleColor(ImGuiCol_Text, model.error ? ImVec4{1,0.64f,0.54f,1} : muted);
-                TextWrapped("%s", model.message.empty() ? "Changes save automatically" : model.message.c_str());
-                PopStyleColor();
-                PopFont();
             }
+            SameLine();
+            PushFont(nullptr, 17*unit);
+            const char* address = "p1xel8ted.github.io";
+            const float linkX = GetCursorPosX() + GetContentRegionAvail().x - CalcTextSize(address).x;
+            if (showMessage)
+            {
+                PushStyleColor(ImGuiCol_Text, model.error ? ImVec4{1,0.64f,0.54f,1} : muted);
+                PushTextWrapPos(linkX - GetStyle().ItemSpacing.x);
+                TextUnformatted(model.message.empty() ? "Changes save automatically" : model.message.c_str());
+                PopTextWrapPos();
+                PopStyleColor();
+            }
+            SameLine(linkX);
+            TextLinkOpenURL(address, Website);
+            PopFont();
             if (IsKeyPressed(ImGuiKey_Escape, false) && !GetIO().WantTextInput &&
                 !IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
             {

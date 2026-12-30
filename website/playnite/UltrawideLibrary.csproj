@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net481</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <PlayniteDir Condition="'$(PlayniteDir)' == ''">$(LOCALAPPDATA)\Playnite</PlayniteDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Playnite.SDK" HintPath="$(PlayniteDir)\Playnite.SDK.dll" Private="false" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(PlayniteDir)\Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
+    <Reference Include="WindowsBase" />
+    <None Update="extension.yaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

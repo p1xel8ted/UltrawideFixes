@@ -65,8 +65,8 @@ LABELS = {
     "largerlayouts": "Enlarge DS screens",
     "skipsplash": "Skip startup logo",
     "removecutscenebars": "Remove cutscene bars",
-    "disablechromaticaberration": "Remove colour fringes",
-    "disablevignette": "Remove dark corners",
+    "disablechromaticaberration": "Remove colour fringes (chromatic aberration)",
+    "disablevignette": "Remove dark corners (vignette)",
     "disabledepthoffield": "Disable depth of field",
 }
 HINTS = {

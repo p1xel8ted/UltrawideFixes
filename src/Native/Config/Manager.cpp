@@ -3,9 +3,12 @@
 #include "../NativeDisplay.h"
 #include <atomic>
 #include <d3d11.h>
+#include <shellapi.h>
 #include <wrl/client.h>
 #include <backends/imgui_impl_win32.h>
 #include <backends/imgui_impl_dx11.h>
+
+#pragma comment(lib, "shell32.lib")
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -42,6 +45,11 @@ namespace NativeConfig
             if (SUCCEEDED(chain->GetParent(IID_PPV_ARGS(&factory))))
                 factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
             if (!CreateContext()) return false;
+            // The shared ImGui build has its default shell functions disabled.
+            GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, const char* url) {
+                return !strcmp(url, Website) &&
+                    reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", Website, nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+            };
             win32 = ImGui_ImplWin32_Init(window);
             dx = win32 && ImGui_ImplDX11_Init(device.Get(), context.Get());
             return dx && ImGui_ImplDX11_CreateDeviceObjects();

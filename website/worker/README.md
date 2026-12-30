@@ -1,7 +1,7 @@
 # Game requests
 
 Cloudflare serves the moderation dashboard at the Worker root and the public API
-at `/requests`. GitHub Pages still serves the game library. Only the Worker
+at `/requests`. GitHub Pages serves the collection of fixes. Only the Worker
 connects to D1. The browser loads Turnstile when someone votes or submits.
 
 ## Review submissions
@@ -50,6 +50,39 @@ The optional `DISCORD_WEBHOOK_URL` secret provides a dashboard link without
 buttons if the bot is unavailable. Each delivery attempt times out after eight
 seconds. Discord failures do not roll back requests. Check the moderation
 queue if delivery fails.
+
+## Private game library
+
+**My Games** in moderation lists imported titles by store. Review in Discord
+shows only the match for that request, in an ephemeral reply to the designated
+moderator. The notification, fallback webhook, public API and Pages contain no
+library data. The dashboard clears its lists and token on sign-out.
+
+Steam is the primary source. The Worker calls
+[GetOwnedGames](https://partner.steamgames.com/doc/webapi/IPlayerService#GetOwnedGames)
+daily at 18:17 UTC and when a moderator selects **Sync Steam**. The request
+excludes played free games. The Worker keeps titles, Steam app IDs, search
+keys and sync times. It discards playtime and other Steam metadata.
+Matching Steam app IDs take priority. Matching titles alone count as possible
+matches, including games on other stores. The list groups identical titles on
+the same store, preserving separate IDs for matching. A missing match only
+means that neither import found the game.
+
+Set `STEAM_LIBRARY` as a Worker secret containing a JSON object with string
+fields `key` and `steamId` for the moderator's own Steam Web API key and
+17-digit account ID. Send it on standard input to Wrangler. Never include it
+in a command argument, the Wrangler configuration, client assets or Git.
+Keep the daily trigger in the live Wrangler configuration. A failed, empty
+or incomplete Steam response leaves the last successful import in place.
+
+The [Playnite extension](../playnite) supplies other stores independently.
+It sends only names and store labels. Set a separate random `LIBRARY_SYNC_TOKEN`
+as a Worker secret for its write-only endpoint. Replacing one source leaves
+the other intact. Each upload supports up to 20,000 games. Playnite sends
+up to 500 entries per part. A new upload replaces any unfinished parts.
+Only the last part publishes the snapshot. The dashboard flags imports
+older than 48 hours. Check store sign-ins if a game is missing. Playnite
+can retain games even after access expires.
 
 ## Local checks
 

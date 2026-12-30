@@ -94,6 +94,19 @@ int main(int argc, char** argv)
         assert(!strcmp(field.value, "0"));
         assert(GetPrivateProfileIntW(L"Configuration manager", L"ShowDescriptions", 1, model.file.c_str()) == 0);
         key(ImGuiKey_Tab);
+        static int links = 0;
+        assert(GetPlatformIO().Platform_OpenInShellFn);
+        GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, const char* url) {
+            assert(!strcmp(url, "https://p1xel8ted.github.io/"));
+            ++links;
+            return true;
+        };
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Enter);
+        assert(links == 1 && !panel.confirming && !strcmp(field.value, "0"));
+        GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+        key(ImGuiKey_Tab);
+        GetIO().AddKeyEvent(ImGuiMod_Shift, false);
         key(ImGuiKey_Enter);
         assert(panel.confirming);
         key(ImGuiKey_Escape);

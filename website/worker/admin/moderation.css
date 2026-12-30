@@ -19,7 +19,7 @@ body {
 }
 .wrap { width: min(960px, 100% - 40px); margin-inline: auto; }
 header { border-bottom: 1px solid var(--edge); }
-header .wrap, .actions, #filters, .meta {
+header .wrap, .actions, #filters, #library-filters, .heading, .meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -35,7 +35,8 @@ header .wrap {
 svg, a, .pending { color: var(--sky); }
 main { padding-block: 40px; }
 h1, h2 { font-weight: 600; line-height: 1.2; margin: 0; }
-h1 { font-size: 32px; letter-spacing: -1px; margin-bottom: 24px; }
+.heading { justify-content: space-between; margin-bottom: 24px; }
+h1 { font-size: 32px; letter-spacing: -1px; }
 h2 { font-size: 20px; }
 #count, .votes, #help, .meta, #message { color: var(--muted); }
 #count { font-size: 20px; font-weight: 400; letter-spacing: 0; }
@@ -62,7 +63,7 @@ button.danger:hover { border-color: currentColor; }
 #login { max-width: 456px; }
 #token, #target { display: block; width: 100%; margin-top: 8px; }
 #help { font-size: 14px; margin: 8px 0 24px; }
-#search { flex: 1; }
+#search, #library-search { flex: 1; }
 #message:empty { margin: 0; }
 #requests { margin-top: 24px; }
 details { border-top: 1px solid var(--edge); }
@@ -88,11 +89,24 @@ summary::before {
 details[open] summary::before { transform: rotate(45deg); }
 summary bdi { font-size: 18px; font-weight: 600; }
 summary:hover bdi { color: var(--sky); }
+.ownership { display: block; font-size: 14px; color: var(--muted); }
+.ownership.exact { color: #88e2b1; }
+.ownership.possible, #sync .stale { color: #ffd082; }
 .votes { text-align: right; }
 .report { padding: 0 0 24px 28px; }
 .meta { gap: 8px 24px; font-size: 14px; }
 .problem, .fixes p { white-space: pre-wrap; max-width: 76ch; overflow-wrap: anywhere; }
 .actions { margin-top: 24px; }
+.sync-actions, #sync { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; }
+.sync-actions { justify-content: space-between; margin: 16px 0; row-gap: 12px; }
+#sync { font-size: 14px; color: var(--muted); }
+#sync:empty { display: none; }
+#steam-sync { color: var(--sky); }
+#games { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+#games th, #games td { border-bottom: 1px solid var(--edge); padding-block: 12px; }
+#games th { font-weight: 500; color: var(--muted); font-size: 14px; }
+#games th:last-child, #games td:last-child { width: 32%; padding-left: 16px; color: var(--muted); }
+#more { display: block; margin: 24px auto 0; }
 dialog {
   width: min(480px, 100% - 32px);
   background: var(--bg);
@@ -110,10 +124,12 @@ dialog::backdrop { background: #05080ed9; }
   header .wrap { font-size: 20px; }
   main { padding-block: 24px; }
   h1 { font-size: 26px; }
-  #search { flex-basis: 100%; }
-  #filter { flex: 1; }
+  #search, #library-search { flex-basis: 100%; }
+  #filter, #store { flex: 1; }
+  #games th:last-child, #games td:last-child { width: 40%; }
   summary { grid-template-columns: 12px 1fr auto; gap: 4px 12px; padding-block: 16px; }
-  summary bdi { grid-column: 2 / -1; font-size: 16px; }
+  .game { grid-column: 2 / -1; }
+  summary bdi { font-size: 16px; }
   .status { grid-column: 2; }
   .status, .votes { font-size: 14px; }
   .report { padding-left: 0; }

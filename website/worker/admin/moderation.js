@@ -3,6 +3,8 @@ const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", 
 const active = ["Requested", "Planned", "In progress"];
 let token = "";
 let requests = [];
+let games = [];
+let matchingGames = [];
 let pending;
 
 function message(text, error = false) {
@@ -32,8 +34,10 @@ function signOut() {
   $("confirm").close();
   clearConfirmation();
   $("requests").replaceChildren();
-  $("count").textContent = $("search").value = $("filter").value = $("token").value = "";
-  $("logout").hidden = $("filters").hidden = true;
+  clearLibrary();
+  showLibrary(false);
+  $("search").value = $("filter").value = $("token").value = "";
+  $("logout").hidden = $("filters").hidden = $("library-toggle").hidden = true;
   $("login").hidden = false;
   busy(false);
   message("");
@@ -42,6 +46,7 @@ function signOut() {
 
 function busy(value) {
   $("login").inert = $("requests").inert = $("filters").inert = value;
+  $("library-toggle").inert = $("library").inert = $("library-filters").inert = value;
 }
 
 async function run(task) {
@@ -54,7 +59,9 @@ async function run(task) {
     await task();
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (!$("login").hidden && error.status !== 401 && error.status !== 403) {
+    if (!$("library").hidden && error.status !== 401 && error.status !== 403) {
+      message("Could not load your games. Select Refresh to try again.", true);
+    } else if (!$("login").hidden && error.status !== 401 && error.status !== 403) {
       message(error.message, true);
     } else {
       signOut();
@@ -68,11 +75,11 @@ async function run(task) {
   }
 }
 
-async function api(path = "", method = "GET", body) {
+async function api(path, method = "GET", body) {
   const { signal } = pending;
   const headers = { Authorization: "Bearer " + token };
   if (body) headers["Content-Type"] = "application/json";
-  const response = await fetch("/admin/requests" + path, {
+  const response = await fetch("/admin" + path, {
     method, headers, signal, body: JSON.stringify(body), cache: "no-store", redirect: "error",
   });
   if (!response.ok) {
@@ -81,21 +88,25 @@ async function api(path = "", method = "GET", body) {
     error.status = response.status;
     throw error;
   }
+  if (path === "/library/steam") {
+    signal.throwIfAborted();
+    return;
+  }
   const data = path.endsWith("/screenshot") ? await response.blob() : await response.json();
   signal.throwIfAborted();
   return data;
 }
 
 async function refresh(note = "") {
-  requests = await api();
+  requests = await api("/requests");
   $("login").hidden = true;
-  $("logout").hidden = $("filters").hidden = false;
+  $("logout").hidden = $("filters").hidden = $("library-toggle").hidden = false;
   render(note);
 }
 
 function change(item, body) {
   run(async () => {
-    await api("/" + item.id, body ? "PATCH" : "DELETE", body);
+    await api("/requests/" + item.id, body ? "PATCH" : "DELETE", body);
     // A successful change must not leave stale actions available if the refresh fails.
     requests = [];
     $("requests").replaceChildren();
@@ -128,7 +139,7 @@ function confirmAction(item, targets) {
 }
 
 async function preview(item) {
-  const blob = await api("/" + item.id + "/screenshot");
+  const blob = await api("/requests/" + item.id + "/screenshot");
   if (blob.type !== "image/jpeg") throw new Error("Unsupported screenshot format.");
   $("caption").textContent = item.name;
   $("image").src = URL.createObjectURL(blob);
@@ -136,10 +147,26 @@ async function preview(item) {
   message("");
 }
 
+function stale(date) {
+  return Date.now() - Date.parse(date) > 48 * 60 * 60 * 1000;
+}
+
+function ownership(label, match) {
+  const names = { exact: "In your library", possible: "Possible match", missing: "Not found in library" };
+  if (!match?.syncedAt || !Object.hasOwn(names, match.status)) {
+    label.textContent = match?.syncedAt ? "Library unavailable" : "Library not synced";
+    return;
+  }
+  label.classList.add(match.status);
+  label.textContent = [names[match.status], ...match.stores].join(" · ");
+  if (stale(match.syncedAt)) label.textContent += " · Sync overdue";
+}
+
 function row(item) {
   const details = $("row").content.firstElementChild.cloneNode(true);
   const find = (selector) => details.querySelector(selector);
   find("summary bdi").textContent = item.name;
+  ownership(find(".ownership"), item.ownership);
   find(".votes").textContent = item.votes.toLocaleString() + (item.votes === 1 ? " vote" : " votes");
   find(".status").textContent = item.status;
   find(".status").classList.toggle("pending", item.status === "Pending");
@@ -182,10 +209,124 @@ function render(note = "") {
   const status = $("filter").value;
   const matches = requests.filter((item) =>
     (!status || item.status === status) && item.name.toLowerCase().includes(query));
-  $("count").textContent = matches.length;
+  $("count").textContent = matches.length.toLocaleString();
   $("requests").replaceChildren(...matches.map(row));
   message(note || (matches.length ? "" : requests.length ? "No matching requests." : "No requests yet."));
 }
+
+function showLibrary(show) {
+  $("library").hidden = $("library-filters").hidden = !show;
+  $("filters").hidden = $("requests").hidden = show;
+  $("title").textContent = show ? "My Games" : "Game requests";
+  $("library-toggle").textContent = show ? "Game requests" : "My Games";
+  $("count").textContent = "";
+}
+
+function clearLibrary() {
+  games = [];
+  matchingGames = [];
+  $("library-search").value = $("sync").textContent = "";
+  $("store").replaceChildren(new Option("All stores", ""));
+  $("games").tBodies[0].replaceChildren();
+  $("games").hidden = $("more").hidden = true;
+}
+
+function showSync(source, syncedAt) {
+  const label = document.createElement("span");
+  label.textContent = source + " · ";
+  if (!syncedAt) {
+    label.textContent += "Not synced";
+  } else {
+    const date = new Date(syncedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    label.textContent += "Last synced " + date;
+    if (stale(syncedAt)) {
+      label.className = "stale";
+      label.textContent += " · Sync overdue";
+    }
+  }
+  $("sync").append(label);
+}
+
+async function refreshLibrary() {
+  const store = $("store").value;
+  const search = $("library-search").value;
+  clearLibrary();
+  $("count").textContent = "";
+  $("library-search").disabled = $("store").disabled = true;
+  const library = await api("/library");
+  showSync("Steam", library.steamSyncedAt);
+  showSync("Playnite", library.playniteSyncedAt);
+  if (!library.steamSyncedAt && !library.playniteSyncedAt) {
+    message("No games synced yet. Select Sync Steam or update your library in Playnite to get started.");
+    return;
+  }
+  const { compare } = new Intl.Collator(undefined, { numeric: true });
+  games = library.games.sort((a, b) => compare(a.name, b.name) || compare(a.store, b.store));
+  const stores = new Set(games.map(game => game.store));
+  for (const name of Array.from(stores).sort()) $("store").add(new Option(name));
+  if (stores.has(store)) $("store").value = store;
+  $("library-search").value = search;
+  $("library-search").disabled = $("store").disabled = false;
+  filterGames();
+}
+
+function filterGames() {
+  const query = $("library-search").value.trim().toLowerCase();
+  const store = $("store").value;
+  matchingGames = games.filter(game => (!store || game.store === store) && game.name.toLowerCase().includes(query));
+  $("count").textContent = matchingGames.length.toLocaleString();
+  $("games").tBodies[0].replaceChildren();
+  $("games").hidden = !matchingGames.length;
+  message(matchingGames.length ? "" : games.length ? "No matching games." : "No games in your library.");
+  moreGames();
+}
+
+function moreGames() {
+  const body = $("games").tBodies[0];
+  const start = body.rows.length;
+  for (const game of matchingGames.slice(start, start + 100)) {
+    const row = body.insertRow();
+    const name = row.insertCell();
+    name.dir = "auto";
+    name.textContent = game.name;
+    row.insertCell().textContent = game.store;
+  }
+  $("more").hidden = body.rows.length >= matchingGames.length;
+  if (start) {
+    body.rows[start].tabIndex = -1;
+    body.rows[start].focus();
+  }
+}
+
+$("library-toggle").onclick = async () => {
+  const opening = $("library").hidden;
+  showLibrary(opening);
+  if (!opening) clearLibrary();
+  await run(opening ? refreshLibrary : refresh);
+  if (!token) return;
+  if (opening && $("library-search").disabled) $("library-refresh").focus();
+  else $(opening ? "library-search" : "search").focus();
+};
+$("library-refresh").onclick = async () => {
+  await run(refreshLibrary);
+  if (!$("library").hidden) $("library-refresh").focus();
+};
+$("steam-sync").onclick = async () => {
+  await run(async () => {
+    message("Syncing Steam…");
+    try {
+      await api("/library/steam", "POST");
+    } catch (error) {
+      if (error.status === 401 || error.status === 403 || error.name === "AbortError") throw error;
+      message("Could not sync Steam. Try again later.", true);
+      return;
+    }
+    await refreshLibrary();
+  });
+  if (!$("library").hidden) $("steam-sync").focus();
+};
+$("library-search").oninput = $("store").onchange = filterGames;
+$("more").onclick = moreGames;
 
 for (const status of statuses) $("filter").add(new Option(status));
 $("filter").onchange = $("search").oninput = () => render();

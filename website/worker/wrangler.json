@@ -4,6 +4,7 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "preview_urls": false,
+  "triggers": { "crons": ["17 18 * * *"] },
   "assets": { "directory": "./admin" },
   "vars": {
     "SITE_ORIGIN": "http://127.0.0.1:58648"

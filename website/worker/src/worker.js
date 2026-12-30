@@ -1,4 +1,5 @@
 import { handleInteraction, notifyDiscord } from "./discord.js";
+import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
 import { deleteScreenshot, getScreenshot, ScreenshotError } from "./screenshots.js";
 
 const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", "Closed"];
@@ -40,12 +41,12 @@ async function readBody(request, limit) {
   return new Blob(chunks);
 }
 
-async function body(request, multipart = false) {
+async function body(request, multipart = false, limit = multipart ? 32_768 : 8192) {
   const type = request.headers.get("Content-Type") || "";
   if (type.split(";")[0].toLowerCase() !== (multipart ? "multipart/form-data" : "application/json")) {
     throw new HttpError(415, "Unsupported submission format.");
   }
-  const payload = await readBody(request, multipart ? 32_768 : 8192);
+  const payload = await readBody(request, limit);
   try {
     const data = new Response(payload, { headers: { "Content-Type": type } });
     if (multipart) return await data.formData();
@@ -170,20 +171,44 @@ async function vote(request, env, id) {
   return Response.json({ votes: result.results[0].votes, voted });
 }
 
-async function moderate(request, env, url) {
-  const token = env.ADMIN_TOKEN;
+function authorize(request, token) {
   const auth = utf8.encode(request.headers.get("Authorization") || "");
   const expected = utf8.encode("Bearer " + token);
   if (!token || token.length < 32 || auth.length !== expected.length || !crypto.subtle.timingSafeEqual(auth, expected)) {
-    throw new HttpError(401, "Moderator authentication required.");
+    throw new HttpError(401, "Authentication required.");
+  }
+}
+
+async function moderate(request, env, url) {
+  const db = env.DB;
+  // The Playnite credential can only upload. It never grants access to reports or the library.
+  if (request.method === "PUT" && url.pathname === "/admin/library") {
+    authorize(request, env.LIBRARY_SYNC_TOKEN);
+    const upload = libraryPart(request.headers, await body(request, false, 1_048_576));
+    if (!upload) throw new HttpError(400, "Invalid library upload.");
+    if (!await saveLibraryPart(db, upload)) throw new HttpError(409, "Restart the library upload.");
+    return Response.json({ ok: true });
   }
 
-  const db = env.DB;
+  authorize(request, env.ADMIN_TOKEN);
+  if (request.method === "POST" && url.pathname === "/admin/library/steam") {
+    const config = steamConfig(env);
+    if (!config) throw new HttpError(503, "Steam is not configured.");
+    const count = await syncSteam(db, config);
+    if (!count) throw new HttpError(502, "Steam sync failed. The previous library is unchanged.");
+    return Response.json({ ok: true, count });
+  }
+  if (request.method === "GET" && url.pathname === "/admin/library") {
+    return Response.json(await readLibrary(db));
+  }
   if (request.method === "GET" && url.pathname === "/admin/requests") {
-    const { results } = await db.prepare(`SELECT id, name, store, resolution, anti_cheat AS antiCheat, problem, fixes, status, votes,
+    const { results } = await db.prepare(`SELECT id, name, store, store_key, resolution, anti_cheat AS antiCheat, problem, fixes, status, votes,
       created_at AS createdAt, screenshot IS NOT NULL AS screenshot
       FROM requests ORDER BY (status = 'Pending') DESC, id DESC`).all();
-    return Response.json(results.map(row => ({ ...row, screenshot: !!row.screenshot })));
+    const ownership = await lookupOwnership(db, results);
+    return Response.json(results.map(({ store_key, ...row }, i) => ({
+      ...row, screenshot: !!row.screenshot, ownership: ownership[i],
+    })));
   }
   const route = url.pathname.match(/^\/admin\/requests\/([1-9]\d*)(\/screenshot)?$/);
   const missing = new HttpError(404, "Request not found.");
@@ -245,6 +270,11 @@ async function route(request, env, url, ctx) {
 }
 
 export default {
+  async scheduled(_event, env) {
+    const config = steamConfig(env);
+    if (!config || !await syncSteam(env.DB, config)) throw new Error("Steam library sync failed.");
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
