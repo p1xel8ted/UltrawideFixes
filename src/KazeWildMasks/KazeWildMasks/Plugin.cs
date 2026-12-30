@@ -11,6 +11,7 @@ public class Plugin : BasePlugin
 
     internal static ManualLogSource Logger { get; private set; }
     internal static ConfigEntry<string> UiAspect { get; private set; }
+    internal static ConfigEntry<string> HudAspect { get; private set; }
     internal static ConfigEntry<bool> SkipSplashScreens { get; private set; }
     internal static ConfigEntry<bool> MonitorResolutionSet { get; private set; }
     private static ConfigEntry<string> FrameRateLimit { get; set; }
@@ -30,10 +31,31 @@ public class Plugin : BasePlugin
         Logger = Log;
 #if DEBUG
         ScreenDump.Start(this);
+        var monitorFile = Path.Combine(Paths.BepInExRootPath, "probe-monitor.txt");
+        if (File.Exists(monitorFile))
+        {
+            var size = File.ReadAllText(monitorFile).Trim().Split('x');
+            if (size.Length == 2 && int.TryParse(size[0], out var width) && int.TryParse(size[1], out var height) && width > 0 && height > 0)
+            {
+                Patches.TestMonitorWidth = width;
+                Patches.TestMonitorHeight = height;
+                Diagnostics.Info($"Testing monitor resolution {width}x{height}.");
+            }
+        }
 #endif
 
-        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("How wide the HUD is spread during levels. Auto puts it at the edges of the screen. Menus always stay in the middle.", new AcceptableValueList<string>(AvailableUiAspects())));
+        // The December test build labelled the HUD setting "UI Aspect".
+        var migrateHud = File.Exists(Config.ConfigFilePath) && !File.ReadLines(Config.ConfigFilePath)
+            .Any(line => line.StartsWith("HUD Aspect =", StringComparison.Ordinal));
+        UiAspect = Config.Bind("01. Display", "UI Aspect", "Auto", new ConfigDescription("Menu width. Auto uses the window width below 32:9 and centres menus at 16:9 on wider screens, including 32:9.", new AcceptableValueList<string>(AvailableUiAspects())));
+        HudAspect = Config.Bind("01. Display", "HUD Aspect", "Auto", new ConfigDescription("Width of the in-game HUD. Auto keeps counters at the screen edges.", new AcceptableValueList<string>(AvailableUiAspects())));
+        if (migrateHud && UiAspect.Value != "Auto")
+        {
+            HudAspect.Value = UiAspect.Value;
+            UiAspect.Value = "Auto";
+        }
         UiAspect.SettingChanged += (_, _) => Patches.UiAspectChanged();
+        HudAspect.SettingChanged += (_, _) => Patches.UiAspectChanged();
         Patches.UiAspectChanged();
 
         // The game has its own V-Sync option but holds 60 fps whenever that is off.
@@ -44,6 +66,8 @@ public class Plugin : BasePlugin
         SkipSplashScreens = Config.Bind("02. General", "Skip Splash Screens", true, "Skips the logos when the game starts.");
         MonitorResolutionSet = Config.Bind("99. Internal", "Monitor Resolution Set", false, "Set once the game has been switched to your monitor's resolution. Turn it off to have that done again on the next launch.");
 
+        Diagnostics.Start(this);
+        ClassInjector.RegisterTypeInIl2Cpp<Artwork>();
         ClassInjector.RegisterTypeInIl2Cpp<CanvasFit>();
 #if PROBE
         Probe.Install(this);
@@ -54,11 +78,13 @@ public class Plugin : BasePlugin
         }
 #endif
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
-        Logger.LogInfo($"Plugin {PluginName} is loaded!");
+        Diagnostics.Info($"{PluginName} is loaded.");
     }
 
     internal static void ApplyFrameRate()
     {
+        var before = Application.targetFrameRate;
         Application.targetFrameRate = int.TryParse(FrameRateLimit.Value, out var chosen) ? chosen : -1;
+        Diagnostics.Info($"Frame limit changed from {before} to {Application.targetFrameRate}. The game's VSync count is {QualitySettings.vSyncCount} and takes priority when enabled.");
     }
 }

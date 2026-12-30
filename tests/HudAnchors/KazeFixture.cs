@@ -7,7 +7,7 @@ namespace KazeWildMasks;
 
 public class Setting
 {
-    public string Value;
+    public string Value = "Auto";
     public event EventHandler SettingChanged;
     public void Select(string value)
     {
@@ -17,6 +17,8 @@ public class Setting
 }
 public class Log { public void LogWarning(string message) => throw new Exception(message); }
 public static class Time { public static float unscaledTime; }
+public static class Screen { public static int width = 3200, height = 900; }
+public static class Diagnostics { public static void Info(string message) {} }
 public static class Mathf
 {
     public static bool Approximately(float a, float b) => Math.Abs(a - b) < .00001f;
@@ -47,7 +49,8 @@ public class Graphic(RectTransform rect) : SceneObject
 public class RectMask2D : SceneObject { public bool enabled; }
 public class RectTransform : SceneObject
 {
-    public string name;
+    public string name = "";
+    public RectTransform root => this;
     public Rect rect;
     public Vector2 anchorMin, anchorMax, anchoredPosition, sizeDelta, pivot;
     public RectTransform gameObject => this;
@@ -133,7 +136,11 @@ public static class KazeFixture
         }
 
         Plugin.Subscribe();
-        Plugin.UiAspect.Select("16:9");
+        Plugin.SubscribeMenu();
+        Plugin.UiAspect.Select("Auto");
+        Plugin.HudAspect.Select("16:9");
+        var menu = new RectTransform { name = "SlotScreen", anchorMax = new(1, 1) };
+        root.children.Add(menu);
         foreach (var step in new[] { "first", "repeat" })
         {
             Tick();
@@ -142,15 +149,25 @@ public static class KazeFixture
             Verify($"{step} panel", new(panel.anchoredPosition.x, panel.sizeDelta.x), new(-1920, 3840));
         }
 
-        hud.anchorMax = new(.875f, .9f);
+        Verify("32:9 Auto", menu.anchorMin, new(.25f, 0));
+        Screen.width = 3198;
+        Tick();
+        Verify("below 32:9 Auto", menu.anchorMin, new(0, 0));
+        Screen.width = 3200;
         Plugin.UiAspect.Select("21:9");
         Tick();
-        Verify("UI Aspect left", hud.anchorMin, new(.171875f, 0));
-        Verify("UI Aspect right", hud.anchorMax, new(.74609375f, .9f), new(.828125f, .9f));
+        Verify("explicit menu", menu.anchorMin, new(.171875f, 0));
+        Verify("independent HUD", hud.anchorMin, new(.25f, 0));
         Plugin.UiAspect.Select("Auto");
+        hud.anchorMax = new(.875f, .9f);
+        Plugin.HudAspect.Select("21:9");
+        Tick();
+        Verify("HUD Aspect left", hud.anchorMin, new(.171875f, 0));
+        Verify("HUD Aspect right", hud.anchorMax, new(.74609375f, .9f), new(.828125f, .9f));
+        Plugin.HudAspect.Select("Auto");
         Tick();
         Verify("Auto right", hud.anchorMax, new(.875f, .9f), new(1, .9f));
-        Plugin.UiAspect.Select("16:9");
+        Plugin.HudAspect.Select("16:9");
         root.rect = new(2560, 1080);
         Tick();
         Verify("resized HUD", new(hud.anchorMin.x, hud.anchorMax.x), new(.125f, .78125f), new(.125f, .875f));
@@ -189,6 +206,21 @@ public static class KazeFixture
         Verify("restore Letters size", letters.sizeDelta, new(128, 33), new(100, 33));
         Verify("restore panel position", panel.anchoredPosition, new(-960, 45));
         Verify("restore panel width", panel.sizeDelta, new(4000, 77), new(1920, 77));
+        var shade = new RectTransform {
+            name = "PausedHud/AnimatedMenuBKG/Root/Bkg/BG",
+            sizeDelta = new(1920, 1080), anchorMin = new(.5f, .5f), anchorMax = new(.5f, .5f)
+        };
+        root.children.Add(shade);
+        root.rect = new(1920, 1200);
+        Tick();
+        Verify("pause shade tall", shade.sizeDelta, new(1920, 1200));
+        root.rect = new(5760, 1080);
+        Tick();
+        Verify("pause shade wide", shade.sizeDelta, new(5760, 1080));
+        shade.sizeDelta.y = 1100;
+        root.rect = new(1920, 1080);
+        Tick();
+        Verify("pause shade restore only owned axes", shade.sizeDelta, new(1920, 1100));
         Console.WriteLine($"Kaze {(selfTest ? "detector self-test" : "strict production check")}: {failures} failures");
         return failures == 0 ? 0 : 1;
     }

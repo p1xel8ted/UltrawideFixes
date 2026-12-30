@@ -1,7 +1,6 @@
 namespace KazeWildMasks;
 
-// Keeps one canvas looking right on a wide screen. Menu items stay in a 16:9 box in the middle, the level HUD
-// follows the UI Aspect setting, and flat panels that ran edge to edge on 16:9 are widened to reach the real edges.
+// Fit menu controls and the level HUD separately. Full-screen fades keep their own bounds.
 public class CanvasFit : MonoBehaviour
 {
     private const string Hud = "InGameHud";
@@ -14,9 +13,16 @@ public class CanvasFit : MonoBehaviour
     }
 
     private readonly Dictionary<int, (Change Left, Change Right)> _anchors = new();
-    private readonly Dictionary<int, (Change Position, Change Width)> _sizes = new();
+    private readonly Dictionary<int, (Change Position, Change Width, Change Height)> _sizes = new();
     private RectTransform _rect;
-    private float _width, _height, _hudAspect, _next;
+    private float _width, _height, _hudAspect, _menuAspect, _next;
+    private RectMask2D _hudMask;
+
+    private void OnDisable()
+    {
+        if (_rect) { PutBack(); }
+        _width = 0f;
+    }
 
     private void Awake()
     {
@@ -26,28 +32,46 @@ public class CanvasFit : MonoBehaviour
     // Screens switch on and off and the game adds items as it goes, so this looks again a few times a second.
     private void Update()
     {
-        if (Time.unscaledTime < _next) return;
-        _next = Time.unscaledTime + 0.25f;
-
         var width = _rect.rect.width;
         var height = _rect.rect.height;
         if (width <= 0f || height <= 0f) return;
+        if (_rect.name.Contains("sinai", StringComparison.OrdinalIgnoreCase) ||
+            _rect.root.name.StartsWith("UniverseLib", StringComparison.Ordinal))
+        {
+            if (_width > 0f) { OnDisable(); }
+            return;
+        }
+        var menu = Patches.MenuAspect;
+        if (menu == 0f && (long)Screen.width * 9 >= (long)Screen.height * 32) { menu = Patches.Native; }
 
         if (!Mathf.Approximately(width, _width) || !Mathf.Approximately(height, _height) ||
-            !Mathf.Approximately(Patches.HudAspect, _hudAspect))
+            !Mathf.Approximately(Patches.HudAspect, _hudAspect) || !Mathf.Approximately(menu, _menuAspect))
         {
             PutBack();
             _width = width;
             _height = height;
             _hudAspect = Patches.HudAspect;
+            _menuAspect = menu;
+            Diagnostics.Info($"Canvas {_rect.name} is {width:F0}x{height:F0}. Menu aspect is {menu:F3} and HUD aspect is {_hudAspect:F3} (0 uses the window).");
         }
+        else if (Time.unscaledTime < _next) return;
+        _next = Time.unscaledTime + 0.25f;
 
         var box = height * Patches.Native;
+        // This centred image has a fixed size even when the pause menu is open during a resize.
+        if (!Mathf.Approximately(width, box))
+        {
+            FitShade("PausedHud/AnimatedMenuBKG/Root/Bkg/BG", width, height);
+            FitShade("MapMenu/AnimatedMenuBKG/Root/Bkg/BG", width, height);
+            FitShade("AnimatedMenuBKG/Root/Bkg/BG", width, height);
+            FitShade("SlotScreen/ScreenLayout/BG", width, height);
+            FitShade("SlotScreen/GameModeSelection/BG", width, height);
+        }
         if (width <= box + 1f) return;
 
         for (var i = 0; i < _rect.childCount; i++)
         {
-            MoveIn(_rect.GetChild(i).TryCast<RectTransform>(), width, height, box);
+            MoveIn(_rect.GetChild(i).TryCast<RectTransform>(), width, height, menu > 0f ? Mathf.Min(width, height * menu) : width);
         }
 
         foreach (var graphic in GetComponentsInChildren<Graphic>(false))
@@ -59,11 +83,22 @@ public class CanvasFit : MonoBehaviour
         }
     }
 
+    private void FitShade(string path, float width, float height)
+    {
+        var panel = _rect.Find(path)?.TryCast<RectTransform>();
+        if (!panel || _sizes.ContainsKey(panel.GetInstanceID())) return;
+        var size = panel.sizeDelta;
+        _sizes[panel.GetInstanceID()] = (default, new(size.x, width), new(size.y, height));
+        panel.sizeDelta = new Vector2(width, height);
+        Diagnostics.Info($"Fitted {path} from {size} to {panel.sizeDelta}.");
+    }
+
     private void MoveIn(RectTransform child, float width, float height, float box)
     {
         if (!child || _anchors.ContainsKey(child.GetInstanceID())) return;
 
         // A picture stretched across the whole canvas is a backdrop, bar or fade. Those stay full width.
+        if (child.name is "AnimatedMenuBKG" or "InitialUiTransitionPlayer" or "DiamondTransition") return;
         if (child.anchorMax.x - child.anchorMin.x > 0.99f && child.GetComponent<Graphic>()) return;
 
         if (child.name == Hud)
@@ -72,13 +107,12 @@ public class CanvasFit : MonoBehaviour
             CentreLetters(child, height * Patches.Native);
 
             // The crystal counter hides just off the HUD's left edge, which is on screen when the HUD is narrower.
-            var mask = child.GetComponent<RectMask2D>();
-            if (!mask)
+            if (!_hudMask && !child.GetComponent<RectMask2D>())
             {
-                mask = child.gameObject.AddComponent<RectMask2D>();
+                _hudMask = child.gameObject.AddComponent<RectMask2D>();
             }
 
-            mask.enabled = box < width - 1f;
+            if (_hudMask) { _hudMask.enabled = box < width - 1f; }
         }
 
         FitAnchors(child, (1f - box / width) / 2f);
@@ -111,7 +145,7 @@ public class CanvasFit : MonoBehaviour
         var position = letters.anchoredPosition;
         var x = position.x - (0.5f - letters.anchorMin.x) * designWidth;
         FitAnchors(letters, 0.5f);
-        _sizes[id] = (new(position.x, x), default);
+        _sizes[id] = (new(position.x, x), default, default);
         if (position.x != x) letters.anchoredPosition = new Vector2(x, position.y);
     }
 
@@ -130,15 +164,16 @@ public class CanvasFit : MonoBehaviour
 
         var size = item.sizeDelta;
         var position = item.anchoredPosition;
-        var extra = (width - box) * item.rect.width / span;
+        var extra = (width - span) * item.rect.width / span;
         var x = position.x + (item.pivot.x - 0.5f) * extra;
-        _sizes[id] = (new(position.x, x), new(size.x, size.x + extra));
+        _sizes[id] = (new(position.x, x), new(size.x, size.x + extra), default);
         item.sizeDelta = new Vector2(size.x + extra, size.y);
         if (position.x != x) item.anchoredPosition = new Vector2(x, position.y);
     }
 
     private void PutBack()
     {
+        if (_hudMask) { _hudMask.enabled = false; }
         foreach (var item in GetComponentsInChildren<RectTransform>(true))
         {
             var id = item.GetInstanceID();
@@ -154,7 +189,11 @@ public class CanvasFit : MonoBehaviour
             {
                 var delta = item.sizeDelta;
                 var position = item.anchoredPosition;
-                if (size.Width.CanRestore(delta.x)) item.sizeDelta = new Vector2(size.Width.Original, delta.y);
+                if (size.Width.CanRestore(delta.x) || size.Height.CanRestore(delta.y))
+                {
+                    item.sizeDelta = new Vector2(size.Width.CanRestore(delta.x) ? size.Width.Original : delta.x,
+                        size.Height.CanRestore(delta.y) ? size.Height.Original : delta.y);
+                }
                 if (size.Position.CanRestore(position.x)) item.anchoredPosition = new Vector2(size.Position.Original, position.y);
             }
         }

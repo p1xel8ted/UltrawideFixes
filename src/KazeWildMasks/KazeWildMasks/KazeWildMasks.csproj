@@ -25,6 +25,9 @@
     </PropertyGroup>
 
     <Import Project="../../zip.target"/>
+    <ItemGroup>
+        <EmbeddedResource Include="assets\*.png"/>
+    </ItemGroup>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.755" IncludeAssets="compile"/>
