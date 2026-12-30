@@ -10,11 +10,13 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
+from downloads import read_history, total_downloads, validate_history, write_badges
 from projects import pinned_projects, render_projects
 from readme import REPOSITORY, render_readme
 
 HERE = Path(__file__).resolve().parent
 CATALOG = HERE / "games.json"
+HISTORY = HERE / "downloads.json"
 README = HERE.parent / "README.md"
 STEAM = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/"
 FIELDS = ("name", "tag", "engine", "loader", "steam", "cover", "hero", "artwork", "retired", "packages")
@@ -126,10 +128,13 @@ def public_releases(rows):
     return result
 
 
-def build_catalog(games, rows):
+def build_catalog(games, rows, history=None):
     validate(games)
     by_tag = public_releases(rows)
     tags = {g["tag"] for g in games}
+    if history is None:
+        history = {}
+    validate_history(history, tags)
     if tags != by_tag.keys():
         raise PendingRelease(f"Missing catalog entries: {sorted(by_tag.keys() - tags)}. "
                              f"Missing public releases: {sorted(tags - by_tag.keys())}")
@@ -137,6 +142,7 @@ def build_catalog(games, rows):
     for g in games:
         tag = g["tag"]
         row = by_tag[tag]
+        record = history.get(tag, {})
         assets = row["assets"]
         current = [a for a in assets if a["name"].startswith("01.")]
         if (sorted(a["id"] for a in current) != g["packages"]
@@ -148,7 +154,8 @@ def build_catalog(games, rows):
         artwork = g.get("artwork", True)
         result.append(dict(
             name=g["name"], tag=tag, engine=g["engine"], loader=g["loader"],
-            downloads=sum(a["download_count"] for a in assets),
+            downloads=total_downloads(assets, record),
+            approximate=record.get("approximate", False),
             updated=max((a["created_at"] for a in current), default=row["published_at"]),
             cover=g.get("cover", steam + "header.jpg" if steam else "") if artwork else "",
             hero=steam + "library_hero.jpg" if artwork and g.get("hero") else "",
@@ -238,7 +245,7 @@ def main():
     if original != rendered:
         raise ValueError("Stale README game index. Run python website/generate.py readme")
     try:
-        library = build_catalog(games, releases())
+        library = build_catalog(games, releases(), read_history(HISTORY))
     except PendingRelease as exc:
         if not args.defer_pending:
             raise
@@ -249,6 +256,7 @@ def main():
         if not (output / "games.js").is_file() or output.resolve() == (HERE / "public").resolve():
             raise ValueError("Use a dedicated empty output directory")
     shutil.copytree(HERE / "public", output, dirs_exist_ok=True)
+    write_badges(output, library)
     index = output / "index.html"
     write_changed(index, render_projects(index.read_text(encoding="utf-8"), pinned_projects()))
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))
