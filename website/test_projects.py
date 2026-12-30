@@ -56,15 +56,17 @@ class ProjectTests(unittest.TestCase):
     def test_profiles_are_available_without_pins(self):
         public = Path(__file__).parent / "public"
         page = projects.render_projects((public / "index.html").read_text(encoding="utf-8"), [])
+        profiles = page.split('<div id="profileLinks">', 1)[1].split("</div>", 1)[0]
         for icon, url in {
             "nexusmods": "https://www.nexusmods.com/profile/p1xel8ted/mods",
             "linktree": "https://linktr.ee/p1xel8ted",
+            "kofi": "https://ko-fi.com/F2F2DI3WA",
             "patreon": "https://www.patreon.com/p1xel8ted",
             "githubsponsors": "https://github.com/sponsors/p1xel8ted",
         }.items():
-            self.assertIn(f'href="{url}"', page)
+            self.assertIn(f'href="{url}" target="_blank" rel="noopener noreferrer"', profiles)
             asset = f"assets/profiles/{icon}.svg"
-            self.assertIn(f'src="{asset}"', page)
+            self.assertIn(f'src="{asset}"', profiles)
             self.assertTrue((public / asset).is_file())
 
     @patch("sys.stderr")

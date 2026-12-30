@@ -73,11 +73,11 @@ lookup logs a workflow warning.
 
 ### Find me elsewhere
 
-The profile links in [index.html](public/index.html) stay available independently
-of GitHub pins. The Nexus Mods link opens the Mods tab of the author profile.
-The Linktree, Patreon and GitHub Sponsors icons come from
-[Simple Icons](https://github.com/simple-icons/simple-icons). All four profile
-icons are served from [assets/profiles](public/assets/profiles).
+The profile links in [index.html](public/index.html) open in a new tab or window
+and stay available even when no GitHub projects are pinned. The Nexus Mods link
+opens the Mods tab of the author profile. The Linktree, Ko-fi, Patreon and
+GitHub Sponsors icons come from [Simple Icons](https://github.com/simple-icons/simple-icons).
+All profile icons are served from [assets/profiles](public/assets/profiles).
 
 ### Release checks
 
