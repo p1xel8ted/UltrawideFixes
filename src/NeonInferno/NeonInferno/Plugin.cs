@@ -7,7 +7,7 @@ public class Plugin : BaseUnityPlugin
 {
     private const string PluginGuid = "p1xel8ted.neoninferno.ultrawide";
     private const string PluginName = "Neon Inferno Ultra-Wide";
-    private const string PluginVersion = "0.1.0";
+    private const string PluginVersion = "0.1.1";
 
     private static readonly Dictionary<string, float> Ratios = new()
     {

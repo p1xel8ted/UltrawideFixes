@@ -122,10 +122,13 @@ internal static class Movement
             ObjectUtil.GetCameraBoundsCollider() is BoxCollider exterior && exterior.enabled && exterior.gameObject.activeInHierarchy)
         {
             var bounds = exterior.bounds;
-            float edge = side < 0 ? bounds.min.x : bounds.max.x;
+            // The last 88 pixels of the camera volume are behind the tower door.
+            // Keep the player in front of it until the walk into the lobby starts.
+            float right = follow.Attached ? bounds.max.x : bounds.max.x - 88f / 60f;
+            float edge = side < 0 ? bounds.min.x : right;
             if (Changed("bridge"))
             {
-                Plugin.Info($"Kept the exterior path from {bounds.min.x * 60f:F1} to {bounds.max.x * 60f:F1} pixels open across the moving bridges.");
+                Plugin.Info($"Kept the exterior path from {bounds.min.x * 60f:F1} to {right * 60f:F1} pixels open across the moving bridges.");
             }
             return Remember(side, Mathf.Clamp((edge - ObjectUtil.GetCameraX()) * side, original, View.Width / 120f));
         }
