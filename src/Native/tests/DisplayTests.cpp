@@ -91,6 +91,28 @@ static void resizeGeometry()
     }
 }
 
+static void resizeMenu()
+{
+    // Same item on a 1440x1080 menu with reference origin (10,20).
+    // Supply independent click positions so matching draw/input errors cannot cancel.
+    const Point item{370, 290};
+    const struct { Rect client; Point fittedClick, spanningClick; } cases[] = {
+        {{0,0,2560,1080}, {920,270}, {640,270}},
+        {{0,0,1200,1200}, {300,375}, {300,300}}
+    };
+    for (bool span : {false, true})
+    {
+        for (const auto& test : cases)
+        {
+            const Point click = span ? test.spanningClick : test.fittedClick;
+            const Frame frame = layout(test.client, test.client, click, {}, span);
+            check(frame.menu.toPixels(item), click.x, click.y);
+            check(frame.inputReference, item.x, item.y);
+        }
+    }
+    std::puts("PASS wide to tall menu draw and input (fit and span)");
+}
+
 static void geometry()
 {
     const Rect canvas{ 0, 0, 1920, 1080 };
@@ -383,6 +405,7 @@ int main()
 {
     geometry();
     resizeGeometry();
+    resizeMenu();
     mapBounds();
     projectedEffects();
     diagnostics();
