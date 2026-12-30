@@ -1,6 +1,7 @@
 #pragma once
 #include "Settings.h"
 #include "Widgets.h"
+#include "PostProcessing.h"
 #include "Layout.h"
 #include "OpenCode.h"
 #include "Intro.h"
@@ -15,7 +16,7 @@ static Target windowMode = { "window mode", "40 55 56 57 48 8B EC 48 83 EC 70 8B
 static Target sizes = { "resolution list", "40 53 41 54 41 57 48 83 EC 60 48 83 3D ? ? ? ? 00 45 8B E0 48 8B DA 4C 63 F9 0F 84" };
 static Target resizeList = { "list growth", "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC 20 48 63 DA 41 8B F0 48 8B F9 85 D2 74 ? 48 8B CB 33 D2 48 C1 E1 03" };
 static Target* const Targets[] = { &projection, &playerView, &viewCall, &nameTable, &windowMode, &sizes, &resizeList, &objects,
-    &canvas, &overlay, &rows, &sized, &wrapped, &scaled, &holder };
+    &canvas, &overlay, &rows, &sized, &wrapped, &scaled, &holder, &finishView, &finishCall };
 
 struct ViewInfo
 {
@@ -219,6 +220,7 @@ static Feature features[] =
     { "Intro skip", { &objects, &nameTable }, &InstallSkip, false, []() { return FindNames() && FindSkip(); } },
     { "Cutscene bars", { &projection }, [](const char* name) {
         return InstallFeature(name, { Detour(projection, &Calculate, &calculate) }); } },
+    { "Lens effects", { &finishView, &finishCall }, &InstallLensSettings },
     { "Gameplay view multiplier", { &playerView, &nameTable, &projection, &viewCall }, [](const char* name) {
         return InstallFeature(name, { Require("camera projection hook", calculate != nullptr),
             Require("player projection call", CallsTarget(viewCall, ProjectionOperand, projection)),
