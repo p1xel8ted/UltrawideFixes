@@ -6,16 +6,19 @@ static wchar_t ini[MAX_PATH];
 static constexpr wchar_t displaySection[] = L"01. Display";
 static constexpr wchar_t generalSection[] = L"02. General";
 static constexpr wchar_t cameraSection[] = L"03. Camera";
+static constexpr wchar_t effectsSection[] = L"04. Post-Processing";
 static constexpr const wchar_t* aspects[] = { L"Auto", L"16:9", L"21:9", L"32:9" };
 static constexpr float shapes[] = { 0, 16 / 9.f, 21 / 9.f, 32 / 9.f };
 
 // The size the game last drew its picture at. Menus are laid out on a second thread while loading.
 static std::atomic<int> screenWidth, screenHeight;
+static std::atomic<bool> lensInstalled;
 
 struct Settings
 {
     std::atomic<int> hud, ui, fov{100};
     std::atomic<bool> bars{true}, skip{true};
+    std::atomic<bool> disableFringe{false}, disableVignette{false};
 
     static int ReadAspect(const wchar_t* key)
     {
@@ -42,12 +45,17 @@ struct Settings
         const int h = ReadAspect(L"HUDAspect"), u = ReadAspect(L"UIAspect");
         const bool remove = GetPrivateProfileIntW(displaySection, L"RemoveCutsceneBars", 1, ini) != 0;
         const bool intro = GetPrivateProfileIntW(generalSection, L"SkipIntro", 1, ini) != 0;
-        if (!first && h == hud && u == ui && percent == fov && remove == bars && intro == skip) return;
+        const bool noFringe = GetPrivateProfileIntW(effectsSection, L"DisableChromaticAberration", 0, ini) != 0;
+        const bool noVignette = GetPrivateProfileIntW(effectsSection, L"DisableVignette", 0, ini) != 0;
+        if (!first && h == hud && u == ui && percent == fov && remove == bars && intro == skip &&
+            noFringe == disableFringe && noVignette == disableVignette) return;
         hud = h;
         ui = u;
         fov = percent;
         bars = remove;
         skip = intro;
+        disableFringe = noFringe;
+        disableVignette = noVignette;
         Log("Settings: HUD %ls, menus %ls, gameplay view %d%%, cutscene bars %s, intro skip %s.", aspects[h], aspects[u], percent,
             remove ? "removed" : "kept", intro ? "on" : "off");
     }
@@ -123,7 +131,8 @@ static LRESULT CALLBACK Shortcuts(int code, WPARAM operation, LPARAM data)
     const bool plus = key == VK_OEM_PLUS || key == VK_ADD, minus = key == VK_OEM_MINUS || key == VK_SUBTRACT;
     // With Num Lock off the keypad's 0 arrives as Insert without the extended bit.
     const bool reset = key == '0' || key == VK_NUMPAD0 || (key == VK_INSERT && !(msg.lParam & (1 << 24)));
-    if (key != 'U' && key != 'I' && !plus && !minus && !reset) return CallNextHookEx(nullptr, code, operation, data);
+    const bool effect = (key == 'J' || key == 'K') && lensInstalled;
+    if (key != 'U' && key != 'I' && !effect && !plus && !minus && !reset) return CallNextHookEx(nullptr, code, operation, data);
 
     settings.Read(true);
     BOOL saved;
@@ -132,6 +141,13 @@ static LRESULT CALLBACK Shortcuts(int code, WPARAM operation, LPARAM data)
         const bool menu = key == 'I';
         const int next = NextAspect(menu, menu ? settings.ui : settings.hud, screenWidth, screenHeight);
         saved = WritePrivateProfileStringW(displaySection, menu ? L"UIAspect" : L"HUDAspect", aspects[next], ini);
+    }
+    else if (effect)
+    {
+        const bool fringe = key == 'J';
+        const bool disabled = fringe ? settings.disableFringe.load() : settings.disableVignette.load();
+        saved = WritePrivateProfileStringW(effectsSection, fringe ? L"DisableChromaticAberration" : L"DisableVignette",
+            disabled ? L"0" : L"1", ini);
     }
     else
     {
@@ -155,5 +171,5 @@ static void StartShortcuts()
     started = true;
     const bool focus = SetWindowsHookExW(WH_CALLWNDPROC, FocusChanged, nullptr, GetCurrentThreadId()) != nullptr;
     const bool keys = SetWindowsHookExW(WH_GETMESSAGE, Shortcuts, nullptr, GetCurrentThreadId()) != nullptr;
-    Log("Right Ctrl shortcuts (U, I, plus, minus, 0): %s.", focus && keys ? "ready" : "could not be added");
+    Log("Right Ctrl shortcuts (U, I, J, K, plus, minus, 0): %s.", focus && keys ? "ready" : "could not be added");
 }
