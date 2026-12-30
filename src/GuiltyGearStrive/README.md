@@ -1,6 +1,7 @@
 # GUILTY GEAR -STRIVE-
 
-Edit `GuiltyGearStrive.Ultrawide.ini` beside the ASI in `RED\Binaries\Win64`.
+Press F5 in the game or edit `GuiltyGearStrive.Ultrawide.ini` beside the
+ASI in `RED\Binaries\Win64`. F5 or Escape closes the settings window.
 
 ```ini
 [General]

@@ -111,8 +111,6 @@ def describe(game, name, key):
             hint = "Auto uses the full screen. Choose a narrower ratio to bring the edges closer."
     if game == "BladesAndBattles" and name == "frameratelimit":
         hint = "Enter Unlimited or a frame rate. Turn off VSync in the game to use this limit."
-    if game == "GuiltyGearStrive" and name == "widewalkarea":
-        hint = "Experimental. Only applies to offline Training entered from the main menu."
     return label, hint
 
 
