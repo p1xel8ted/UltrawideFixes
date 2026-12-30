@@ -50,9 +50,9 @@ collection from this project's Pages deployment. It reads the body of
 from the same directory. Keep those paths stable or update the homepage too.
 Only direct browser visits to the old project page redirect to the root.
 Both addresses use the same origin and the same saved games.
-All links open in a new tab or window by default. Keep `target="_blank"` on
+Links open in a new tab or window by default. Keep `target="_blank"` on
 the `<base>` element in both pages because the homepage loads only the body
-of the collection.
+of the collection. Use `target="_self"` for jumps within the page, like Back to top.
 
 The build reads all pages of public releases. It counts archived downloads too, but
 takes the update date from the newest current `01.` file. It extracts up to four short

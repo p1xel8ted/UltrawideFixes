@@ -54,7 +54,7 @@ class ProjectTests(unittest.TestCase):
         for icon in {"generic"} | {icon for _, icon in projects.LABELS.values()}:
             self.assertTrue((icons / f"{icon}.svg").is_file(), icon)
 
-    def test_all_links_open_in_a_new_tab(self):
+    def test_in_page_links_stay_in_the_current_tab(self):
         page = (Path(__file__).parent / "public" / "index.html").read_text(encoding="utf-8")
         targets = []
         links = []
@@ -69,8 +69,10 @@ class ProjectTests(unittest.TestCase):
         LinkParser().feed(projects.render_projects(page, [repo("other/New-Project")]))
         self.assertEqual(targets, ["_blank"])
         self.assertTrue(any(link.get("id") == "release" for link in links))
+        self.assertTrue(any(link.get("href") == "#top" for link in links))
         for link in links:
-            self.assertEqual(link.get("target", targets[0]), "_blank", link)
+            expected = "_self" if link.get("href", "").startswith("#") else "_blank"
+            self.assertEqual(link.get("target", targets[0]), expected, link)
 
     def test_profiles_are_available_without_pins(self):
         public = Path(__file__).parent / "public"
