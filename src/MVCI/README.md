@@ -39,12 +39,15 @@ to request VSync or `0` to turn it off. Changes apply when saved.
 Unsupported settings use game timing. Old INIs can still use `TrainingFPS`
 and `TrainingVSync` until the corresponding Battle setting is present.
 
-The battle runs at 60 steps per second. The fix draws fighter positions
-and camera movement between steps. It leaves hit detection, individual
-animation poses and projectile positions to the game. This can display a
-fighter up to one battle step behind the simulation. Use the default off
-setting for frame-by-frame practice. Sustained performance below 60 FPS
-can still slow the fight.
+The battle runs at 60 steps per second. The fix draws intermediate camera
+positions, fighter movements and poses, projectile travel and moving
+particles between steps. It uses shared rendering paths across the roster.
+Some effects, such as flashes and texture changes, can still step. The
+game controls hit detection, damage and the timing of attacks.
+
+The picture can trail the fight by up to one battle step (about 17 ms).
+Leave interpolation off for frame-by-frame practice. Sustained performance
+below 60 FPS can still slow the fight.
 
 ## Checking movement
 
@@ -61,5 +64,7 @@ Check the reset, the new partner's position and the CPU's response.
 
 For interpolation, compare the same offline fight at stock and higher
 rates. Check the round clock, CPU attacks and damage, pause, rematch and
-return to the menu. Inspect consecutive frames during movement to confirm
-that the extra renders show intermediate positions.
+return to the menu. Inspect consecutive frames of a standing punch and
+a projectile in flight. Check the attacker's hand, the projectile and
+the impact particles separately. Compare the hit frame and damage with
+interpolation off.

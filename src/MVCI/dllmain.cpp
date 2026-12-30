@@ -62,10 +62,17 @@ static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
 
+#include "Pose.h"
 #include "Interpolation.h"
 static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors,
     &FightStep, &FlowInstance, &LocalMode, &Replay, &OnlineReplay, &Spectator, &CameraDefaults, &FighterEdge,
     &BattleSettings, &TeamCPU, &AutoMatch,
+    &Pose::Skin, &Pose::Upload, &Pose::Bones, &Pose::Bind, &Pose::Dirty,
+    &Interpolation::Emitters::Projectile, &Interpolation::Emitters::Effect,
+    &Interpolation::Hud::Place, &Interpolation::Hud::Call,
+    &Interpolation::Particles::Tick, &Interpolation::Particles::Copy, &Interpolation::Particles::Layout,
+    &Interpolation::Particles::Sprite, &Interpolation::Particles::SpriteCall,
+    &Interpolation::Particles::Mesh, &Interpolation::Particles::MeshCall,
     &Interpolation::Rate, &Interpolation::Tick, &Interpolation::Present, &Interpolation::Visual, &Interpolation::Motion, &Interpolation::Player,
     &Interpolation::Mesh, &Interpolation::Render, &Interpolation::Submit, &Interpolation::Dirty, &Interpolation::Limiter };
 

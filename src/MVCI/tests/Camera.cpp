@@ -2,6 +2,10 @@
 #include "../dllmain.cpp"
 #include <cassert>
 #include <cstring>
+#include "Pose.h"
+#include "Emitters.h"
+#include "Particles.h"
+#include "Hud.h"
 
 alignas(16) static BYTE view[128];
 static BYTE gameView[sizeof view];
@@ -430,6 +434,10 @@ int main()
     CheckInterpolationSettings();
     CheckInterpolationModes();
     CheckVisualCall();
+    CheckPose();
+    CheckEmitters();
+    CheckParticles();
+    CheckHud();
     g_viewPoint = GameCamera;
     Check(0, 0, 40, true, false, 40);
     Check(1920, 1080, 40, true, false, 40);

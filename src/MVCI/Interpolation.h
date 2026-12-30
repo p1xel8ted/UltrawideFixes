@@ -105,23 +105,24 @@ struct Array
     }
 };
 
-struct Offset { BYTE* mesh; Position delta; };
+enum class Kind { Fighter, Projectile, Effect };
+struct Offset { BYTE* mesh; Position delta; Kind kind; };
 struct Frame
 {
-    Offset entries[6*17];
+    Offset entries[6*17+256];
     int count;
-    void Add(BYTE* mesh,Position delta)
+    void Add(BYTE* mesh,Position delta,Kind kind=Kind::Fighter)
     {
         if (!mesh || (uintptr_t(mesh)&7) || count>=_countof(entries)) return;
         for (int i=0; i<count; ++i) if (entries[i].mesh==mesh) return;
-        entries[count++] = {mesh,delta};
+        entries[count++] = {mesh,delta,kind};
     }
 };
 
 static SRWLOCK frameLock = SRWLOCK_INIT;
 static Frame frame;
 static std::atomic<bool> drawing{false};
-static std::atomic<unsigned> adjusted{0};
+static std::atomic<unsigned> adjusted{0}, shots{0}, effects{0};
 
 // Only the copy returned to FScene::UpdatePrimitiveTransform moves. Never
 // alter a component, the simulation snapshot or a collision transform.
@@ -136,7 +137,9 @@ static float* RenderHook(BYTE* component, float* matrix)
         if (item.mesh==component)
         {
             item.delta.Add(out+12);
-            ++adjusted;
+            if (item.kind==Kind::Projectile) ++shots;
+            else if (item.kind==Kind::Effect) ++effects;
+            else ++adjusted;
             break;
         }
     }
@@ -162,6 +165,8 @@ static bool Queue(BYTE* mesh)
     return true;
 }
 
+#include "Particles.h"
+#include "Emitters.h"
 static Track fighters[6], camera, rotation;
 static Clock clock;
 static BYTE* actor;
@@ -170,6 +175,7 @@ static int stepNumber = -1;
 static bool sampleCamera, smooth, seen;
 static int running = -1;
 static int activeMode;
+#include "Hud.h"
 
 static void Publish(const Frame& next)
 {
@@ -183,7 +189,12 @@ static void Reset()
 {
     if (running<0) return;
     sync.store(-1);
+    Pose::Reset();
+    Hud::Reset();
+    Particles::Reset();
+    Emitters::Reset();
     Publish({});
+    Log("Interpolation adjusted %u projectile and %u effect render transforms", shots.exchange(0),effects.exchange(0));
     Log("Battle interpolation off. Restored game timing. Adjusted %u mesh submissions", adjusted.exchange(0));
     activeMode = 0;
     actor = owner = nullptr;
@@ -201,6 +212,7 @@ static void UpdateMeshes(bool advance, bool blend)
     BYTE* visual = *manager;
     Array motions = visual && !(uintptr_t(visual)&7) && !(visual[0x148]&4) ? Field<Array>(visual,0x3B0) : Array{};
     Frame next{};
+    Pose::Frame poses(stepNumber,clock.Fraction());
     for (int i=0; i<6; ++i)
     {
         Track& f = fighters[i];
@@ -216,18 +228,25 @@ static void UpdateMeshes(bool advance, bool blend)
         BYTE* p = players+i*0xE8;
         Position pos = Field<Position>(mesh,0x1A0);
         bool wasMoving = f.owner==mesh && (f.before-f.current).Moving();
+        bool snapped = f.owner==mesh && !(pos-f.current).Within(55.f);
         Position offset{};
         // The final byte after IsActive is zero even for both live fighters.
         // Follow visible meshes, including the incoming partner during a tag.
-        if (blend && p[0x28] && !p[0x29] && !p[0x2A] && !p[0x2C] && !p[0x2E] && pos.Within(5000.f))
+        bool eligible=blend && p[0x28] && !p[0x29] && !p[0x2A] && !p[0x2C] && !p[0x2E] && pos.Within(5000.f);
+        if (eligible)
             offset = f.Sample(mesh,pos,advance,clock.Fraction());
         else f = {};
-        if (!wasMoving && !offset.Moving()) continue;
+        // A stationary fighter can still be punching or breathing.
         // Queue the unmodified final position too, including when disabled
         // between two simulation steps.
         auto part = [&](BYTE* component) {
             if (!component || (uintptr_t(component)&7)) return;
-            if (Queue(component) && offset.Moving()) next.Add(component,offset);
+            poses.Add(component,eligible && !snapped,i);
+            if (offset.Moving())
+            {
+                if (Queue(component)) next.Add(component,offset);
+            }
+            else if (wasMoving) Queue(component);
         };
         part(mesh);
         Array extra = Field<Array>(motion,0x588);
@@ -235,6 +254,10 @@ static void UpdateMeshes(bool advance, bool blend)
             for (int j=0; j<extra.count; ++j)
                 if (extra.items[j]!=mesh) part(extra.items[j]);
     }
+    Particles::Begin(stepNumber,clock.Fraction());
+    Emitters::Update(next,visual,advance,blend,clock.Fraction());
+    Particles::Publish();
+    Pose::Publish(poses);
     Publish(next);
 }
 
@@ -244,7 +267,8 @@ static void StopBattle()
     // A local fight can enter standby without changing scenes. Re-submit
     // the last moving meshes at their real positions while still in it.
     BYTE* flow = *gameFlow;
-    if (drawing.load() && owner==*battleOwner && flow && !(uintptr_t(flow)&7) && flow[0xB9]==activeMode)
+    if ((drawing.load() || Pose::Active() || Particles::active.load()) &&
+        owner==*battleOwner && flow && !(uintptr_t(flow)&7) && flow[0xB9]==activeMode)
         UpdateMeshes(false,false);
     Reset();
 }
@@ -255,6 +279,11 @@ static void View(BYTE* player, BYTE* view, int stereo, bool flat)
     Position at = Field<Position>(view,0);
     Position angles = Field<Position>(view,12);
     if (!at.Within(10000.f) || !angles.Within(360.f)) { camera=rotation={}; return; }
+    if (Hud::ApplyView(view,at,angles))
+    {
+        camera=rotation={};
+        return;
+    }
     // A snap or angle wrap starts a new view. The projection and the camera
     // output query both get the same pitch, yaw and roll within the frame.
     if (!(angles-rotation.current).Within(10.f) || !(at-camera.current).Within(55.f))
@@ -340,6 +369,7 @@ static void TickHook(BYTE* self, float dt)
     smooth = continuous && battle[0x1C]==1 && !battle[0x1D] && !battle[0x1E] && !battle[0x1AE];
     if (!smooth) camera=rotation={};
     sampleCamera=advance;
+    Hud::Begin(advance,smooth,clock.Fraction());
     UpdateMeshes(advance,smooth);
 }
 
@@ -347,15 +377,22 @@ static void Install()
 {
     manager=(BYTE**)AddressIn(Visual,12,sizeof(BYTE*));
     players=AddressIn(Player,10,6*0xE8);
-    InstallFeature("Battle interpolation", {
+    if (InstallFeature("Battle interpolation", {
         Require("battle and mode owners", gameFlow && battleOwner && (BYTE*)battleOwner==AddressIn(FightStep,28,sizeof(BYTE*))),
         Require("battle settings", gameSettings != nullptr),
         Require(LocalMode),Require(Spectator),Require(Replay),Require(OnlineReplay),
         Require("visual manager and snapshots", manager && players && (BYTE*)manager==players+0x6A8),
         Require("visual update call", CallsTarget(Visual,17,Motion)),
+        Require("HUD placement call", CallsTarget(Hud::Call,15,Hud::Place)),
+        Detour(Hud::Place,&Hud::PlaceHook,&Hud::place),
         Require(Mesh), Require(Submit), Require(Dirty), Require(Limiter),
         Detour(Render,&RenderHook,&renderMatrix), Detour(Present,&PresentHook,&present),
         Detour(Rate,&RateHook,&engineRate), Detour(Tick,&TickHook,&battleTick)
-    });
+    }))
+    {
+        Pose::Install();
+        Particles::Install();
+        Emitters::Install();
+    }
 }
 }
