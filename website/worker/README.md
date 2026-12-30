@@ -21,6 +21,23 @@ The Worker limits a network address to 5 submissions and 120 vote changes per
 hour using an hourly hash. Repeated names and store links are checked on the
 server, including Steam app IDs.
 
+## Discord notifications
+
+To enable alerts, create a webhook in a private Discord channel. From this
+directory run `npx wrangler secret put DISCORD_WEBHOOK_URL -c wrangler.live.json`
+and paste its URL at the secret prompt. Keep the URL out of Git, Pages and
+local test settings. Anyone with the URL can post to the channel.
+
+After D1 saves a new request and its first vote, the Worker posts the game
+name, resolution, anti-cheat answer and a link to the moderation dashboard.
+The title opens the dashboard. Report text, screenshots and store links stay
+out of Discord. Votes, duplicates and status changes send no alerts.
+
+Delivery runs in the background with an eight-second timeout and no retries.
+Check the moderation queue if Discord is unavailable. A failed delivery logs
+the request number and HTTP status when available. Removing the secret turns
+off alerts without disabling submissions.
+
 ## Local checks
 
 Use Node 24 or newer. In this directory run `npm ci`, `npm test` and

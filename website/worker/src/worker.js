@@ -1,3 +1,4 @@
+import { notifyDiscord } from "./discord.js";
 import { deleteScreenshot, getScreenshot, saveScreenshot, ScreenshotError, uploadsEnabled } from "./screenshots.js";
 
 const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", "Closed"];
@@ -105,7 +106,7 @@ function storeLink(value) {
 
 const duplicate = () => new HttpError(409, "That game has already been submitted.");
 
-async function submit(request, env) {
+async function submit(request, env, ctx) {
   const form = await body(request, true);
   for (const [key, value] of form) {
     if (key !== "screenshot" && typeof value !== "string") throw new HttpError(400, "Unexpected file.");
@@ -129,6 +130,7 @@ async function submit(request, env) {
   if (existing) throw duplicate();
 
   const key = await saveScreenshot(env, form);
+  let id;
   try {
     // Both writes commit together. Unique indexes also catch simultaneous requests.
     const [created] = await db.batch([
@@ -138,11 +140,18 @@ async function submit(request, env) {
       db.prepare(`INSERT INTO votes (request_id, voter)
         SELECT id, ? FROM requests WHERE name_key = ? AND status = 'Pending'`).bind(voter, nameKey),
     ]);
-    return Response.json({ id: created.results[0].id, status: "Pending" }, { status: 201 });
+    id = created.results[0].id;
   } catch (error) {
     await deleteScreenshot(env, key);
     throw error;
   }
+
+  if (env.DISCORD_WEBHOOK_URL) {
+    ctx.waitUntil(notifyDiscord(env.DISCORD_WEBHOOK_URL, {
+      id, name, resolution, antiCheat, dashboard: new URL("/", request.url).href,
+    }));
+  }
+  return Response.json({ id, status: "Pending" }, { status: 201 });
 }
 
 async function vote(request, env, id) {
@@ -218,7 +227,7 @@ async function moderate(request, env, url) {
   return Response.json({ ok: true });
 }
 
-async function route(request, env, url) {
+async function route(request, env, url, ctx) {
   if (url.pathname.startsWith("/admin/")) return moderate(request, env, url);
   if (url.pathname === "/requests") {
     if (request.method === "GET") {
@@ -226,7 +235,7 @@ async function route(request, env, url) {
         WHERE status NOT IN ('Pending', 'Closed') ORDER BY votes DESC, id`).all();
       return Response.json({ requests: results, uploads: await uploadsEnabled(env) });
     }
-    if (request.method === "POST") return submit(request, env);
+    if (request.method === "POST") return submit(request, env, ctx);
   }
   const match = url.pathname.match(/^\/requests\/([1-9]\d*)\/vote$/);
   if (match && request.method === "POST") return vote(request, env, Number(match[1]));
@@ -234,7 +243,7 @@ async function route(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
     const publicSite = !url.pathname.startsWith("/admin/") && origin === env.SITE_ORIGIN;
@@ -243,7 +252,7 @@ export default {
     }
     let response;
     try {
-      response = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await route(request, env, url);
+      response = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await route(request, env, url, ctx);
     } catch (error) {
       if (/UNIQUE constraint failed: requests\.(name_key|store_key)/.test(error.message)) error = duplicate();
       if (error instanceof HttpError || error instanceof ScreenshotError) {

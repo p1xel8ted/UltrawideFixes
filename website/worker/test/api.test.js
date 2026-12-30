@@ -6,6 +6,7 @@ import { unstable_splitSqlQuery } from "wrangler";
 
 const api = "https://requests.example";
 const site = "https://collection.example";
+const webhook = "https://discord.com/api/webhooks/123456789012345678/" + "test-only_".repeat(7);
 const moderator = crypto.randomUUID();
 const authorization = "Bearer " + moderator;
 const voter = crypto.randomUUID();
@@ -17,16 +18,22 @@ const example = {
   antiCheat: "No", problem: "Zoomed in.", token: "request", voter,
 };
 
-async function setup(t) {
+async function setup(t, discordStatus) {
+  const messages = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
-    modules: ["src/worker.js", "src/screenshots.js"].map(path => ({ type: "ESModule", path })),
+    modules: ["src/worker.js", "src/screenshots.js", "src/discord.js"].map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
     bindings: {
       SITE_ORIGIN: site, TURNSTILE_SECRET: crypto.randomUUID(), ADMIN_TOKEN: moderator, D1_SCREENSHOTS: "true",
+      ...(discordStatus && { DISCORD_WEBHOOK_URL: webhook }),
     },
     async outboundService(request) {
+      if (new URL(request.url).hostname === "discord.com") {
+        messages.push({ url: request.url, method: request.method, body: await request.json() });
+        return Response.json({}, { status: discordStatus });
+      }
       assert.equal(request.url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
       const token = new URLSearchParams(await request.text()).get("response");
       return Response.json({
@@ -65,8 +72,40 @@ async function setup(t) {
       body: JSON.stringify(data),
     }, status);
   }
-  return { mf, db, call, submit, vote, moderate };
+  return { mf, db, call, submit, vote, moderate, messages };
 }
+
+test("Discord gets one private summary per new request, without mentions or report details", async (t) => {
+  const { submit, vote, moderate, messages } = await setup(t, 200);
+  const fixes = "Private notes on a fix";
+  const antiCheat = "Only in multiplayer";
+  const { id } = await submit({ fixes, antiCheat });
+  await t.waitFor(() => assert.equal(messages.length, 1));
+  const [{ url, method, body }] = messages;
+  assert.equal(url, webhook + "?wait=true");
+  assert.equal(method, "POST");
+  assert.deepEqual(body.allowed_mentions, { parse: [] });
+  assert.equal(body.embeds.length, 1);
+  const embed = JSON.stringify(body.embeds[0]);
+  for (const value of [example.name, example.resolution, antiCheat, api + "/"]) assert.ok(embed.includes(value));
+  for (const value of [example.store, example.problem, fixes, voter, moderator, webhook]) {
+    assert.ok(!JSON.stringify(body).includes(value));
+  }
+  await submit({}, 409);
+  await moderate(id, { status: "Requested" });
+  await vote(id, false);
+  assert.equal(messages.length, 1);
+});
+
+test("a Discord error leaves the pending request and vote intact", async (t) => {
+  const { submit, call, messages } = await setup(t, 404);
+  const { id } = await submit();
+  await t.waitFor(() => assert.equal(messages.length, 1));
+  const [entry] = await call("/admin/requests", { headers: { authorization } });
+  assert.equal(entry.id, id);
+  assert.equal(entry.status, "Pending");
+  assert.equal(entry.votes, 1);
+});
 
 test("anti-cheat requires a listed answer and saves it for moderation", async (t) => {
   const { call, submit } = await setup(t);
@@ -80,7 +119,7 @@ test("anti-cheat requires a listed answer and saves it for moderation", async (t
 });
 
 test("moderation, anonymous voting, de-duplication and privacy", async (t) => {
-  const { db, call, submit, vote, moderate } = await setup(t);
+  const { db, call, submit, vote, moderate, messages } = await setup(t);
   const fixes = "https://example.org/old-fix stopped working with patch 2.";
   await submit({ fixes: "x".repeat(2001) }, 400);
   assert.deepEqual(await submit({ fixes }), { id: 1, status: "Pending" });
@@ -112,6 +151,7 @@ test("moderation, anonymous voting, de-duplication and privacy", async (t) => {
   await moderate(next.id);
   await moderate(1);
   assert.equal(await db.prepare("SELECT COUNT(*) FROM votes").first("COUNT(*)"), 0);
+  assert.equal(messages.length, 0, "Discord stays disabled without a webhook");
 });
 
 test("merge keeps distinct votes, removes the source and cleans up its screenshot", async (t) => {
