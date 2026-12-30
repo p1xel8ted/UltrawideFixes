@@ -1,0 +1,80 @@
+name: Ultra-Wide Collection
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - README.md
+      - .github/workflows/collection.yml
+  release:
+    types: [edited]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      from_edit:
+        description: Skip an early release edit while its packages are being verified
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  # Release edits run on a tag. Pages only accepts deployments from main.
+  refresh:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Refresh from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run collection.yml --repo "$GITHUB_REPOSITORY" --ref main -f from_edit=true
+
+  build:
+    if: github.event_name != 'release' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.generate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: website
+      - name: Test catalog and README generation
+        run: python3 -m unittest discover -s website
+      - name: Build from public releases
+        id: generate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EARLY: ${{ inputs.from_edit }}
+        run: |
+          args=()
+          if [[ "$EARLY" == true ]]; then args+=(--defer-pending); fi
+          python3 website/generate.py build "${args[@]}"
+          if [[ -s website/_site/games.js ]]; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.generate.outputs.ready == 'true'
+        with:
+          path: website/_site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: collection-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy

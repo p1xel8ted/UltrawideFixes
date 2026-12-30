@@ -1,0 +1,201 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import generate
+from readme import END, START
+
+
+def game(**changes):
+    return dict({"name": "Game", "tag": "Game", "engine": "Unity", "loader": "BepInEx 5",
+                 "steam": 42, "packages": [11, 12]}, **changes)
+
+
+def release(**changes):
+    def asset(name, number, day, downloads):
+        return {"name": name, "id": number, "created_at": f"2026-01-{day:02}T00:00:00Z",
+                "download_count": downloads, "state": "uploaded"}
+
+    return dict({
+        "id": 123, "name": "Game", "tag_name": "Game", "draft": False, "prerelease": False,
+        "body": "## Features\r\n- Wider menus.\r\n", "published_at": "2025-01-01T00:00:00Z",
+        "assets": [asset("01.Linux.zip", 12, 3, 5), asset("01.Windows.zip", 11, 2, 9),
+                   asset("999.old.zip", 10, 4, 23)],
+    }, **changes)
+
+
+class CatalogTests(unittest.TestCase):
+    def test_feature_bullets_are_plain_text_and_scoped(self):
+        body = """- Outside
+### FEATURES:
+- **HUD** &amp; [camera](https://example.org).
+* `FOV` options
+- NOTE: experimental
+- ~~Removed~~
++ <b>Wider</b> gameplay
+- Uncapped FPS
+- Fifth option
+## Installation
+- Install here"""
+        self.assertEqual(generate.features(body),
+                         ["HUD & camera", "FOV options", "Wider gameplay", "Uncapped FPS"])
+        self.assertEqual(generate.features("## Installation\n- Install here"), [])
+
+    def test_gallery_handles_markdown_and_html_and_prefers_gameplay(self):
+        body = """## Screenshots
+![menu](https://github.com/menu)
+![header](https://github.com/header)
+![misc](https://github.com/misc)
+![misc](https://github.com/misc)
+<img alt="battle" src="https://user-images.githubusercontent.com/scene">
+![game](https://github.com.example.org/other)
+## Configuration
+![options](https://github.com/options)"""
+        self.assertEqual(generate.screenshots(body), [
+            "https://user-images.githubusercontent.com/scene", "https://github.com/misc",
+            "https://github.com/menu"])
+
+    def test_downloads_include_archives_but_update_date_uses_only_current_packages(self):
+        rows = [release(), release(draft=True), release(prerelease=True)]
+        entry, = generate.build_catalog([game(hero=True)], rows)
+        self.assertEqual(entry["downloads"], 37)
+        self.assertEqual(entry["updated"], "2026-01-03T00:00:00Z")
+        self.assertEqual(entry["features"], ["Wider menus"])
+        self.assertEqual(entry["hero"], generate.STEAM + "42/library_hero.jpg")
+
+    def test_shared_release_preserves_both_titles_and_covers(self):
+        games = [game(), game(name="Another", steam=43)]
+        entries = generate.build_catalog(games, [release()])
+        self.assertEqual([g["name"] for g in entries], ["Game", "Another"])
+        self.assertNotEqual(entries[0]["cover"], entries[1]["cover"])
+        self.assertEqual([g["downloads"] for g in entries], [37, 37])
+
+    def test_retired_and_external_releases_can_have_no_packages(self):
+        row = release(assets=[], body=None)
+        entry, = generate.build_catalog([game(packages=[], retired="See replacement")], [row])
+        self.assertTrue(entry["retired"])
+        self.assertEqual(entry["features"], ["See replacement"])
+        self.assertEqual(entry["updated"], row["published_at"])
+        self.assertEqual(entry["downloads"], 0)
+
+    def test_disabled_artwork_uses_only_local_fallback(self):
+        row = release(tag_name="2XKO", body="## Screenshots\n![game](https://github.com/scene)")
+        entry, = generate.build_catalog([game(tag="2XKO", artwork=False, hero=True)], [row])
+        self.assertEqual(entry["images"], [])
+        self.assertEqual((entry["cover"], entry["hero"]), ("", ""))
+
+    def test_invalid_identifiers_and_duplicates(self):
+        for bad in (game(steam=True), game(steam=0), game(tag="../Game"), game(packages=[0]),
+                    game(packages=[True]), game(packages=[11, 11]), game(packages=[12, 11]),
+                    game(cover="http://example.org/image"), game(private_note="local")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                generate.validate([bad])
+        with self.assertRaises(ValueError):
+            generate.validate([game(), game(name="GAME")])
+        with self.assertRaises(ValueError):
+            generate.public_releases([release(), release()])
+
+    def test_incomplete_or_mismatched_publication_defers_build(self):
+        uploading = release()
+        uploading["assets"][0]["state"] = "starter"
+        replaced = release()
+        replaced["assets"][1]["id"] = 999
+        for rows in ([], [release(draft=True)], [release(prerelease=True)], [uploading],
+                     [release(), release(tag_name="New")], [replaced], [release(assets=[])]):
+            with self.subTest(rows=rows), self.assertRaises(generate.PendingRelease):
+                generate.build_catalog([game()], rows)
+
+    def test_large_releases_fetch_all_assets(self):
+        large = release(assets=[{}] * 30)
+        with patch.object(generate, "github_pages", side_effect=[[large], [{"id": 88}]]) as fetch:
+            self.assertEqual(generate.releases()[0]["assets"], [{"id": 88}])
+            fetch.assert_called_with("releases/123/assets")
+
+
+class SyncTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.run = Path(temp.name)
+        self.row = release(body=f"![cover]({generate.STEAM}52/header.jpg)\n#### Game")
+        assets = {a["name"]: a["id"] for a in self.row["assets"]}
+        current = {key: value for key, value in assets.items() if key.startswith("01.")}
+        self.evidence = {
+            "expected": {"tag": "Game", "id": 123, "assets": assets, "body": self.row["body"]},
+            "plan": {key: {"path": "private-folder"} for key in current},
+            "verified": {"tag": "Game", "id": 123, "packages": current},
+        }
+        for key in self.evidence:
+            self.write_evidence(key)
+
+    def write_evidence(self, key):
+        (self.run / (key + ".json")).write_text(json.dumps(self.evidence[key]), encoding="utf-8")
+
+    def test_new_title_uses_header_and_keeps_evidence_private(self):
+        games = []
+        generate.sync_release(games, [self.row], self.run, engine="Unity", loader="BepInEx 5")
+        self.assertEqual(games, [game(steam=52)])
+        self.assertNotIn("private-folder", generate.catalog_text(games))
+
+    def test_explicit_app_id_wins_over_header(self):
+        games = []
+        generate.sync_release(games, [self.row], self.run, name="Game II", engine="Unity",
+                              loader="BepInEx 5", steam=56)
+        self.assertEqual(games, [game(name="Game II", steam=56)])
+
+    def test_update_shared_tag_changes_only_package_ids(self):
+        games = [game(packages=[10]), game(name="Other", steam=88, packages=[10])]
+        generate.sync_release(games, [self.row], self.run)
+        self.assertEqual(games, [game(), game(name="Other", steam=88)])
+        with self.assertRaises(ValueError):
+            generate.sync_release(games, [self.row], self.run, steam=90)
+
+    def test_reject_changed_public_release_or_incomplete_plan(self):
+        for change in ({"id": 456}, {"body": "Edited"}, {"assets": self.row["assets"][:-1]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                generate.sync_release([game()], [dict(self.row, **change)], self.run)
+        self.evidence["plan"].pop("01.Linux.zip")
+        self.write_evidence("plan")
+        with self.assertRaises(ValueError):
+            generate.sync_release([game()], [self.row], self.run)
+
+    def test_require_matching_verified_evidence(self):
+        original = self.evidence["verified"]
+        swapped = {"01.Linux.zip": 11, "01.Windows.zip": 12}
+        for change in ({"id": 456}, {"tag": "Elsewhere"}, {"packages": swapped},
+                       {"packages": {"01.Linux.zip": 12}}):
+            self.evidence["verified"] = dict(original, **change)
+            self.write_evidence("verified")
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                generate.sync_release([game()], [self.row], self.run)
+        (self.run / "verified.json").unlink()
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            generate.sync_release([game()], [self.row], self.run)
+
+    def test_build_waits_for_sync_then_publishes_only_the_public_catalog(self):
+        games = [game(packages=[10])]
+        catalog, readme, output = self.run / "games.json", self.run / "README.md", self.run / "out"
+        catalog.write_text(generate.catalog_text(games), encoding="utf-8")
+        readme.write_text(generate.render_readme(f"{START}\n{END}\n", games), encoding="utf-8")
+        build = ["generate.py", "build", "--output", str(output)]
+        with patch.object(generate, "CATALOG", catalog), patch.object(generate, "README", readme), \
+                patch.object(generate, "releases", return_value=[self.row]), patch("builtins.print"):
+            with patch("sys.argv", build + ["--defer-pending"]):
+                generate.main()
+            self.assertFalse((output / "games.js").exists())
+            with patch("sys.argv", ["generate.py", "sync", "--run", str(self.run)]):
+                generate.main()
+            self.assertEqual(generate.read_json(catalog), [game()])
+            with patch("sys.argv", build):
+                generate.main()
+            payload = (output / "games.js").read_text(encoding="utf-8")
+            entry, = json.loads(payload.removeprefix("const games = ").strip().removesuffix(";"))
+            self.assertEqual(entry["downloads"], 37)
+            self.assertNotIn("packages", entry)
+            self.assertNotIn("private-folder", payload)
+
+
+if __name__ == "__main__":
+    unittest.main()

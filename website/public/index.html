@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Find ultrawide and super ultrawide fixes for PC games by p1xel8ted. Browse screenshots, features and releases."
+    />
+    <title>Ultra-Wide Collection by p1xel8ted</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="games.js"></script>
+    <script defer src="library.js"></script>
+  </head>
+  <body id="top">
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="./index.html">
+          <svg viewBox="0 0 44 28" width="44" height="28" aria-hidden="true" fill="currentColor">
+            <path fill-rule="evenodd" d="M0 2h2V0h40v2h2v20h-2v2H2v-2H0zm3 1v18h38V3Z" />
+            <path d="M6 18v-3h3v-3h3V9h3v3h3v3h3v-3h3V9h3V6h3v3h3v3h3v3h2v3ZM13 26h18v2H13Z" />
+            <path fill="#fff" d="M7 6h3v3H7z" />
+          </svg>
+          p1xel8ted
+        </a>
+        <nav>
+          <button id="all" aria-pressed="true">Library</button>
+          <button id="saved" aria-pressed="false">
+            <i data-i="bookmark"></i>
+            Saved
+            <span id="total"></span>
+          </button>
+        </nav>
+        <div class="links">
+          <a href="https://github.com/p1xel8ted/UltrawideFixes" aria-label="GitHub">
+            <i data-i="github"></i>
+            <span>GitHub</span>
+          </a>
+          <a class="support" href="https://ko-fi.com/F2F2DI3WA" aria-label="Support on Ko-fi">
+            <i data-i="heart"></i>
+            <span>Support on Ko-fi</span>
+          </a>
+        </div>
+      </div>
+    </header>
+    <section class="hero" aria-label="Featured games">
+      <img class="back" id="back" src="assets/landscape.svg" alt="" fetchpriority="high" />
+      <div class="wrap stage">
+        <div class="intro">
+          <h1>Ultra-Wide Collection</h1>
+          <p>
+            Ultrawide and super ultrawide support for
+            <span id="num"></span>
+            PC games
+          </p>
+          <div class="find">
+            <i data-i="search"></i>
+            <input
+              id="query"
+              placeholder="Search for a game"
+              aria-label="Search for a game"
+              aria-keyshortcuts="/"
+              autocomplete="off"
+              type="search"
+            />
+            <kbd>/</kbd>
+            <button id="clear" aria-label="Clear search" hidden><i data-i="x"></i></button>
+          </div>
+        </div>
+        <div class="carousel" hidden>
+          <button id="featured" aria-haspopup="dialog" aria-live="polite">
+            <span></span>
+            <i data-i="external"></i>
+          </button>
+          <button id="prev" aria-label="Previous featured game"><i data-i="left"></i></button>
+          <button id="next" aria-label="Next featured game"><i data-i="right"></i></button>
+        </div>
+      </div>
+    </section>
+    <main class="wrap" aria-labelledby="heading">
+      <div class="toolbar">
+        <h2 id="heading">Game library</h2>
+        <span id="count" aria-live="polite"></span>
+        <div class="options">
+          <label class="control sort">
+            <i data-i="sort"></i>
+            <select id="order" aria-label="Sort games">
+              <option value="popular">Most popular</option>
+              <option value="newest">Recently updated</option>
+              <option value="name">Name (A–Z)</option>
+            </select>
+            <i data-i="down"></i>
+          </label>
+          <div class="views">
+            <button id="grid" aria-label="Grid view" aria-pressed="true"><i data-i="grid"></i></button>
+            <button id="list" aria-label="List view" aria-pressed="false"><i data-i="list"></i></button>
+          </div>
+        </div>
+      </div>
+      <div id="cards">
+        <p>
+          <a href="https://github.com/p1xel8ted/UltrawideFixes#readme">Browse the game list on GitHub</a>
+        </p>
+      </div>
+      <template id="card">
+        <article>
+          <button class="game" aria-haspopup="dialog">
+            <img alt="" loading="lazy" decoding="async" />
+            <span class="copy">
+              <span class="name"></span>
+              <span class="info">
+                <span class="dl">
+                  <i data-i="download"></i>
+                  <span></span>
+                </span>
+                <time></time>
+                <span class="retired" hidden>Retired</span>
+              </span>
+            </span>
+          </button>
+          <button class="mark"><i data-i="bookmark"></i></button>
+        </article>
+      </template>
+      <div id="empty" hidden>
+        <h3></h3>
+        <p></p>
+        <button class="control" id="restore">Show all games</button>
+      </div>
+      <footer>
+        <span>Ultra-Wide Collection by p1xel8ted</span>
+        <a href="https://github.com/p1xel8ted/UltrawideFixes/issues">Report an issue</a>
+        <a href="https://github.com/p1xel8ted/UltrawideFixes#credits">Credits</a>
+        <a class="compact" href="https://github.com/p1xel8ted/UltrawideFixes">GitHub</a>
+        <a class="compact" href="https://ko-fi.com/F2F2DI3WA">Ko-fi</a>
+        <a href="#top">Back to top ↑</a>
+        <p class="rights">
+          All game artwork, screenshots, logos and trademarks belong to their respective owners. This
+          project is not affiliated with or endorsed by any game developer or publisher.
+        </p>
+        <p class="rights">
+          These fixes are provided “as is”, without any express or implied warranty, to the extent
+          permitted by law. Use them at your own risk.
+        </p>
+      </footer>
+    </main>
+    <dialog id="detail" aria-labelledby="title">
+      <div class="detailhead">
+        <h2 id="title"></h2>
+        <button class="mark" aria-label="Save game"><i data-i="bookmark"></i></button>
+        <button autofocus aria-label="Close" id="close"><i data-i="x"></i></button>
+      </div>
+      <div id="gallery">
+        <img alt="" id="shot" />
+        <button id="before" aria-label="Previous screenshot">
+          <i data-i="left"></i>
+        </button>
+        <button id="after" aria-label="Next screenshot"><i data-i="right"></i></button>
+        <small id="position" aria-live="polite"></small>
+      </div>
+      <div class="body">
+        <div id="meta"></div>
+        <ul id="features"></ul>
+        <a id="release">
+          <i data-i="github"></i>
+          <span></span>
+          <i data-i="external"></i>
+        </a>
+      </div>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,57 @@
+# Maintaining Ultra-Wide Collection
+
+The [library](https://p1xel8ted.github.io/UltrawideFixes/) and the [game index](../README.md)
+use [games.json](games.json). Every game has a display name, an exact GitHub release tag,
+engine, loader and the IDs of the current downloads. Two games can share a tag.
+The first import records existing public asset IDs. Subsequent package changes require
+a successful delivery check.
+
+## Release a game
+
+After verifying a first release, run this from the repository root with the release
+guard's evidence folder and the actual engine and loader.
+
+```powershell
+python website/generate.py sync --run "$run" --engine "Unity" --loader "BepInEx 5"
+```
+
+The default title comes from the GitHub release. Use `--name` if the display name differs.
+A Steam header in the release supplies its app ID. Otherwise use `--steam` with the
+verified app ID or `--cover` with a public HTTPS artwork URL. Missing images fall back
+to a local illustration. Set `"artwork": false` to omit remote images for a game.
+Use `"hero": true` for a featured Steam game and `"retired": "Reason"` for a retired fix.
+
+For an update or repack, run `python website/generate.py sync --run "$run"`.
+It checks the exact release, page, current packages and receipt before recording the
+new IDs. It preserves both entries for shared tags. Pass engine or loader options only
+if they changed. Never add the local evidence folder to Git.
+
+Review and commit the catalog and any README change with the release. A push to
+`main` triggers [the Pages workflow](../.github/workflows/collection.yml). For a title
+correction or retirement, edit the catalog and run `python website/generate.py readme`.
+Edit the introduction and credits outside the generated markers. [The gallery](../GALLERY.md)
+preserves the original hand-picked images independently of the automated release galleries.
+
+## Build and check
+
+From the repository root, use Python 3.11 or later and GitHub CLI with read access.
+
+```powershell
+python -m unittest discover -s website
+python website/generate.py build
+```
+
+Open `website/_site/index.html` locally. Only the static files from `public/` and the
+generated `games.js` go to Pages. The browser makes no GitHub API requests.
+
+The build reads all pages of public releases. It counts archived downloads too, but
+takes the update date from the newest current `01.` file. It extracts up to four short
+features and the public screenshots from release notes. Editing a release requests
+a fresh build from main. A refresh also runs every six hours and can be triggered
+with `gh workflow run collection.yml --ref main`.
+
+If a release edit arrives during upload, the workflow waits for the catalog push by
+skipping the early deployment. An unexpected tag or changed package set fails a
+regular build and leaves the last deployment intact. Reconcile the specific release
+and rerun sync with its verified evidence. If only deployment failed, rerun the
+workflow without repeating any release writes.
