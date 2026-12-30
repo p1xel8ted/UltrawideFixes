@@ -84,12 +84,15 @@ static void CheckPaperCall(int shift)
     memcpy(code, "\x49\x8B\xCC\xE8", 4);
     Point(code + 4, draw);
     assert(SpriteCall(page, code, code + 64, renderer) == code + 8);
+    Section calls = PageRange(page, code, code + 64, renderer);
+    assert(calls.Contains((ULONG_PTR)code + 2) && calls.Contains((ULONG_PTR)code + 63));
+    assert(!calls.Contains((ULONG_PTR)code + 64));
     Point(code + 4, draw + 8);
-    assert(!SpriteCall(page, code, code + 64, renderer));
+    assert(!PageRange(page, code, code + 64, renderer).size);
     Point(code + 4, draw);
     memcpy(code + 16, code, 8);
     Point(code + 20, draw);
-    assert(!SpriteCall(page, code, code + 64, renderer));
+    assert(!PageRange(page, code, code + 64, renderer).size);
     assert(!SpriteCall(page, code + 24, code + 64, renderer));
 }
 
@@ -209,6 +212,55 @@ static void CheckLayouts()
             x += width;
         }));
         assert(std::fabs(x - 480 - extra) < 0.0001 && source == 480);
+        x = source = 0;
+        int bindings = 0;
+        assert(PaperStrips(extra, [&](double from, double width, double at, int direction) {
+            bool flip = direction < 0;
+            assert(width > 0 && from >= 0 && from + width <= 480.0001);
+            assert(std::fabs((flip ? from + width : from) - source) < 0.0001);
+            assert(std::fabs((flip ? at - width : at) - x) < 0.0001);
+            if (flip) assert((from >= 60 && from + width <= 188.0001) || (from >= 292 && from + width <= 420.0001));
+            if (from < 240 && from + width > 240)
+            {
+                assert(!flip && std::fabs(at - from - extra / 2) < 0.0001);
+                ++bindings;
+            }
+            source = flip ? from : from + width;
+            x += width;
+        }, { 60, 188 }, { 292, 420 }));
+        assert(bindings == 1 && std::fabs(x - 480 - extra) < 0.0001 && std::fabs(source - 480) < 0.0001);
+        x = 0;
+        bindings = 0;
+        assert(PaperStrips(extra, [&](double from, double width, double at, int direction) {
+            assert(std::fabs((direction < 0 ? at - width : at) - x) < 0.0001);
+            if (from < 240 && from + width > 240)
+            {
+                assert(direction > 0 && std::fabs(at - from - extra / 2 - 114) < 0.0001);
+                ++bindings;
+            }
+            x += width;
+        }, { 100, 124 }, { 356, 388 }, 114));
+        assert(bindings == 1 && std::fabs(x - 480 - std::fmax(extra, extra / 2 + 114)) < 0.0001);
+    }
+    auto invalid = [](double, double, double, int) { assert(false); };
+    assert(!PaperStrips(NAN, invalid));
+    assert(!PaperStrips(600, invalid, { 100, 100 }));
+    assert(!PaperStrips(600, invalid, { 100, 225 }, { 200, 300 }));
+    assert(!PaperStrips(600, invalid, { 100, 225 }, { 280, 481 }));
+    MapStrips(NAN, invalid);
+    MapStrips(0, invalid);
+    for (double margin : { 0.25, 82.5, 201.5, 202.0, 202.25, 240.0, 480.0, 700.0 })
+    {
+        double x = 0, source = 77;
+        MapStrips(margin, [&](double from, double width, double at, int direction) {
+            bool flip = direction < 0;
+            assert(width > 0 && from >= 77 && from + width <= 279);
+            assert((flip ? from + width : from) == source);
+            assert((flip ? at - width : at) == x);
+            source = flip ? from : from + width;
+            x += width;
+        });
+        assert(x == margin);
     }
     draws = 0;
     RepeatSides(0, 640, -1160, 1160, [&](double centre, int direction) {
@@ -232,5 +284,5 @@ int main()
     CheckPaperCall(0);
     CheckPaperCall(512);
     CheckLayouts();
-    puts("PASS: Conscript registrations, relocation, redirection, duplicates, globals, fields, native presets, HUD widths, title repeats and paper joins.");
+    puts("PASS: Conscript registrations, relocation, redirection, duplicates, globals, fields, native presets, HUD widths, title repeats, paper joins, bindings and map margins.");
 }
