@@ -1,5 +1,6 @@
 // Exercise the real hook without installing it or starting the game.
 #include "../dllmain.cpp"
+#include <cassert>
 #include <cstring>
 
 alignas(16) static BYTE view[128];
@@ -148,11 +149,192 @@ static void CheckWalk()
     puts("Walk area: five sizes, stock, zero, partial, full and mode exclusions passed");
 }
 
+static void CheckClock()
+{
+    // Start at a nonzero render phase so a rounding error at the edge of a
+    // tick cannot decide the count. Only 60 updates are due in one second.
+    for (int fps : { 90, 120, 144, 240 })
+    {
+        Training::Clock timer{0., .25};
+        int updates = 0;
+        for (int i = 1; i <= fps; ++i)
+        {
+            updates += timer.Advance(double(i) / fps);
+            assert(timer.Fraction() >= 0 && timer.Fraction() <= 1);
+        }
+        assert(updates == 60 && fabs(timer.Fraction() - .25f) < .0001f);
+    }
+
+    // A 50 ms frame owes three steps. Recover one per render, with no
+    // extrapolation or double input poll, and discard debt over a long pause.
+    Training::Clock timer{};
+    assert(timer.Advance(.05) && timer.Fraction() == 1);
+    assert(timer.Advance(.055) && timer.Fraction() == 1);
+    assert(timer.Advance(.060) && fabs(timer.Fraction() - .6f) < .0001f);
+    assert(!timer.Advance(.065));
+    assert(timer.Advance(.15) && timer.Fraction() == 1);
+    assert(timer.Advance(1.) && timer.Fraction() == 0);
+    assert(!timer.Advance(1.005));
+    puts("Training: 60 Hz battle clock, slow frames, catch-up and pauses passed");
+}
+
+static void CheckSamples()
+{
+    using Training::Position;
+    Training::Track track{};
+    BYTE key{}, replacement{};
+    Position a = {2, 4, 8}, b = {6, 0, 16};
+    assert(!track.Sample(&key, a, true, 0).Moving());
+    assert(!(track.Sample(&key, b, true, 0) - (a-b)).Moving());
+    Position halfway = {-2, 2, -4};
+    assert(!(track.Sample(&key, b, false, .5f) - halfway).Moving());
+    assert(!track.Sample(&key, b, false, 1).Moving());
+    assert(!track.Sample(&key, {110, 0, 0}, true, .5f).Moving());
+    assert(!track.Sample(&replacement, {111, 0, 0}, true, .5f).Moving());
+
+    // The engine may query the view twice in one render. Both reads of
+    // the original camera should yield the same result with no extra step.
+    Training::smooth = Training::sampleCamera = true;
+    Training::clock.due = .5;
+    alignas(16) BYTE output[128] = {};
+    memcpy(output, &a, sizeof a);
+    Training::View(&key, output, 0, false);
+    Training::sampleCamera = true;
+    for (int i = 0; i < 2; ++i)
+    {
+        memcpy(output, &b, sizeof b);
+        Position tilt = {2,0,0};
+        memcpy(output + 12, &tilt, sizeof tilt);
+        Training::View(&key, output, 0, false);
+        assert(Training::Field<float>(output,12)==1);
+        Position expected = {4, 2, 12};
+        assert(!memcmp(output, &expected, sizeof expected));
+    }
+    memcpy(output, &b, sizeof b);
+    Training::View(&key, output, 0, true);
+    Training::View(&key, output, 1, false);
+    assert(!memcmp(output, &b, sizeof b));
+    Training::smooth = Training::sampleCamera = false;
+    Training::camera = {};
+    Training::rotation = {};
+    Training::clock = {};
+    puts("Training: position samples, cuts, replacement, repeated view and flat screens passed");
+}
+
+static void CheckTrainingSettings()
+{
+    for (const char* text : {"", "0", "60", "30", "501", "-1", "120x", "1e2", "99999"})
+        assert(Training::RateSetting(text) == -1);
+    assert(Training::RateSetting("Unlimited") == 0 && Training::RateSetting("144") == 144);
+
+    char temp[MAX_PATH];
+    DWORD length = GetTempPathA(MAX_PATH, temp);
+    if (!length || length >= MAX_PATH || !GetTempFileNameA(temp, "mvc", 0, walkIni)) exit(1);
+    auto check = [](const char* enabled, const char* fps, const char* vsync, int expected) {
+        assert(WritePrivateProfileStringA("Experimental", "VisualInterpolation", enabled, walkIni));
+        assert(WritePrivateProfileStringA("Experimental", "TrainingFPS", fps, walkIni));
+        assert(WritePrivateProfileStringA("Experimental", "TrainingVSync", vsync, walkIni));
+        Training::ReadSettings();
+        assert(Training::request.load() == expected);
+    };
+    check("1", "120", "0", 120);
+    check("1", "Unlimited", "1", 1024);
+    check("1", "144", "2", -1);
+    check("1", "60", "0", -1);
+    check("0", "120", "1", -1);
+    if (!DeleteFileA(walkIni)) exit(1);
+    walkIni[0] = 0;
+    puts("Training: live FPS settings, VSync and invalid input passed");
+}
+
+static void CheckTrainingModes()
+{
+    alignas(16) BYTE flow[256] = {}, battle[512] = {};
+    BYTE *instance = flow, *state = battle;
+    gameFlow = &instance;
+    battleOwner = &state;
+    Replay.at = (BYTE*)Playback;
+    OnlineReplay.at = (BYTE*)NetworkPlayback;
+    Spectator.at = (BYTE*)Watching;
+    Training::engineRate = [](void*, float, bool) { return 60.f; };
+    for (int mode = 0; mode < 256; ++mode)
+    {
+        flow[0xB9] = BYTE(mode);
+        for (flags = 0; flags < 8; ++flags)
+            assert(Training::Local() == (mode == 6 && !flags));
+    }
+    // Leave a running session for online Training or replay playback.
+    // The very next rate query must restore both the cap and VSync.
+    for (int mode : {13, 10, 6})
+    {
+        flow[0xB9] = 6;
+        flags = 0;
+        Training::owner = state;
+        Training::seen = true;
+        Training::running = 120;
+        Training::sync.store(0);
+        assert(Training::Limit(60.f) == 120);
+        Training::seen = true;
+        flow[0xB9] = BYTE(mode);
+        flags = mode == 6 ? 2 : 0;
+        assert(Training::Limit(60.f) == 60);
+        assert(Training::sync.load() == -1 && Training::running == -1);
+    }
+    flags = 0;
+    gameFlow = battleOwner = nullptr;
+    puts("Training: mode, spectator, network and replay fallbacks passed");
+}
+
+static void CheckVisualCall()
+{
+    // Real MVCI instruction sequences, with the call displaced in both
+    // directions. Redirecting just that operand must leave both hits unique.
+    const BYTE visual[] = {0x83,0xe0,0x20,0x89,0x03,0x0f,0xb6,0x52,0x1b,0x48,0x8b,0x0d,
+        0,0,0,0,0xe8,0,0,0,0,0x48,0x83,0xc3,0x04,0x49,0x83,0xee,0x01};
+    const BYTE motion[] = {0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x6c,0x24,0x18,0x48,0x89,
+        0x74,0x24,0x20,0x41,0x56,0x48,0x83,0xec,0x20,0x48,0x8b,0x81,0xb0,0x03,0,0,
+        0x48,0x8b,0xd9,0x4c,0x63,0xf2,0x41,0x8b,0xe8};
+    BYTE image[256] = {};
+    g_base = image;
+    g_imageSize = sizeof image;
+    for (bool moved : {false, true})
+    {
+        memset(image, 0, sizeof image);
+        BYTE* from = image + (moved ? 128 : 16);
+        BYTE* to = image + (moved ? 32 : 80);
+        memcpy(from, visual, sizeof visual);
+        memcpy(to, motion, sizeof motion);
+        auto check = [&](BYTE* target, int hits) {
+            LONG displacement = LONG(target - (from + 21));
+            memcpy(from + 17, &displacement, sizeof displacement);
+            Target a = Training::Visual, b = Training::Motion;
+            CountMatches(a, image, image + sizeof image);
+            CountMatches(b, image, image + sizeof image);
+            assert(Found(a) && a.at == from && b.matches == hits);
+            assert(CallsTarget(a, 17, b) == (hits == 1 && target == to));
+        };
+        check(to, 1);
+        check(to + 1, 1);
+        memcpy(image + 192, motion, sizeof motion);
+        check(to, 2);
+        *to = image[192] = 0;
+        check(to, 0);
+    }
+    g_base = nullptr;
+    g_imageSize = 0;
+    puts("Training: relocated, redirected, ambiguous and missing visual call targets passed");
+}
+
 int main()
 {
     CheckWalk();
     strcpy_s(g_logPath, "Camera.log");
     CheckTransitions();
+    CheckClock();
+    CheckSamples();
+    CheckTrainingSettings();
+    CheckTrainingModes();
+    CheckVisualCall();
     g_viewPoint = GameCamera;
     Check(0, 0, 40, true, false, 40);
     Check(1920, 1080, 40, true, false, 40);

@@ -31,8 +31,6 @@ static Target NameListUse = { "name list", "48 8B 3D ? ? ? ? 48 85 FF 75 ? B9 08
 // UCanvasPanelSlot::SetAnchors updates both the saved anchors and the live Slate slot.
 static Target SetSlotAnchors = { "canvas slot anchors", "48 81 EC 98 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 80 00 00 00 0F 10 02 0F 11 41 ? 48 8B 49 ? 48 85 C9 74 54 0F 10 02" };
 #include "WalkArea.h"
-static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors,
-    &FightStep, &FlowInstance, &LocalMode, &Replay, &OnlineReplay, &Spectator, &CameraDefaults, &FighterEdge };
 
 // The engine's text string: the letters, how many are used including the ending zero, and room.
 struct FString
@@ -63,6 +61,12 @@ static volatile bool g_flatScenes;
 static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
+
+#include "Training.h"
+static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors,
+    &FightStep, &FlowInstance, &LocalMode, &Replay, &OnlineReplay, &Spectator, &CameraDefaults, &FighterEdge,
+    &Training::Rate, &Training::Tick, &Training::Present, &Training::Visual, &Training::Motion, &Training::Player,
+    &Training::Mesh, &Training::Render, &Training::Submit, &Training::Dirty, &Training::Limiter };
 
 static wchar_t g_command[64];
 
@@ -173,6 +177,7 @@ static void ViewPointHook(void* player, BYTE* view, int stereo)
     float* fov = (float*)(view + ViewAngle);
     bool held = (view[ViewLockedTo169] & 1) != 0;
     bool flat = g_flatScenes;
+    Training::View((BYTE*)player, view, stereo, flat);
     if (held && flat)
     {
         LogCamera(held, flat, width, height, *fov, *fov);
@@ -591,6 +596,7 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
 
 static bool LoadMapHook(void* flow, FString* name, bool fullPath)
 {
+    Training::Reset();
     const wchar_t* map = name != nullptr && name->letters != nullptr ? name->letters : L"";
     if (!g_introOver)
     {
@@ -652,6 +658,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
         RECT client = {};
         bool valid = window && GetClientRect(window, &client) && client.bottom > 0;
         ReadWalkSettings(client.right, client.bottom);
+        Training::ReadSettings();
         if (valid)
         {
             bool first = g_windowHeight == 0;
@@ -712,6 +719,7 @@ static void InstallGameHooks()
 
     g_hooked = true;
     InstallWalkArea();
+    Training::Install();
     Log("Wider picture: on. Monitor resolution: %s. Skip intro: %s", g_monitorResolution ? "on" : "off (setting)", g_skipIntro ? "on" : "off (setting)");
 
     bool on = Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
