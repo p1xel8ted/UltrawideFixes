@@ -41,6 +41,17 @@ body:
         - "Other (include your resolution in the details below)"
     validations:
       required: true
+  - type: dropdown
+    id: anti-cheat
+    attributes:
+      label: Does anti-cheat run while you play?
+      options:
+        - "Yes"
+        - "Only in multiplayer"
+        - "No"
+        - "I'm not sure"
+    validations:
+      required: true
   - type: checkboxes
     id: issues
     attributes:

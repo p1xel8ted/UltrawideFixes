@@ -262,9 +262,20 @@
         <label id="customField" hidden>Custom resolution
           <input id="customResolution" disabled required pattern=".*\S.*" maxlength="64" placeholder="Width × height" />
         </label>
-        <label>Store link
-          <input name="store" type="url" required maxlength="512" pattern="https://.+" placeholder="https://store.steampowered.com/app/…" />
-        </label>
+        <div class="pair">
+          <label>Store link
+            <input name="store" type="url" required maxlength="512" pattern="https://.+" placeholder="https://store.steampowered.com/app/…" />
+          </label>
+          <label>Does anti-cheat run while you play?
+            <select name="antiCheat" required>
+              <option value="">Select an answer</option>
+              <option>Yes</option>
+              <option>Only in multiplayer</option>
+              <option>No</option>
+              <option value="Not sure">I'm not sure</option>
+            </select>
+          </label>
+        </div>
         <fieldset id="issues">
           <legend>What goes wrong on ultrawide?</legend>
           <p>Select all that apply or describe another issue below.</p>

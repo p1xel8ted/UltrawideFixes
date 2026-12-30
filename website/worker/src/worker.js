@@ -115,6 +115,10 @@ async function submit(request, env) {
   if (!nameKey || /[\r\n]/.test(name)) throw new HttpError(400, "Enter a game name.");
   const [store, storeKey] = storeLink(form.get("store"));
   const resolution = field(form.get("resolution"), "resolution", 64);
+  const antiCheat = form.get("antiCheat");
+  if (!["Yes", "Only in multiplayer", "No", "Not sure"].includes(antiCheat)) {
+    throw new HttpError(400, "Please answer the anti-cheat question. Refresh the page if you don't see it.");
+  }
   const problem = field(form.get("problem"), "description", 3000);
   const fixes = form.get("fixes")?.trim() || "";
   if (fixes.length > 2000) throw new HttpError(400, "Keep existing fixes under 2,001 characters.");
@@ -128,8 +132,9 @@ async function submit(request, env) {
   try {
     // Both writes commit together. Unique indexes also catch simultaneous requests.
     const [created] = await db.batch([
-      db.prepare(`INSERT INTO requests (name, name_key, store, store_key, resolution, problem, fixes, screenshot)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(name, nameKey, store, storeKey, resolution, problem, fixes, key),
+      db.prepare(`INSERT INTO requests (name, name_key, store, store_key, resolution, anti_cheat, problem, fixes, screenshot)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+        .bind(name, nameKey, store, storeKey, resolution, antiCheat, problem, fixes, key),
       db.prepare(`INSERT INTO votes (request_id, voter)
         SELECT id, ? FROM requests WHERE name_key = ? AND status = 'Pending'`).bind(voter, nameKey),
     ]);
@@ -167,7 +172,7 @@ async function moderate(request, env, url) {
 
   const db = env.DB;
   if (request.method === "GET" && url.pathname === "/admin/requests") {
-    const { results } = await db.prepare(`SELECT id, name, store, resolution, problem, fixes, status, votes,
+    const { results } = await db.prepare(`SELECT id, name, store, resolution, anti_cheat AS antiCheat, problem, fixes, status, votes,
       created_at AS createdAt, screenshot IS NOT NULL AS screenshot
       FROM requests ORDER BY (status = 'Pending') DESC, id DESC`).all();
     return Response.json(results.map(row => ({ ...row, screenshot: !!row.screenshot })));

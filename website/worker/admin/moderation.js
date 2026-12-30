@@ -144,6 +144,7 @@ function row(item) {
   find(".status").textContent = item.status;
   find(".status").classList.toggle("pending", item.status === "Pending");
   find(".resolution").textContent = item.resolution;
+  find(".anti-cheat").textContent = "Anti-cheat · " + (item.antiCheat ?? "Not asked");
   find(".problem").textContent = item.problem;
   find(".fixes").hidden = !item.fixes;
   find(".fixes p").textContent = item.fixes;

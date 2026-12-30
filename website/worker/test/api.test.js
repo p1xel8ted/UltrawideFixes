@@ -14,7 +14,7 @@ const migration = readdirSync(migrations).filter(file => file.endsWith(".sql")).
   .map(file => readFileSync(new URL(file, migrations), "utf8")).join("\n");
 const example = {
   name: "A Game", store: "https://store.steampowered.com/app/42/", resolution: "3440 × 1440",
-  problem: "Zoomed in.", token: "request", voter,
+  antiCheat: "No", problem: "Zoomed in.", token: "request", voter,
 };
 
 async function setup(t) {
@@ -48,7 +48,9 @@ async function setup(t) {
   }
   function submit(data = {}, status = 201) {
     const body = new FormData();
-    for (const [name, value] of Object.entries({ ...example, ...data })) body.set(name, value);
+    for (const [name, value] of Object.entries({ ...example, ...data })) {
+      if (value !== undefined) body.set(name, value);
+    }
     return call("/requests", { method: "POST", headers: { origin: site }, body }, status);
   }
   function vote(id, voted, user = voter, status = 200) {
@@ -65,6 +67,17 @@ async function setup(t) {
   }
   return { mf, db, call, submit, vote, moderate };
 }
+
+test("anti-cheat requires a listed answer and saves it for moderation", async (t) => {
+  const { call, submit } = await setup(t);
+  for (const antiCheat of [undefined, "", "Maybe"]) await submit({ antiCheat }, 400);
+  const answers = ["Yes", "Only in multiplayer", "No", "Not sure"];
+  for (const [index, antiCheat] of answers.entries()) {
+    const { id } = await submit({ name: `Game ${index}`, store: `https://example.org/${index}`, antiCheat });
+    const entries = await call("/admin/requests", { headers: { authorization } });
+    assert.equal(entries.find(entry => entry.id === id).antiCheat, antiCheat);
+  }
+});
 
 test("moderation, anonymous voting, de-duplication and privacy", async (t) => {
   const { db, call, submit, vote, moderate } = await setup(t);

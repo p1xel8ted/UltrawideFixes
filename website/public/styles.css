@@ -729,6 +729,9 @@ body:has(dialog[open]) {
   flex-wrap: wrap;
   gap: 16px;
 }
+#gameForm .pair {
+  align-items: end;
+}
 #gameForm label,
 #issues legend {
   font-weight: 600;
