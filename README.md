@@ -1,8 +1,8 @@
-[![The Ultra-Wide Collection](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/04c34280-ef70-4db3-95bc-26295f83e0d2)](https://p1xel8ted.github.io/UltrawideFixes/)
+[![The Ultra-Wide Collection](https://github.com/p1xel8ted/UltrawideFixes/assets/10510767/04c34280-ef70-4db3-95bc-26295f83e0d2)](https://p1xel8ted.github.io/)
 
 # The Ultra-Wide Collection
 
-**[Browse all games and screenshots](https://p1xel8ted.github.io/UltrawideFixes/)** · [Screenshot gallery](GALLERY.md) · [Report an issue](https://github.com/p1xel8ted/UltrawideFixes/issues) · [Support on Ko-fi](https://ko-fi.com/F2F2DI3WA)
+**[Browse all games and screenshots](https://p1xel8ted.github.io/)** · [Screenshot gallery](GALLERY.md) · [Report an issue](https://github.com/p1xel8ted/UltrawideFixes/issues) · [Support on Ko-fi](https://ko-fi.com/F2F2DI3WA)
 
 Select a game below for its ultrawide fix, installation instructions and downloads.
 

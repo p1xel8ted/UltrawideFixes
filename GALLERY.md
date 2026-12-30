@@ -2,7 +2,7 @@
 
 Open a section to see the screenshots. Select a game title for its release page.
 
-[Browse all games](https://p1xel8ted.github.io/UltrawideFixes/) · [Back to the game index](README.md)
+[Browse all games](https://p1xel8ted.github.io/) · [Back to the game index](README.md)
 
 <details>
 <summary>0–9</summary>

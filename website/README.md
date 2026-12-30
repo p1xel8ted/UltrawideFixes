@@ -1,6 +1,6 @@
 # Maintaining The Ultra-Wide Collection
 
-The [library](https://p1xel8ted.github.io/UltrawideFixes/) and the [game index](../README.md)
+The [library](https://p1xel8ted.github.io/) and the [game index](../README.md)
 use [games.json](games.json). Every game has a display name, an exact GitHub release tag,
 engine, loader and the IDs of the current downloads. Two games can share a tag.
 The first import records existing public asset IDs. Subsequent package changes require
@@ -43,6 +43,13 @@ python website/generate.py build
 
 Open `website/_site/index.html` locally. Only the static files from `public/` and the
 generated `games.js` go to Pages. The browser makes no GitHub API requests.
+
+The [account homepage](https://github.com/p1xel8ted/p1xel8ted.github.io) loads the
+collection from this project's Pages deployment. It reads the body of
+`/UltrawideFixes/index.html` and loads `styles.css`, `games.js` and `library.js`
+from the same directory. Keep those paths stable or update the homepage too.
+Only direct browser visits to the old project page redirect to the root.
+Both addresses use the same origin and the same saved games.
 
 The build reads all pages of public releases. It counts archived downloads too, but
 takes the update date from the newest current `01.` file. It extracts up to four short
