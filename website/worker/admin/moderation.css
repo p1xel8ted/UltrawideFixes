@@ -1,0 +1,122 @@
+:root {
+  color-scheme: dark;
+  --bg: #0d1016;
+  --fg: #f5f7fb;
+  --muted: #a6afbf;
+  --raised: #191e27;
+  --edge: #ffffff1c;
+  --sky: #73deef;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  font: 16px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  color: var(--fg);
+}
+.wrap { width: min(960px, 100% - 40px); margin-inline: auto; }
+header { border-bottom: 1px solid var(--edge); }
+header .wrap, .actions, #filters, .meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+header .wrap {
+  height: 72px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -1px;
+}
+#logout, .merge, #close { margin-left: auto; }
+svg, a, .pending { color: var(--sky); }
+main { padding-block: 40px; }
+h1, h2 { font-weight: 600; line-height: 1.2; margin: 0; }
+h1 { font-size: 32px; letter-spacing: -1px; margin-bottom: 24px; }
+h2 { font-size: 20px; }
+#count, .votes, #help, .meta, #message { color: var(--muted); }
+#count { font-size: 20px; font-weight: 400; letter-spacing: 0; }
+input, button, select {
+  min-height: 40px;
+  min-width: 0;
+  padding-inline: 12px;
+  font: 500 15px system-ui, sans-serif;
+  background: var(--raised);
+  color: inherit;
+  border: 1px solid #ffffff38;
+  border-radius: 8px;
+}
+input { font-size: 16px; }
+input::placeholder { color: var(--muted); }
+button, select, summary { cursor: pointer; }
+button:hover, select:hover { border-color: var(--sky); }
+button:disabled { cursor: default; opacity: .55; border-color: var(--edge); }
+button.primary { color: var(--bg); background: var(--sky); font-weight: 600; }
+button.primary:enabled:hover { background: white; }
+button.danger, #message.error { color: #ffaba8; }
+button.danger:hover { border-color: currentColor; }
+:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
+#login { max-width: 456px; }
+#token, #target { display: block; width: 100%; margin-top: 8px; }
+#help { font-size: 14px; margin: 8px 0 24px; }
+#search { flex: 1; }
+#message:empty { margin: 0; }
+#requests { margin-top: 24px; }
+details { border-top: 1px solid var(--edge); }
+details:last-child { border-bottom: 1px solid var(--edge); }
+summary {
+  display: grid;
+  grid-template-columns: 12px 1fr 120px 96px;
+  align-items: center;
+  margin-inline: -12px;
+  padding: 20px 12px;
+  gap: 16px;
+}
+summary:focus-visible { outline-offset: -4px; border-radius: 8px; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+details[open] summary::before { transform: rotate(45deg); }
+summary bdi { font-size: 18px; font-weight: 600; }
+summary:hover bdi { color: var(--sky); }
+.votes { text-align: right; }
+.report { padding: 0 0 24px 28px; }
+.meta { gap: 8px 24px; font-size: 14px; }
+.problem, .fixes p { white-space: pre-wrap; max-width: 76ch; overflow-wrap: anywhere; }
+.actions { margin-top: 24px; }
+dialog {
+  width: min(480px, 100% - 32px);
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  padding: 24px;
+}
+dialog::backdrop { background: #05080ed9; }
+#confirm .actions { justify-content: end; }
+#viewer { width: fit-content; max-width: 96%; padding: 16px; }
+#caption { color: var(--fg); }
+#image { display: block; max-width: 100%; max-height: 72dvh; margin-top: 16px; }
+@media (max-width: 620px) {
+  header .wrap { font-size: 20px; }
+  main { padding-block: 24px; }
+  h1 { font-size: 26px; }
+  #search { flex-basis: 100%; }
+  #filter { flex: 1; }
+  summary { grid-template-columns: 12px 1fr auto; gap: 4px 12px; padding-block: 16px; }
+  summary bdi { grid-column: 2 / -1; font-size: 16px; }
+  .status { grid-column: 2; }
+  .status, .votes { font-size: 14px; }
+  .report { padding-left: 0; }
+  .report .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .merge { margin: 0; }
+}

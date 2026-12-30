@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Game requests · The Ultra-Wide Collection</title>
+    <link rel="stylesheet" href="/moderation.css" />
+    <script type="module" src="/moderation.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <svg viewBox="0 0 44 28" width="44" height="28" aria-hidden="true" fill="currentColor">
+          <path fill-rule="evenodd" d="M0 2h2V0h40v2h2v20h-2v2H2v-2H0zm3 1v18h38V3Z" />
+          <path d="M6 18v-3h3v-3h3V9h3v3h3v3h3v-3h3V9h3V6h3v3h3v3h3v3h2v3ZM13 26h18v2H13Z" />
+          <path fill="#fff" d="M7 6h3v3H7z" />
+        </svg>
+        p1xel8ted
+        <button id="logout" hidden>Sign out</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>Game requests <span id="count"></span></h1>
+      <form id="login" autocomplete="off">
+        <label for="token">Admin token</label>
+        <input id="token" type="password" autocomplete="off" required aria-describedby="help" />
+        <p id="help">The token stays in this tab until you sign out or reload.</p>
+        <button class="primary">Sign in</button>
+      </form>
+      <div id="filters" hidden>
+        <input id="search" type="search" placeholder="Search games" aria-label="Search games" />
+        <select id="filter" aria-label="Filter by status"><option value="">All statuses</option></select>
+        <button id="refresh">Refresh</button>
+      </div>
+      <p id="message" role="status"></p>
+      <div id="requests"></div>
+    </main>
+    <template id="row">
+      <details name="requests">
+        <summary>
+          <bdi></bdi>
+          <span class="status"></span>
+          <span class="votes"></span>
+        </summary>
+        <div class="report">
+          <div class="meta">
+            <bdi class="resolution"></bdi>
+            <a target="_blank" rel="noopener noreferrer"></a>
+            <time></time>
+          </div>
+          <p class="problem" dir="auto"></p>
+          <div class="fixes">
+            <strong>Existing fixes</strong>
+            <p dir="auto"></p>
+          </div>
+          <button class="preview">View screenshot</button>
+          <div class="actions">
+            <select aria-label="Request status"></select>
+            <button class="save primary"></button>
+            <button class="merge">Merge</button>
+            <button class="remove danger">Delete</button>
+          </div>
+        </div>
+      </details>
+    </template>
+    <dialog id="confirm" aria-labelledby="prompt">
+      <h2 id="prompt"></h2>
+      <p id="warning"></p>
+      <select id="target" aria-label="Merge into"></select>
+      <div class="actions">
+        <button id="cancel" autofocus>Cancel</button>
+        <button id="proceed" class="danger"></button>
+      </div>
+    </dialog>
+    <dialog id="viewer" aria-labelledby="caption">
+      <div class="meta">
+        <h2 id="caption"></h2>
+        <button id="close" autofocus>Close</button>
+      </div>
+      <img id="image" alt="Screenshot submitted with this request" />
+    </dialog>
+  </body>
+</html>

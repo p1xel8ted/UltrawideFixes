@@ -162,6 +162,23 @@ class CatalogTests(unittest.TestCase):
 
 
 class GameRequestTests(unittest.TestCase):
+    @patch.dict("os.environ", {}, clear=True)
+    def test_static_fallback_and_public_worker_settings(self):
+        import os
+        page = '<div id="requestPanel" hidden>'
+        self.assertEqual(generate.configure_requests(page), page)
+        os.environ["REQUESTS_API"] = "https://requests.example.workers.dev/"
+        with self.assertRaises(ValueError):
+            generate.configure_requests(page)
+        os.environ["TURNSTILE_SITE_KEY"] = "public-site-key"
+        os.environ["TURNSTILE_SECRET"] = "never-publish-this"
+        self.assertEqual(generate.configure_requests(page),
+                         '<div id="requestPanel" data-api="https://requests.example.workers.dev" '
+                         'data-sitekey="public-site-key" hidden>')
+        os.environ["REQUESTS_API"] = 'https://example.workers.dev/"'
+        with self.assertRaises(ValueError):
+            generate.configure_requests(page)
+
     @staticmethod
     def issue(number, title, votes, *labels):
         return dict(number=number, title=title, state="open", labels=[{"name": label} for label in labels],

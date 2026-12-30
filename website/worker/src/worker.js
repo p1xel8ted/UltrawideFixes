@@ -1,0 +1,260 @@
+import { deleteScreenshot, getScreenshot, saveScreenshot, ScreenshotError, uploadsEnabled } from "./screenshots.js";
+
+const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", "Closed"];
+const acceptingVotes = "status IN ('Requested', 'Planned', 'In progress')";
+const turnstileTestSecret = "1x0000000000000000000000000000000AA";
+const localHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const utf8 = new TextEncoder();
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function hash(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", utf8.encode(value));
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+}
+
+function field(value, label, limit) {
+  if (typeof value !== "string" || !value.trim() || value.length > limit || value.includes("\0")) {
+    throw new HttpError(400, `Enter a valid ${label} (up to ${limit} characters).`);
+  }
+  return value.trim();
+}
+
+async function body(request, multipart = false) {
+  const type = request.headers.get("Content-Type") || "";
+  if (type.split(";")[0].toLowerCase() !== (multipart ? "multipart/form-data" : "application/json")) {
+    throw new HttpError(415, "Unsupported submission format.");
+  }
+  const limit = multipart ? 1_100_000 : 8192;
+  const large = new HttpError(413, "The submission is too large.");
+  if (Number(request.headers.get("Content-Length")) > limit) throw large;
+  if (!request.body) throw new HttpError(400, "Missing submission.");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.body) {
+    size += chunk.byteLength;
+    if (size > limit) throw large;
+    chunks.push(chunk);
+  }
+  try {
+    const data = new Response(new Blob(chunks), { headers: { "Content-Type": type } });
+    if (multipart) return await data.formData();
+    const json = await data.json();
+    if (json && typeof json === "object" && !Array.isArray(json)) return json;
+  } catch {
+    // Return the same error for malformed JSON and malformed multipart uploads.
+  }
+  throw new HttpError(400, "Invalid submission.");
+}
+
+async function verify(request, env, action, voter, token) {
+  if (typeof voter !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(voter)) {
+    throw new HttpError(400, "Missing browser identifier.");
+  }
+  const secret = env.TURNSTILE_SECRET;
+  const host = new URL(env.SITE_ORIGIN).hostname;
+  const testing = secret === turnstileTestSecret;
+  if (!secret || (testing && (!localHosts.has(host) || !localHosts.has(new URL(request.url).hostname)))) {
+    throw new HttpError(503, "Verification is not configured.");
+  }
+  const ip = request.headers.get("CF-Connecting-IP");
+  const form = new URLSearchParams({ secret, response: field(token, "verification token", 2048) });
+  if (ip) form.set("remoteip", ip);
+  const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST", body: form, signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new HttpError(503, "Verification is unavailable. Try again later.");
+  const result = await response.json();
+  // Cloudflare's local test keys always return example.com and omit the action.
+  if (result.success !== true || (!testing && (result.hostname !== host || result.action !== action))) {
+    throw new HttpError(403, "Verification failed. Try again.");
+  }
+
+  // Use a separate, short-lived identifier per action. Never store raw addresses.
+  const hour = Math.floor(Date.now() / 3_600_000);
+  const visitor = await hash([secret, hour, action, ip || voter].join("/"));
+  const [, quota] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM rate_limits WHERE hour < ?").bind(hour),
+    env.DB.prepare(`INSERT INTO rate_limits (hour, visitor, attempts) VALUES (?, ?, 1)
+      ON CONFLICT(hour, visitor) DO UPDATE SET attempts = attempts + 1
+      WHERE attempts < ? RETURNING attempts`).bind(hour, visitor, action === "request" ? 5 : 120),
+  ]);
+  if (!quota.results.length) throw new HttpError(429, "Hourly limit reached. Try again later.");
+  return hash(voter.toLowerCase());
+}
+
+function storeLink(value) {
+  const link = field(value, "store link", 512);
+  const invalid = new HttpError(400, "Enter an HTTPS link to the game's store page.");
+  if (!URL.canParse(link)) throw invalid;
+  const url = new URL(link);
+  if (url.protocol !== "https:" || url.username || url.password) throw invalid;
+  const path = url.pathname.replace(/\/+$/, "");
+  if (url.hostname === "store.steampowered.com") {
+    const steam = path.match(/^\/app\/(\d+)(?:\/|$)/i);
+    if (!steam) throw invalid;
+    return [url.href, "steam:" + steam[1]];
+  }
+  return [url.href, url.origin + path];
+}
+
+const duplicate = () => new HttpError(409, "That game has already been submitted.");
+
+async function submit(request, env) {
+  const form = await body(request, true);
+  for (const [key, value] of form) {
+    if (key !== "screenshot" && typeof value !== "string") throw new HttpError(400, "Unexpected file.");
+  }
+  const name = field(form.get("name"), "game name", 120);
+  const nameKey = name.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (!nameKey || /[\r\n]/.test(name)) throw new HttpError(400, "Enter a game name.");
+  const [store, storeKey] = storeLink(form.get("store"));
+  const resolution = field(form.get("resolution"), "resolution", 64);
+  const problem = field(form.get("problem"), "description", 3000);
+  const fixes = form.get("fixes")?.trim() || "";
+  if (fixes.length > 2000) throw new HttpError(400, "Keep existing fixes under 2,001 characters.");
+  const voter = await verify(request, env, "request", form.get("voter"), form.get("token"));
+  const db = env.DB;
+  const existing = await db.prepare(`SELECT id FROM requests
+    WHERE status <> 'Closed' AND (name_key = ? OR store_key = ?) LIMIT 1`).bind(nameKey, storeKey).first();
+  if (existing) throw duplicate();
+
+  const key = await saveScreenshot(env, form);
+  try {
+    // Both writes commit together. Unique indexes also catch simultaneous requests.
+    const [created] = await db.batch([
+      db.prepare(`INSERT INTO requests (name, name_key, store, store_key, resolution, problem, fixes, screenshot)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(name, nameKey, store, storeKey, resolution, problem, fixes, key),
+      db.prepare(`INSERT INTO votes (request_id, voter)
+        SELECT id, ? FROM requests WHERE name_key = ? AND status = 'Pending'`).bind(voter, nameKey),
+    ]);
+    return Response.json({ id: created.results[0].id, status: "Pending" }, { status: 201 });
+  } catch (error) {
+    await deleteScreenshot(env, key);
+    throw error;
+  }
+}
+
+async function vote(request, env, id) {
+  const { voter, token, voted } = await body(request);
+  if (typeof voted !== "boolean") throw new HttpError(400, "Choose whether to vote.");
+  const user = await verify(request, env, "vote", voter, token);
+  const db = env.DB;
+  const eligible = `SELECT id FROM requests WHERE id = ? AND ${acceptingVotes}`;
+  const update = voted
+    ? db.prepare(`INSERT OR IGNORE INTO votes (request_id, voter) SELECT id, ? FROM (${eligible})`)
+    : db.prepare(`DELETE FROM votes WHERE voter = ? AND request_id IN (${eligible})`);
+  const [, result] = await db.batch([
+    update.bind(user, id),
+    db.prepare(`SELECT votes FROM requests WHERE id = ? AND ${acceptingVotes}`).bind(id),
+  ]);
+  if (!result.results.length) throw new HttpError(409, "This request is not open for voting.");
+  return Response.json({ votes: result.results[0].votes, voted });
+}
+
+async function moderate(request, env, url) {
+  const token = env.ADMIN_TOKEN;
+  const auth = utf8.encode(request.headers.get("Authorization") || "");
+  const expected = utf8.encode("Bearer " + token);
+  if (!token || token.length < 32 || auth.length !== expected.length || !crypto.subtle.timingSafeEqual(auth, expected)) {
+    throw new HttpError(401, "Moderator authentication required.");
+  }
+
+  const db = env.DB;
+  if (request.method === "GET" && url.pathname === "/admin/requests") {
+    const { results } = await db.prepare(`SELECT id, name, store, resolution, problem, fixes, status, votes,
+      created_at AS createdAt, screenshot IS NOT NULL AS screenshot
+      FROM requests ORDER BY (status = 'Pending') DESC, id DESC`).all();
+    return Response.json(results.map(row => ({ ...row, screenshot: !!row.screenshot })));
+  }
+  const route = url.pathname.match(/^\/admin\/requests\/([1-9]\d*)(\/screenshot)?$/);
+  const missing = new HttpError(404, "Request not found.");
+  if (!route) throw missing;
+  const id = Number(route[1]);
+  if (route[2]) {
+    if (request.method !== "GET") throw missing;
+    const row = await db.prepare("SELECT screenshot FROM requests WHERE id = ?").bind(id).first();
+    if (!row?.screenshot) throw new HttpError(404, "Screenshot not found.");
+    return getScreenshot(env, row.screenshot);
+  }
+
+  let removed;
+  if (request.method === "DELETE") {
+    removed = await db.prepare("DELETE FROM requests WHERE id = ? RETURNING screenshot").bind(id).first();
+    if (!removed) throw missing;
+  } else if (request.method === "PATCH") {
+    const { status, mergeInto } = await body(request);
+    if (statuses.includes(status) && mergeInto === undefined) {
+      const updated = await db.prepare("UPDATE requests SET status = ? WHERE id = ? RETURNING id").bind(status, id).first();
+      if (!updated) throw missing;
+      return Response.json({ ok: true });
+    }
+    if (status !== undefined || !Number.isSafeInteger(mergeInto) || mergeInto < 1 || mergeInto === id) {
+      throw new HttpError(400, "Select a status or a different request to merge into.");
+    }
+    // Check the target inside the transaction before moving votes or retiring the source.
+    const open = `EXISTS (SELECT id FROM requests WHERE id = ? AND ${acceptingVotes})`;
+    const [, deleted] = await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO votes (request_id, voter)
+        SELECT ?, voter FROM votes WHERE request_id = ? AND ${open}`).bind(mergeInto, id, mergeInto),
+      db.prepare(`DELETE FROM requests WHERE id = ? AND ${open} RETURNING screenshot`).bind(id, mergeInto),
+    ]);
+    removed = deleted.results[0];
+    if (!removed) throw new HttpError(409, "Choose an existing, open merge target.");
+  } else {
+    throw missing;
+  }
+  await deleteScreenshot(env, removed.screenshot);
+  return Response.json({ ok: true });
+}
+
+async function route(request, env, url) {
+  if (url.pathname.startsWith("/admin/")) return moderate(request, env, url);
+  if (url.pathname === "/requests") {
+    if (request.method === "GET") {
+      const { results } = await env.DB.prepare(`SELECT id, name, votes, status FROM requests
+        WHERE status NOT IN ('Pending', 'Closed') ORDER BY votes DESC, id`).all();
+      return Response.json({ requests: results, uploads: await uploadsEnabled(env) });
+    }
+    if (request.method === "POST") return submit(request, env);
+  }
+  const match = url.pathname.match(/^\/requests\/([1-9]\d*)\/vote$/);
+  if (match && request.method === "POST") return vote(request, env, Number(match[1]));
+  throw new HttpError(404, "Not found.");
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const origin = request.headers.get("Origin");
+    const publicSite = !url.pathname.startsWith("/admin/") && origin === env.SITE_ORIGIN;
+    if (origin && origin !== url.origin && !publicSite) {
+      return Response.json({ error: "Origin not allowed." }, { status: 403 });
+    }
+    let response;
+    try {
+      response = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await route(request, env, url);
+    } catch (error) {
+      if (/UNIQUE constraint failed: requests\.(name_key|store_key)/.test(error.message)) error = duplicate();
+      if (error instanceof HttpError || error instanceof ScreenshotError) {
+        response = Response.json({ error: error.message }, { status: error.status });
+      } else {
+        response = Response.json({ error: "Requests are temporarily unavailable. Try again later." }, { status: 503 });
+      }
+    }
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    response.headers.set("Vary", "Origin");
+    if (publicSite) {
+      response.headers.set("Access-Control-Allow-Origin", origin);
+      response.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      response.headers.set("Access-Control-Allow-Headers", "Content-Type");
+    }
+    return response;
+  },
+};

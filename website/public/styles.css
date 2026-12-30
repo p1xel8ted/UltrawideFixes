@@ -693,6 +693,98 @@ footer span {
 body:has(dialog[open]) {
   overflow: hidden;
 }
+.vote {
+  min-width: 104px;
+}
+.vote[aria-pressed="true"] {
+  color: var(--sky);
+  border-color: var(--sky);
+}
+#proposal {
+  width: min(680px, 94%);
+}
+#voteCheck {
+  width: min(392px, 94%);
+}
+#gameForm,
+#submitted,
+#voteError,
+#voteWidget {
+  padding: 0 24px 24px;
+}
+#gameForm {
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+}
+#gameForm .pair,
+.submitRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+#gameForm label {
+  font-weight: 600;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+#uploadField {
+  min-width: 0;
+}
+#removeImage {
+  padding-top: 8px;
+  color: var(--sky);
+}
+#gameForm input,
+#gameForm textarea {
+  display: block;
+  width: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid #637083;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 6px;
+  font: 400 16px/1.5 DM, Arial, sans-serif;
+  resize: vertical;
+}
+#gameForm ::placeholder,
+#gameForm p {
+  color: var(--muted);
+}
+#gameForm #formError,
+#voteError {
+  color: #ffbbaa;
+}
+#formError:empty,
+#formCheck:empty,
+#voteError:empty,
+#voteWidget:empty {
+  display: none;
+}
+#githubFallback {
+  color: var(--sky);
+}
+#sendRequest {
+  margin-left: auto;
+}
+#sendRequest:disabled {
+  cursor: wait;
+}
+#submitted {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  #gameForm,
+  #submitted,
+  #voteWidget,
+  #voteError {
+    padding: 0 16px 16px;
+  }
+  #sendRequest {
+    width: 100%;
+  }
+}
 dialog {
   width: min(760px, 94%);
   background: var(--raised);

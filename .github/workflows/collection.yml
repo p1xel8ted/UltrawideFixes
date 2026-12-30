@@ -63,6 +63,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EARLY: ${{ inputs.from_edit || github.event_name == 'issues' }}
+          REQUESTS_API: ${{ vars.REQUESTS_API }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
         run: |
           args=()
           if [[ "$EARLY" == true ]]; then args+=(--defer-pending); fi

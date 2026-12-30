@@ -34,6 +34,8 @@ const pressed = (button, active) => button.setAttribute("aria-pressed", active);
 const saved = new Set();
 let view = "all";
 let requests;
+let board;
+let loading;
 let lastHero;
 let current;
 let position = 0;
@@ -164,6 +166,11 @@ function requestRow(request) {
   row.querySelector(".votes span").textContent = votes;
   row.querySelector(".votes").setAttribute("aria-label", votes + (request.votes === 1 ? " vote" : " votes"));
   const link = row.querySelector("a");
+  if (request.id) {
+    link.remove();
+    board.bindVote(row.querySelector("button"), request);
+    return row;
+  }
   const action = request.status === "Declined" ? "View on GitHub" : "Vote on GitHub";
   link.href = "https://github.com/p1xel8ted/UltrawideFixes/issues/" + request.number;
   link.querySelector("span").textContent = action;
@@ -172,12 +179,26 @@ function requestRow(request) {
 }
 
 async function loadRequests() {
+  let github;
   try {
-    const response = await fetch("requests.json");
-    const data = response.ok ? await response.json() : null;
-    requests = Array.isArray(data) ? data : null;
+    const response = await fetch("requests.json", { signal: AbortSignal.timeout(8000) });
+    github = response.ok ? await response.json() : null;
   } catch {
-    requests = null;
+    github = null;
+  }
+  requests = Array.isArray(github) ? github : null;
+  if ($("requestPanel").dataset.api) {
+    try {
+      const { connect } = await import("./requests.js");
+      board = await connect(games, normalize, () => requests, () => {
+        requests.sort((a, b) => b.votes - a.votes || (a.id || a.number) - (b.id || b.number));
+        draw();
+      });
+      requests = [...board.items, ...(requests || [])].sort((a, b) => b.votes - a.votes);
+    } catch {
+      // Keep the GitHub form and issue list available during an outage.
+      board = null;
+    }
   }
   if (view === "requests" || !$("empty").hidden) draw();
 }
@@ -202,11 +223,13 @@ function drawRequests(term, matches) {
   $("requestList").replaceChildren(...matches.map(requestRow));
 
   let message = "To vote, add a thumbs-up to the original GitHub post. Vote counts refresh every six hours.";
+  if (board) message = "Vote for the games you’d like to play in ultrawide. Votes are saved per browser.";
   if (existing) message = "This game is already in the library.";
   else if (requests === undefined) message = "Loading requests…";
   else if (requests === null) message = "The request list is unavailable.";
   else if (!matches.length) message = term
     ? "No matching requests."
+    : board ? "No open requests yet. Request a game to get started."
     : "No open requests yet. Sign in to GitHub to request an ultrawide fix.";
   $("requestMessage").textContent = message;
 }
@@ -233,6 +256,7 @@ function draw() {
 
   // When the library has no fix, offer an existing request before suggesting a new one.
   if (!onlySaved && !matches.length) {
+    loading ??= loadRequests();
     const pending = requests?.filter((request) => normalize(request.name).includes(term)) || [];
     if (view === "requests" || pending.length) {
       drawRequests(term, pending);
@@ -378,6 +402,7 @@ modal.onclick = (event) => {
 };
 document.onkeydown = (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (document.querySelector("dialog:not(#detail)[open]")) return;
   if (modal.open) {
     if (event.key === "ArrowLeft") show(-1);
     if (event.key === "ArrowRight") show(1);
@@ -387,4 +412,19 @@ document.onkeydown = (event) => {
   }
 };
 mode();
-loadRequests();
+if ($("requestPanel").dataset.api) {
+  for (const id of ["newRequest", "requestGame", "suggest"]) {
+    const link = $(id);
+    link.onclick = async (event) => {
+      if (board === null) return;
+      event.preventDefault();
+      loading ??= loadRequests();
+      await loading;
+      if (board) board.open(link.href, id === "newRequest" ? "" : query.value.trim());
+      else {
+        link.textContent = "Request on GitHub";
+        link.focus();
+      }
+    };
+  }
+}

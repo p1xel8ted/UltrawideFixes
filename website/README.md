@@ -63,7 +63,14 @@ with `gh workflow run collection.yml --ref main`.
 
 ### Game requests
 
-The [Requests tab](https://p1xel8ted.github.io/#requests) lists open issues labelled
+The [Requests tab](https://p1xel8ted.github.io/#requests) combines approved
+[on-site requests](worker/README.md) and open GitHub issues. Use the Worker
+dashboard for on-site requests. The game name, status and total votes are public
+after approval. The store link, resolution, problem, existing fixes and screenshot
+are for moderators. Each submission starts with the submitter’s vote.
+
+The GitHub form remains available if the Worker is offline. GitHub reports
+are public. The list includes open issues labelled
 `request`. The [game request form](../.github/ISSUE_TEMPLATE/game-request.yml)
 applies that label. Keep the game name in the issue title after `[Game request]`.
 The site shows the title without the prefix. Correct the title on GitHub if needed.
@@ -72,7 +79,7 @@ Add `planned`, `in progress` or `declined` to show a decision. The existing
 `wontfix` and `unable to fix` labels also show as declined. Close the issue or
 remove `request` to take it off the list.
 
-The build writes only the game name, issue number, status and thumbs-up count
+For GitHub requests, the build writes only the game name, issue number, status and thumbs-up count
 to `requests.json`. Only reactions on the original issue count. Older issues win
 ties. Changes to requests trigger a rebuild. Votes update on the next build,
 including the scheduled refresh every six hours.

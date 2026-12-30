@@ -32,6 +32,13 @@ body:
       placeholder: Gameplay fills the screen, but the bottom of the inventory menu is cut off.
     validations:
       required: true
+  - type: textarea
+    id: fixes
+    attributes:
+      label: Are there any existing fixes for this game? (optional)
+      description: Link any fixes you know of, even broken or outdated ones. What still works and what doesn't?
+    validations:
+      required: false
   - type: upload
     id: screenshots
     attributes:

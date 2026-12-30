@@ -5,6 +5,7 @@ import html
 from http.client import HTTPException
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -31,6 +32,18 @@ class PendingRelease(ValueError):
 
 def read_json(path):
     return json.loads(path.read_bytes())
+
+
+def configure_requests(page):
+    api = os.getenv("REQUESTS_API", "").rstrip("/")
+    key = os.getenv("TURNSTILE_SITE_KEY", "")
+    if not api and not key:
+        return page
+    if not re.fullmatch(r"https://[a-z0-9.-]+\.workers\.dev|http://127\.0\.0\.1:8787", api):
+        raise ValueError("Set REQUESTS_API to the Worker origin")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{10,100}", key):
+        raise ValueError("Set TURNSTILE_SITE_KEY to the public widget key")
+    return page.replace('id="requestPanel"', f'id="requestPanel" data-api="{api}" data-sitekey="{key}"')
 
 
 def catalog_text(games):
@@ -332,7 +345,8 @@ def main():
     shutil.copytree(HERE / "public", output, dirs_exist_ok=True)
     write_badges(output, library)
     index = output / "index.html"
-    write_changed(index, render_projects(index.read_text(encoding="utf-8"), pinned_projects()))
+    page = render_projects(index.read_text(encoding="utf-8"), pinned_projects())
+    write_changed(index, configure_requests(page))
     (output / "requests.json").write_text(json.dumps(game_requests(), ensure_ascii=False) + "\n", encoding="utf-8")
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))
     (output / "games.js").write_text(f"const games = {payload};\n", encoding="utf-8")
