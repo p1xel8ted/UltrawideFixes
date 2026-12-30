@@ -11,7 +11,7 @@
 static char g_logPath[MAX_PATH];
 static FILE* g_sessionLog;
 
-// A busy file or failed move disables output for this launch.
+// A busy file or failed move returns null and leaves both logs alone.
 static FILE* OpenSessionLog(const wchar_t* path)
 {
     DWORD attributes = GetFileAttributesW(path);
@@ -52,6 +52,15 @@ static void Log(const char* format, ...)
     fflush(file);
     _unlock_file(file);
     if (!g_sessionLog) fclose(file);
+}
+
+// Used when the normal log is unavailable. Only the latest one is kept.
+static FILE* OpenSecondLog(const wchar_t* path)
+{
+    DWORD attributes = GetFileAttributesW(path);
+    if (attributes != INVALID_FILE_ATTRIBUTES
+        && (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return nullptr;
+    return _wfsopen(path, L"wN", _SH_DENYWR);
 }
 
 // Even one loaded graphics library cannot identify the active renderer.
@@ -114,6 +123,11 @@ static bool StartLog(HMODULE module)
 
     g_logPath[0] = 0;
     g_sessionLog = OpenSessionLog(path);
+    if (!g_sessionLog && length + 2 < MAX_PATH)
+    {
+        wcscpy_s(path + length - 4, 7, L"-2.log");
+        g_sessionLog = OpenSecondLog(path);
+    }
     if (g_sessionLog) LogLocalLoaders();
     return true;
 }

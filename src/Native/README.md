@@ -17,7 +17,7 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 - The build checks active project code for StartLog, a graphics library snapshot and a display monitor. It runs loader inventory tests, a disposable loader host, and synthetic target, rollback, geometry, input, marker and diagnostic tests at the selected bitness. A missing startup or monitor call or failing test blocks output. Other migration warnings flag missing API calls. Source checks cannot establish that a game actually reaches each call.
 - The call test moves two matching functions, then redirects just the call. The second case must leave the dependent feature off and an unrelated feature working.
 - `tests/Graphics.cpp` checks graphics setup diagnostics on every build, including successful status codes, concurrent retries, the per-stage message limit and the caller's last error.
-- `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
+- `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It also checks the second log with a locked backup and with two and three copies running. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
 - Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
 
 ## Startup logs
@@ -26,7 +26,7 @@ Call `if (!StartLog(module)) return 0;` once on the startup thread with the ASI'
 
 Call `LogWhatIsLoaded()` after the startup header or on the existing first window reading. Standalone fixes using `NativeLog.h` call `LogGraphicsLibraries()` on their startup thread or existing initialization callback. Keep game guards and timing intact. The shared helper logs once per fix. The build checks these calls and runs single, mixed and empty snapshots in its disposable loader host.
 
-An invalid module stops startup. A busy log or failed rotation only disables logging for this launch. Keep both `<stem>.log` and `<stem>.log.bak` (the previous session) out of packages.
+An invalid module stops startup. If the log is busy or the backup fails, this launch writes to `<stem>-2.log` and leaves the other two alone. Logging is off only if that file is unavailable too. Keep `<stem>.log`, `<stem>.log.bak` (the previous session) and `<stem>-2.log` out of packages.
 
 For new or updated fixes that already observe Direct3D setup calls, include `NativeGraphics.h`. Keep one `NativeGraphics::Stage` per call type. Immediately after the original call, create a local `NativeGraphics::Attempt attempt(stage, result, output)` with the returned HRESULT and the output object's double pointer. Keep it alive through the end of the callback to restore the caller's last error. Use `attempt.usable` before working with the object. Return the original result without changing the outputs. See the three setup calls in `WarriorsAbyss/dllmain.cpp`.
 

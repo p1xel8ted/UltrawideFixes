@@ -90,13 +90,14 @@ def running_host(root, asi, marker, *, interrupt=False):
 def exercise(root, asi):
     log = asi.with_suffix(".log")
     backup = log.with_suffix(".log.bak")
+    second = asi.with_name(asi.stem + "-2.log")
     sentinel = log.with_suffix(".other.log")
     sentinel.write_bytes(b"unrelated")
     initial = set(asi.parent.iterdir())
 
     def check_files():
         assert sentinel.read_bytes() == b"unrelated"
-        assert set(asi.parent.iterdir()) <= initial | {log, backup}
+        assert set(asi.parent.iterdir()) <= initial | {log, backup, second}
 
     def launch(marker, module=asi):
         result = subprocess.run([root / "Host.exe", module, marker], input="", text=True,
@@ -104,8 +105,8 @@ def exercise(root, asi):
         assert result.stdout.strip() == "completed"
         check_files()
 
-    def session(marker):
-        current = log.read_bytes()
+    def session(marker, path=log):
+        current = path.read_bytes()
         assert current.count(b"Graphics libraries loaded: ") == 1
         assert b"No verified targets" in current and current.count(b"session ") == 1
         assert current.endswith(f"session {marker}\r\n".encode())
@@ -133,17 +134,24 @@ def exercise(root, asi):
         print(f"PASS relaunch after {marker} exit ({host.returncode}): byte-identical backup "
               f"({len(active)} bytes), only session {fresh}, sentinel unchanged")
 
+    assert not second.exists()
     originals = log.read_bytes(), backup.read_bytes()
     with backup.open("rb"):
         launch("locked")
     assert originals == (log.read_bytes(), backup.read_bytes())
-    print("PASS locked backup: startup completed, both logs and sentinel unchanged")
+    session("locked", second)
+    print("PASS locked backup: session in the second log, both logs and sentinel unchanged")
 
     with running_host(root, asi, "owner"):
         active = session("owner")
         launch("contender")
         assert (log.read_bytes(), backup.read_bytes()) == (active, originals[0])
-    print("PASS concurrent launch: owner and backup unchanged, contender completed")
+        session("contender", second)
+        with running_host(root, asi, "waiting"):
+            waiting = session("waiting", second)
+            launch("third")
+            assert (log.read_bytes(), backup.read_bytes(), second.read_bytes()) == (active, originals[0], waiting)
+    print("PASS concurrent launch: owner and backup unchanged, contender in the second log, third completed without one")
 
     renamed = asi.with_suffix(".dll")
     shutil.copyfile(asi, renamed)
@@ -156,7 +164,12 @@ def exercise(root, asi):
     backup.mkdir()
     launch("directory")
     assert log.read_bytes() == active and backup.is_dir()
-    print("PASS backup is a directory: current log and directory preserved")
+    session("directory", second)
+    second.unlink()
+    second.mkdir()
+    launch("directories")
+    assert log.read_bytes() == active and backup.is_dir() and second.is_dir()
+    print("PASS backup is a directory: session in the second log, or none if that is a directory too")
 
 
 if __name__ == "__main__":
