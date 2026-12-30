@@ -72,7 +72,7 @@
   {"name": "Life is Strange Remastered", "tag": "LifeIsStrangeRemastered", "engine": "Unreal Engine", "loader": "ASI", "steam": 1265920, "retired": "This fix is retired. The release page links to a replacement by TLin-Y.", "packages": []},
   {"name": "Life is Strange: Before the Storm Remastered", "tag": "LifeIsStrangeBeforeTheStormRemastered", "engine": "Unity", "loader": "BepInEx 6", "steam": 1265930, "packages": [830745810]},
   {"name": "Little Goody Two Shoes", "tag": "LittleGoodyTwoShoes", "engine": "Unity", "loader": "BepInEx 5", "steam": 1812370, "hero": true, "packages": [877179744]},
-  {"name": "LIVE A LIVE", "tag": "LiveALive", "engine": "Unreal Engine", "loader": "ASI", "steam": 2014380, "packages": [959473948]},
+  {"name": "LIVE A LIVE", "tag": "LiveALive", "engine": "Unreal Engine", "loader": "ASI", "steam": 2014380, "packages": [974137863]},
   {"name": "Loco Motive", "tag": "LocoMotive", "engine": "Unity", "loader": "BepInEx 5", "steam": 1709880, "hero": true, "packages": [877619928, 877620048, 877620182]},
   {"name": "Lorelei and the Laser Eyes", "tag": "LoreleiLaserEyes", "engine": "Unity", "loader": "BepInEx 5", "steam": 2008920, "packages": [291693785]},
   {"name": "LumenTale: Memories of Trey", "tag": "LumenTale", "engine": "Unity", "loader": "BepInEx 6", "steam": 2261430, "packages": [802845625]},
