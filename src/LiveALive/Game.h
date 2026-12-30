@@ -384,6 +384,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     if (caller == scene.at)
     {
         available = min(5760, max(1920, int(1080.f * full.right / full.bottom + .5f)));
+        centreAutoUI = full.right * 9 >= full.bottom * 32;
         BYTE* context = *reinterpret_cast<BYTE**>(currentWorld);
         BYTE* manager = context && Found(cameraManager) && Found(viewTargets) ?
             reinterpret_cast<BYTE*(*)(BYTE*,int)>(cameraManager.at)(context, 0) : nullptr;
@@ -451,7 +452,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         if (Found(rootWidget) && Found(childAt) && Found(translate))
         {
             auto root = reinterpret_cast<BYTE*(*)(BYTE*)>(rootWidget.at);
-            float inset = (available - Settings::Width(settings.ui, available)) * .5f;
+            const float inset = (available - Settings::Width(settings.ui, available, centreAutoUI)) * .5f;
             if (auto obj = LivePanel(fighterIndex, "WB_Gendai_CharacterSelectMain_C"))
                 MoveGuides(root(obj), opponents ? inset : 0);
             if (auto obj = LivePanel(tutorialIndex, "WB_TutorialWindow_C"))

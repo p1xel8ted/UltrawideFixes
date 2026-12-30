@@ -5,7 +5,7 @@
 
 // Which way a picture grows. Up and Left keep the opposite edge where the game put it.
 // Unclip stops a panel cutting its contents off. Its width is the clipping mode the game uses.
-enum class Grow : BYTE { None, Both, Left, Right, Up, Down, Sheet, Unclip };
+enum class Grow : BYTE { None, Both, Left, Right, Up, Down, Sheet, Unclip, Heading };
 struct Piece { const char* path; const char* type; Grow x; float width; Grow y; float height; };
 
 // A digit is a child's position in its panel. A colon steps into another menu's own tree.
@@ -132,7 +132,7 @@ static const Piece selectPieces[] =
     { ":.0.0.6.3", "RICRetainerBox", Grow::Both, 1920, Grow::Down, 669 },
     { ":.0.0.6.4", "RICRetainerBox", Grow::Both, 1920, Grow::Down, 669 },
     // Chapter name, its underline and the progress lines below it
-    { ":.0.0.2.0.0.0", "RICImage", Grow::Left, 600 },
+    { ":.0.0.2.0.0.0", "RICImage", Grow::Heading, 600 },
     { ":.0.0.2.0.0.1", "RICImage", Grow::Left, 433 },
     { ":.0.0.1.0:.0.0", "RICImage", Grow::Left, 476 },
     { ":.0.0.1.0:.0.1", "RICImage", Grow::Left, 476 },
@@ -267,6 +267,12 @@ static int Spread(BYTE* menu, const Piece* pieces, int count, float side, float 
         const float slant = min(side, 260.f);
         float sx = 1, sy = 1, px = .5f, py = .5f;
         if (piece.x == Grow::Both) sx += (2 * side + rise) / piece.width;
+        else if (piece.x == Grow::Heading)
+        {
+            // Keep the pale part under the chapter name as the strip fades into the scenery.
+            px = .8f;
+            sx += side / (piece.width * px);
+        }
         else if (piece.x == Grow::Left || piece.x == Grow::Right)
         {
             sx += (side + slant) / piece.width;
@@ -476,14 +482,23 @@ static bool WidenSky(float side, float rise)
 
     static thread_local int wings[2] = { -1, -1 }, wingPage = -1;
     const int pageIndex = *reinterpret_cast<int*>(page + 12);
-    if (pageIndex != wingPage || !LivePanel(wings[0], "Image") || !LivePanel(wings[1], "Image"))
+    BYTE* owner = *reinterpret_cast<BYTE**>(picture + 32);
+    if (!owner) return false;
+    const auto copyOnPage = [&](int index) -> BYTE*
     {
-        if (side <= 0) return true;
+        BYTE* image = LivePanel(index, "Image");
+        return image && *reinterpret_cast<BYTE**>(image + 32) == owner ? image : nullptr;
+    };
+    // A tall window needs the centre picture resized even before either side has been created.
+    if (side > 0 && (pageIndex != wingPage || !copyOnPage(wings[0]) || !copyOnPage(wings[1])))
+    {
+        if (pageIndex != wingPage) wings[0] = wings[1] = -1;
         wingPage = pageIndex;
         for (int& wing : wings)
         {
+            if (copyOnPage(wing)) continue;
             wing = -1;
-            struct { BYTE *type, *owner, *made; } make = { imageClass, *reinterpret_cast<BYTE**>(picture + 32), nullptr };
+            struct { BYTE *type, *owner, *made; } make = { imageClass, owner, nullptr };
             processEvent(library, spawn, &make);
             if (!make.made) return false;
             struct { BYTE *child, *slot; } place = { make.made, nullptr };
@@ -515,7 +530,8 @@ static bool WidenSky(float side, float rise)
     put(picture, 1, 0);
     for (int i = 0; i < 2; ++i)
     {
-        BYTE* wing = LivePanel(wings[i], "Image");
+        BYTE* wing = copyOnPage(wings[i]);
+        if (!wing && side == 0) continue;
         if (!wing) return false;
         BYTE* material = *reinterpret_cast<BYTE**>(picture + 0x150);
         if (material && *reinterpret_cast<BYTE**>(wing + 0x150) != material) processEvent(wing, setMaterial, &material);

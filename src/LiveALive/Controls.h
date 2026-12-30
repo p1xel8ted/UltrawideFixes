@@ -52,13 +52,26 @@ struct Settings
         }
     }
 
-    static int Width(int choice, int span)
+    static int Width(int choice, int span, bool centreAuto = false)
     {
-        return choice && units[choice] < span ? units[choice] : span;
+        if (choice && units[choice] <= span) return units[choice];
+        return centreAuto ? units[1] : span;
+    }
+
+    static int NextAspect(int choice, int span, bool centreAuto)
+    {
+        const int automatic = Width(0, span, centreAuto);
+        if (Width(choice, span, centreAuto) == automatic) choice = 0;
+        for (int i = choice + 1; i < _countof(units); ++i)
+        {
+            if (units[i] <= span && units[i] != automatic) return i;
+        }
+        return 0;
     }
 };
 static Settings settings;
 static int available = 1920;
+static bool centreAutoUI;
 static thread_local unsigned ctrl;
 static thread_local bool shortcutHeld[256]{};
 
@@ -129,9 +142,8 @@ static LRESULT CALLBACK Controls(int code, WPARAM operation, LPARAM data)
                 }
                 else
                 {
-                    int index = key == 'U' ? settings.hud : settings.ui;
-                    if (Settings::Width(index, available) == available) { index = 0; }
-                    if (++index >= _countof(units) || units[index] >= available) { index = 0; }
+                    const int index = Settings::NextAspect(key == 'U' ? settings.hud : settings.ui,
+                        available, key == 'I' && centreAutoUI);
                     saved = WritePrivateProfileStringW(displaySection, key == 'U' ? L"HUDAspect" : L"UIAspect", aspects[index], ini);
                 }
                 if (!saved) { Log("Could not save setting (Windows error %lu).", GetLastError()); }
