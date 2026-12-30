@@ -6,8 +6,7 @@
   "preview_urls": false,
   "assets": { "directory": "./admin" },
   "vars": {
-    "SITE_ORIGIN": "http://127.0.0.1:58648",
-    "D1_SCREENSHOTS": "true"
+    "SITE_ORIGIN": "http://127.0.0.1:58648"
   },
   "d1_databases": [
     {

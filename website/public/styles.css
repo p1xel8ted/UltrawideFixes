@@ -780,13 +780,6 @@ body:has(dialog[open]) {
     min-height: 40px;
   }
 }
-#uploadField {
-  min-width: 0;
-}
-#removeImage {
-  padding-top: 8px;
-  color: var(--sky);
-}
 #gameForm input:not([type="checkbox"]),
 #gameForm select,
 #gameForm textarea {

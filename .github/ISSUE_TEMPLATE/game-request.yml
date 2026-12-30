@@ -87,10 +87,3 @@ body:
       description: Link any fixes you know of, even broken or outdated ones. What still works and what doesn't?
     validations:
       required: false
-  - type: upload
-    id: screenshots
-    attributes:
-      label: Screenshots (optional)
-      description: A full-screen screenshot helps show what gets cropped or stretched.
-    validations:
-      required: false

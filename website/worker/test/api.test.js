@@ -18,7 +18,7 @@ const example = {
   antiCheat: "No", problem: "Zoomed in.", token: "request", voter,
 };
 
-async function setup(t, discordStatus) {
+async function setup(t, discordStatus, bindings = {}) {
   const messages = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
@@ -26,13 +26,16 @@ async function setup(t, discordStatus) {
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
     bindings: {
-      SITE_ORIGIN: site, TURNSTILE_SECRET: crypto.randomUUID(), ADMIN_TOKEN: moderator, D1_SCREENSHOTS: "true",
+      SITE_ORIGIN: site, TURNSTILE_SECRET: crypto.randomUUID(), ADMIN_TOKEN: moderator,
       ...(discordStatus && { DISCORD_WEBHOOK_URL: webhook }),
+      ...bindings,
     },
     async outboundService(request) {
       if (new URL(request.url).hostname === "discord.com") {
-        messages.push({ url: request.url, method: request.method, body: await request.json() });
-        return Response.json({}, { status: discordStatus });
+        const id = String(500000000000000000n + BigInt(messages.length));
+        messages.push({ id, url: request.url, method: request.method, body: await request.json(),
+          auth: request.headers.get("Authorization") });
+        return Response.json({ id }, { status: discordStatus });
       }
       assert.equal(request.url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
       const token = new URLSearchParams(await request.text()).get("response");
@@ -107,6 +110,96 @@ test("a Discord error leaves the pending request and vote intact", async (t) => 
   assert.equal(entry.votes, 1);
 });
 
+async function discordApp(t) {
+  const keys = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const app = "100000000000000001", guild = "200000000000000001", channel = "300000000000000001";
+  const user = "400000000000000001", token = crypto.randomUUID();
+  const worker = await setup(t, 200, {
+    DISCORD_APP_ID: app, DISCORD_GUILD_ID: guild, DISCORD_CHANNEL_ID: channel, DISCORD_USER_ID: user,
+    DISCORD_BOT_TOKEN: token,
+    DISCORD_PUBLIC_KEY: Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("hex"),
+  });
+  async function interact(payload, invalid = false) {
+    const body = JSON.stringify({ application_id: app, ...payload });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const bytes = new TextEncoder().encode(timestamp + body);
+    const signature = Buffer.from(await crypto.subtle.sign("Ed25519", keys.privateKey, bytes));
+    if (invalid) signature[0] ^= 1;
+    const response = await worker.mf.dispatchFetch(api + "/discord/interactions", {
+      method: "POST", body, headers: {
+        "Content-Type": "application/json", "X-Signature-Timestamp": timestamp,
+        "X-Signature-Ed25519": signature.toString("hex"),
+      },
+    });
+    assert.equal(response.status, invalid ? 401 : 200);
+    if (!invalid) return response.json();
+  }
+  async function request(name, details = {}) {
+    const { id } = await worker.submit({ name, store: "https://example.org/" + name, ...details });
+    await t.waitFor(() => assert.equal(worker.messages.length, id));
+    const message = worker.messages.at(-1);
+    assert.equal(message.url, `https://discord.com/api/v10/channels/${channel}/messages`);
+    assert.equal(message.auth, "Bot " + token);
+    assert.deepEqual(message.body.allowed_mentions, { parse: [] });
+    const buttons = message.body.components.flatMap(row => row.components.map(b => b.custom_id));
+    for (const action of ["approve", "decline", "close", "review"]) {
+      assert.ok(buttons.includes(`request:${id}:${action}`));
+    }
+    return (action, overrides = {}) => interact({
+      type: 3, guild_id: guild, channel_id: channel, member: { user: { id: user } },
+      message: { ...message.body, id: message.id, author: { id: app } },
+      data: { component_type: 2, custom_id: `request:${id}:${action}` }, ...overrides,
+    });
+  }
+  return { ...worker, interact, request };
+}
+
+test("Discord verifies signatures and limits the controls to one user, server and channel", async (t) => {
+  const { interact, request, call, vote, messages } = await discordApp(t);
+  await interact({ type: 1 }, true);
+  assert.equal((await interact({ type: 1 })).type, 1);
+  const click = await request("First", { problem: "• Cropped menus\n\nPrivate report", fixes: "Old fix" });
+  const card = JSON.stringify(messages[0].body);
+  assert.match(card, /Cropped menus/);
+  assert.doesNotMatch(card, /Private report|Old fix/);
+  const other = "400000000000000002";
+  for (const override of [
+    { member: { user: { id: other } } }, { guild_id: other }, { channel_id: other },
+    { application_id: other }, { member: null },
+    { message: { id: "500000000000000000", author: { id: other } } },
+  ]) {
+    const denial = await click("approve", override);
+    assert.equal(denial.type, 4);
+    assert.equal(denial.data.flags, 64);
+    assert.doesNotMatch(JSON.stringify(await click("review", override)), /Private report|Old fix/);
+  }
+  const review = await click("review");
+  assert.equal(review.type, 4);
+  assert.equal(review.data.flags, 64);
+  assert.match(review.data.embeds[0].description, /Private report/);
+  assert.match(review.data.embeds[1].description, /Old fix/);
+  assert.deepEqual((await call("/requests")).requests, []);
+  const accepted = await click("approve");
+  assert.equal(accepted.type, 7);
+  assert.deepEqual(accepted.data.components, []);
+  await click("close");
+  assert.deepEqual((await call("/requests")).requests, [{ id: 1, name: "First", status: "Requested", votes: 1 }]);
+  await vote(1, true, crypto.randomUUID());
+});
+
+test("Discord decline stops voting, close stays private and stale buttons respect dashboard decisions", async (t) => {
+  const { request, call, vote, moderate } = await discordApp(t);
+  const first = await request("First"), second = await request("Second"), third = await request("Third");
+  assert.equal((await first("decline")).type, 7);
+  assert.equal((await second("close")).type, 7);
+  await moderate(3, { status: "Planned" });
+  await third("decline");
+  await vote(1, true, voter, 409);
+  const entries = await call("/admin/requests", { headers: { authorization } });
+  assert.deepEqual(entries.sort((a, b) => a.id - b.id).map(row => row.status), ["Declined", "Closed", "Planned"]);
+  assert.deepEqual((await call("/requests")).requests.map(row => row.status), ["Declined", "Planned"]);
+});
+
 test("anti-cheat requires a listed answer and saves it for moderation", async (t) => {
   const { call, submit } = await setup(t);
   for (const antiCheat of [undefined, "", "Maybe"]) await submit({ antiCheat }, 400);
@@ -118,6 +211,16 @@ test("anti-cheat requires a listed answer and saves it for moderation", async (t
   }
 });
 
+test("requests are text only, including from older clients", async (t) => {
+  const { call, submit, messages } = await setup(t, 200);
+  const file = new Blob(["attachment"], { type: "image/jpeg" });
+  await submit({ screenshot: file }, 400);
+  await submit({ other: file }, 400);
+  await submit({ screenshot: "old client" }, 400);
+  assert.deepEqual(await call("/admin/requests", { headers: { authorization } }), []);
+  assert.equal(messages.length, 0);
+});
+
 test("moderation, anonymous voting, de-duplication and privacy", async (t) => {
   const { db, call, submit, vote, moderate, messages } = await setup(t);
   const fixes = "https://example.org/old-fix stopped working with patch 2.";
@@ -125,7 +228,7 @@ test("moderation, anonymous voting, de-duplication and privacy", async (t) => {
   assert.deepEqual(await submit({ fixes }), { id: 1, status: "Pending" });
   await submit({ name: "Alternate name", store: example.store + "Game/?lang=en" }, 409);
   await submit({ name: "À-game", store: "https://example.org/other" }, 409);
-  assert.deepEqual(await call("/requests"), { requests: [], uploads: true });
+  assert.deepEqual(await call("/requests"), { requests: [], uploads: false });
   await vote(1, true, voter, 409);
   const [entry] = await call("/admin/requests", { headers: { authorization } });
   assert.equal(entry.problem, example.problem);

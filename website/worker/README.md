@@ -8,7 +8,7 @@ connects to D1. The browser loads Turnstile when someone votes or submits.
 
 Sign in at the Worker root with the moderator token. The dashboard keeps the
 token in memory until sign-out or reload. Expand a pending report to read it,
-view the screenshot and approve it. Approval changes its status to Requested.
+then approve it or choose a different status. Approval sets the status to Requested.
 Planned and In progress also accept votes. Declined remains visible without
 voting. Closed and Pending stay private. Merge moves distinct votes to another
 open request and deletes the source report and its screenshot. Delete removes a
@@ -21,22 +21,35 @@ The Worker limits a network address to 5 submissions and 120 vote changes per
 hour using an hourly hash. Repeated names and store links are checked on the
 server, including Steam app IDs.
 
-## Discord notifications
+## Discord moderation
 
-To enable alerts, create a webhook in a private Discord channel. From this
-directory run `npx wrangler secret put DISCORD_WEBHOOK_URL -c wrangler.live.json`
-and paste its URL at the secret prompt. Keep the URL out of Git, Pages and
-local test settings. Anyone with the URL can post to the channel.
+Install a dedicated server app with View Channels, Send Messages and Embed
+Links. Set these Worker secrets with `npx wrangler secret put NAME -c wrangler.live.json`
+from this directory. Enter each value at the prompt. Keep them out of Git,
+Pages and local test settings.
 
-After D1 saves a new request and its first vote, the Worker posts the game
-name, resolution, anti-cheat answer and a link to the moderation dashboard.
-The title opens the dashboard. Report text, screenshots and store links stay
-out of Discord. Votes, duplicates and status changes send no alerts.
+- `DISCORD_APP_ID` and `DISCORD_PUBLIC_KEY` come from General Information in the Developer Portal.
+- `DISCORD_BOT_TOKEN` comes from the Bot page.
+- `DISCORD_GUILD_ID`, `DISCORD_CHANNEL_ID` and `DISCORD_USER_ID` are the numeric IDs
+  of the private server, requests channel and individual moderator.
 
-Delivery runs in the background with an eight-second timeout and no retries.
-Check the moderation queue if Discord is unavailable. A failed delivery logs
-the request number and HTTP status when available. Removing the secret turns
-off alerts without disabling submissions.
+Set the application's Interactions Endpoint URL to the deployed Worker origin
+followed by `/discord/interactions`. Discord checks the endpoint with a signed
+ping. Every button click requires a valid signature and the configured app,
+server, channel and user. No Discord role grants moderation access.
+
+After D1 saves the request and its first vote, the bot posts the game,
+resolution, anti-cheat answer and selected issues. The title opens the
+dashboard. Review shows the report, store link and existing fixes in a reply
+visible only to the moderator. Approve opens voting. Decline publishes a
+declined listing with voting disabled. Close keeps the request private.
+Only pending requests can change status through a button. The dashboard still
+works with its separate moderator token.
+
+The optional `DISCORD_WEBHOOK_URL` secret provides a dashboard link without
+buttons if the bot is unavailable. Each delivery attempt times out after eight
+seconds. Discord failures do not roll back requests. Check the moderation
+queue if delivery fails.
 
 ## Local checks
 
@@ -76,16 +89,8 @@ The Pages workflow reads only two public GitHub repository variables,
 `REQUESTS_API` (the HTTPS Worker origin) and `TURNSTILE_SITE_KEY`.
 To return to GitHub-only requests, remove both variables and rebuild Pages.
 
-## Screenshot budget
+## Older reports
 
-The browser converts one PNG, JPEG or WebP to JPEG, at most 1 MB and 2560
-pixels on its longest side. The Worker checks the size and JPEG dimensions.
-With `D1_SCREENSHOTS` enabled, the database reserves up to 250 uploads,
-using at most about 334 MB for encoded image data. Text requests continue
-when the budget runs out. Deletions and failed writes do not restore slots.
-
-There is no R2 subscription requirement. If a private R2 bucket is deliberately
-bound as `SHOTS`, new screenshots go there with a separate lifetime cap of
-7,500 uploads. Existing D1 screenshots remain readable. Keep the binding while
-any R2 screenshots remain. Account-wide usage from other projects counts
-towards Cloudflare's limits.
+New requests are text only. The moderator can still view screenshots on older
+reports. Keep any existing private R2 binding while reports reference its files.
+D1 attachments remain accessible without R2.

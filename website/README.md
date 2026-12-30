@@ -66,8 +66,8 @@ with `gh workflow run collection.yml --ref main`.
 The [Requests tab](https://p1xel8ted.github.io/#requests) combines approved
 [on-site requests](worker/README.md) and open GitHub issues. Use the Worker
 dashboard for on-site requests. The game name, status and total votes are public
-after approval. The store link, resolution, anti-cheat answer, problem, existing fixes and screenshot
-are for moderators. Each submission starts with the submitter’s vote.
+after approval. The store link, resolution, anti-cheat answer, problem and
+existing fixes are for moderators. Each submission starts with the submitter’s vote.
 
 The GitHub form remains available if the Worker is offline. GitHub reports
 are public. The list includes open issues labelled

@@ -84,30 +84,8 @@ async function verify(dialog, container, action) {
   }
 }
 
-async function screenshot(file) {
-  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 25000000) {
-    throw new Error("Choose a PNG, JPEG or WebP under 25 MB.");
-  }
-  const image = await createImageBitmap(file).catch(() => null);
-  if (!image) throw new Error("Couldn’t read that image. Choose a different screenshot.");
-  try {
-    const canvas = document.createElement("canvas");
-    for (const size of [2560, 1920, 1280, 960]) {
-      const scale = Math.min(1, size / Math.max(image.width, image.height));
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.84));
-      if (blob && blob.size <= 1000000) return blob;
-    }
-    throw new Error("Couldn’t compress the screenshot. Choose a smaller image.");
-  } finally {
-    image.close();
-  }
-}
-
 export async function connect(games, normalize, all, redraw) {
-  const { requests: items, uploads } = await send("");
+  const { requests: items } = await send("");
   if (!Array.isArray(items)) throw new Error("No list available.");
   voter = crypto.randomUUID();
   try {
@@ -124,15 +102,6 @@ export async function connect(games, normalize, all, redraw) {
   }
   $("dismissRequest").onclick = () => proposal.close();
   $("dismissVote").onclick = () => voteCheck.close();
-  $("uploadField").hidden = !uploads;
-  $("screenshot").onchange = () => {
-    $("removeImage").hidden = !$("screenshot").files.length;
-  };
-  $("removeImage").onclick = () => {
-    $("screenshot").value = "";
-    $("removeImage").hidden = true;
-    $("screenshot").focus();
-  };
   const name = form.elements.namedItem("name");
   const resolution = form.elements.namedItem("resolution");
   const custom = $("customResolution");
@@ -147,7 +116,6 @@ export async function connect(games, normalize, all, redraw) {
     form.reset();
     updateResolution();
     details.setCustomValidity("");
-    $("removeImage").hidden = true;
     name.value = title.slice(0, name.maxLength);
     $("githubFallback").href = url;
     $("githubFallback").hidden = true;
@@ -192,8 +160,6 @@ export async function connect(games, normalize, all, redraw) {
     submit.disabled = true;
     submit.textContent = "Verifying…";
     try {
-      const file = $("screenshot").files[0];
-      if (uploads && file) data.set("screenshot", await screenshot(file), "screenshot.jpg");
       data.set("voter", voter);
       data.set("token", await verify(proposal, $("formCheck"), "request"));
       submit.textContent = "Sending…";

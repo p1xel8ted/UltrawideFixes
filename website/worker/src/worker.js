@@ -1,5 +1,5 @@
-import { notifyDiscord } from "./discord.js";
-import { deleteScreenshot, getScreenshot, saveScreenshot, ScreenshotError, uploadsEnabled } from "./screenshots.js";
+import { handleInteraction, notifyDiscord } from "./discord.js";
+import { deleteScreenshot, getScreenshot, ScreenshotError } from "./screenshots.js";
 
 const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", "Closed"];
 const acceptingVotes = "status IN ('Requested', 'Planned', 'In progress')";
@@ -26,12 +26,7 @@ function field(value, label, limit) {
   return value.trim();
 }
 
-async function body(request, multipart = false) {
-  const type = request.headers.get("Content-Type") || "";
-  if (type.split(";")[0].toLowerCase() !== (multipart ? "multipart/form-data" : "application/json")) {
-    throw new HttpError(415, "Unsupported submission format.");
-  }
-  const limit = multipart ? 1_100_000 : 8192;
+async function readBody(request, limit) {
   const large = new HttpError(413, "The submission is too large.");
   if (Number(request.headers.get("Content-Length")) > limit) throw large;
   if (!request.body) throw new HttpError(400, "Missing submission.");
@@ -42,8 +37,17 @@ async function body(request, multipart = false) {
     if (size > limit) throw large;
     chunks.push(chunk);
   }
+  return new Blob(chunks);
+}
+
+async function body(request, multipart = false) {
+  const type = request.headers.get("Content-Type") || "";
+  if (type.split(";")[0].toLowerCase() !== (multipart ? "multipart/form-data" : "application/json")) {
+    throw new HttpError(415, "Unsupported submission format.");
+  }
+  const payload = await readBody(request, multipart ? 32_768 : 8192);
   try {
-    const data = new Response(new Blob(chunks), { headers: { "Content-Type": type } });
+    const data = new Response(payload, { headers: { "Content-Type": type } });
     if (multipart) return await data.formData();
     const json = await data.json();
     if (json && typeof json === "object" && !Array.isArray(json)) return json;
@@ -109,7 +113,9 @@ const duplicate = () => new HttpError(409, "That game has already been submitted
 async function submit(request, env, ctx) {
   const form = await body(request, true);
   for (const [key, value] of form) {
-    if (key !== "screenshot" && typeof value !== "string") throw new HttpError(400, "Unexpected file.");
+    if (key === "screenshot" || typeof value !== "string") {
+      throw new HttpError(400, "Game requests no longer accept attachments. Refresh the page and try again.");
+    }
   }
   const name = field(form.get("name"), "game name", 120);
   const nameKey = name.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -129,26 +135,19 @@ async function submit(request, env, ctx) {
     WHERE status <> 'Closed' AND (name_key = ? OR store_key = ?) LIMIT 1`).bind(nameKey, storeKey).first();
   if (existing) throw duplicate();
 
-  const key = await saveScreenshot(env, form);
-  let id;
-  try {
-    // Both writes commit together. Unique indexes also catch simultaneous requests.
-    const [created] = await db.batch([
-      db.prepare(`INSERT INTO requests (name, name_key, store, store_key, resolution, anti_cheat, problem, fixes, screenshot)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
-        .bind(name, nameKey, store, storeKey, resolution, antiCheat, problem, fixes, key),
-      db.prepare(`INSERT INTO votes (request_id, voter)
-        SELECT id, ? FROM requests WHERE name_key = ? AND status = 'Pending'`).bind(voter, nameKey),
-    ]);
-    id = created.results[0].id;
-  } catch (error) {
-    await deleteScreenshot(env, key);
-    throw error;
-  }
+  // Both writes commit together. Unique indexes also catch simultaneous requests.
+  const [created] = await db.batch([
+    db.prepare(`INSERT INTO requests (name, name_key, store, store_key, resolution, anti_cheat, problem, fixes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+      .bind(name, nameKey, store, storeKey, resolution, antiCheat, problem, fixes),
+    db.prepare(`INSERT INTO votes (request_id, voter)
+      SELECT id, ? FROM requests WHERE name_key = ? AND status = 'Pending'`).bind(voter, nameKey),
+  ]);
+  const id = created.results[0].id;
 
-  if (env.DISCORD_WEBHOOK_URL) {
-    ctx.waitUntil(notifyDiscord(env.DISCORD_WEBHOOK_URL, {
-      id, name, resolution, antiCheat, dashboard: new URL("/", request.url).href,
+  if (env.DISCORD_WEBHOOK_URL || env.DISCORD_BOT_TOKEN) {
+    ctx.waitUntil(notifyDiscord(env, {
+      id, name, resolution, antiCheat, problem, dashboard: new URL("/", request.url).href,
     }));
   }
   return Response.json({ id, status: "Pending" }, { status: 201 });
@@ -228,12 +227,15 @@ async function moderate(request, env, url) {
 }
 
 async function route(request, env, url, ctx) {
+  if (url.pathname === "/discord/interactions" && request.method === "POST") {
+    return handleInteraction(request, env, await readBody(request, 65_536));
+  }
   if (url.pathname.startsWith("/admin/")) return moderate(request, env, url);
   if (url.pathname === "/requests") {
     if (request.method === "GET") {
       const { results } = await env.DB.prepare(`SELECT id, name, votes, status FROM requests
         WHERE status NOT IN ('Pending', 'Closed') ORDER BY votes DESC, id`).all();
-      return Response.json({ requests: results, uploads: await uploadsEnabled(env) });
+      return Response.json({ requests: results, uploads: false });
     }
     if (request.method === "POST") return submit(request, env, ctx);
   }
