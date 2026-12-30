@@ -30,7 +30,9 @@ static Target NameListUse = { "name list", "48 8B 3D ? ? ? ? 48 85 FF 75 ? B9 08
 
 // UCanvasPanelSlot::SetAnchors updates both the saved anchors and the live Slate slot.
 static Target SetSlotAnchors = { "canvas slot anchors", "48 81 EC 98 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 80 00 00 00 0F 10 02 0F 11 41 ? 48 8B 49 ? 48 85 C9 74 54 0F 10 02" };
-static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors };
+#include "WalkArea.h"
+static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors,
+    &FightStep, &FlowInstance, &LocalMode, &Replay, &OnlineReplay, &Spectator, &CameraDefaults, &FighterEdge };
 
 // The engine's text string: the letters, how many are used including the ending zero, and room.
 struct FString
@@ -648,7 +650,9 @@ static DWORD WINAPI WatchWindow(LPVOID)
 
         monitor.report(window, Log);
         RECT client = {};
-        if (window != nullptr && GetClientRect(window, &client) && client.bottom > 0)
+        bool valid = window && GetClientRect(window, &client) && client.bottom > 0;
+        ReadWalkSettings(client.right, client.bottom);
+        if (valid)
         {
             bool first = g_windowHeight == 0;
             bool changed = client.right != g_windowWidth || client.bottom != g_windowHeight;
@@ -707,6 +711,7 @@ static void InstallGameHooks()
     })) return;
 
     g_hooked = true;
+    InstallWalkArea();
     Log("Wider picture: on. Monitor resolution: %s. Skip intro: %s", g_monitorResolution ? "on" : "off (setting)", g_skipIntro ? "on" : "off (setting)");
 
     bool on = Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
@@ -737,7 +742,7 @@ static void Install(HMODULE self)
     char folder[MAX_PATH];
     GetModuleFileNameA(self, folder, MAX_PATH);
     *strrchr(folder, '\\') = '\0';
-    char iniPath[MAX_PATH];
+    auto& iniPath = walkIni;
     sprintf_s(iniPath, "%s\\MVCI.Ultrawide.ini", folder);
     Log("Marvel vs. Capcom: Infinite ultrawide fix " FIX_VERSION ", release build of " __DATE__);
 
