@@ -15,14 +15,8 @@ public static class Patches
     private static readonly Dictionary<Transform, (Vector3 Original, Vector3 Applied)> MenuLayers = new();
     private static readonly Dictionary<Transform, (Vector3 Original, Vector3 Applied)> Flashes = new();
 
-#if DEBUG || PROBE
-    internal static int TestMonitorWidth, TestMonitorHeight;
-    private static int MonitorWidth => TestMonitorWidth > 0 ? TestMonitorWidth : Display.main.systemWidth;
-    private static int MonitorHeight => TestMonitorHeight > 0 ? TestMonitorHeight : Display.main.systemHeight;
-#else
     private static int MonitorWidth => Display.main.systemWidth;
     private static int MonitorHeight => Display.main.systemHeight;
-#endif
 
     internal const float Native = 16f / 9f;
     private const float CloudsAspect = 3.6f;

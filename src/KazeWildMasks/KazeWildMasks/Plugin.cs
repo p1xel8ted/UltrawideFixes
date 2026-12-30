@@ -5,7 +5,7 @@ public class Plugin : BasePlugin
 {
     private const string PluginGuid = "p1xel8ted.kazewildmasks.ultrawide";
     private const string PluginName = "Kaze and the Wild Masks Ultra-Wide";
-    private const string PluginVersion = "0.1.1";
+    private const string PluginVersion = "0.1.2";
 
     private static readonly string[] UiAspects = ["16:9", "21:9", "21.5:9", "24:10", "32:10", "32:9", "48:9"];
 
@@ -29,20 +29,6 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         Logger = Log;
-#if DEBUG
-        ScreenDump.Start(this);
-        var monitorFile = Path.Combine(Paths.BepInExRootPath, "probe-monitor.txt");
-        if (File.Exists(monitorFile))
-        {
-            var size = File.ReadAllText(monitorFile).Trim().Split('x');
-            if (size.Length == 2 && int.TryParse(size[0], out var width) && int.TryParse(size[1], out var height) && width > 0 && height > 0)
-            {
-                Patches.TestMonitorWidth = width;
-                Patches.TestMonitorHeight = height;
-                Diagnostics.Info($"Testing monitor resolution {width}x{height}.");
-            }
-        }
-#endif
 
         // The December test build labelled the HUD setting "UI Aspect".
         var migrateHud = File.Exists(Config.ConfigFilePath) && !File.ReadLines(Config.ConfigFilePath)
@@ -69,14 +55,6 @@ public class Plugin : BasePlugin
         Diagnostics.Start(this);
         ClassInjector.RegisterTypeInIl2Cpp<Artwork>();
         ClassInjector.RegisterTypeInIl2Cpp<CanvasFit>();
-#if PROBE
-        Probe.Install(this);
-        if (File.Exists(Path.Combine(Paths.BepInExRootPath, "probe-nofix.txt")))
-        {
-            Harmony.CreateAndPatchAll(typeof(ProbePatches), PluginGuid);
-            return;
-        }
-#endif
         Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), PluginGuid);
         Diagnostics.Info($"{PluginName} is loaded.");
     }
