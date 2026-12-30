@@ -13,15 +13,24 @@ internal static class Scenery
     {
         foreach (var panel in Panels)
         {
-            if (panel) UnityEngine.Object.Destroy(panel);
+            if (panel)
+            {
+                UnityEngine.Object.Destroy(panel);
+            }
         }
         foreach (var strip in Strips)
         {
-            if (strip) UnityEngine.Object.Destroy(strip);
+            if (strip)
+            {
+                UnityEngine.Object.Destroy(strip);
+            }
         }
         Panels.Clear();
         Strips.Clear();
-        if (_backdrop) UnityEngine.Object.Destroy(_backdrop);
+        if (_backdrop)
+        {
+            UnityEngine.Object.Destroy(_backdrop);
+        }
         _backdrop = null;
         _width = _height = 0;
     }
@@ -34,14 +43,20 @@ internal static class Scenery
         _width = View.Width;
         _height = View.Height;
         if (_width == 424 && _height == 240) return;
-        if (camera.clearFlags == CameraClearFlags.Skybox) Backdrop(camera);
+        if (camera.clearFlags == CameraClearFlags.Skybox)
+        {
+            Backdrop(camera);
+        }
         if (_width == 424) return;
 
         switch (SceneManager.GetActiveScene().name)
         {
             case "S4_Lounge":
                 var wall = UnityEngine.Object.FindAnyObjectByType<LoungeController>()?.StageMesh;
-                if (!wall) wall = GameObject.Find("Lounge/SceneBase")?.GetComponent<MeshRenderer>();
+                if (!wall)
+                {
+                    wall = GameObject.Find("Lounge/SceneBase")?.GetComponent<MeshRenderer>();
+                }
                 if (wall && wall.sharedMaterial && wall.sharedMaterial.HasProperty("Albedo") &&
                     wall.sharedMaterial.GetTexture("Albedo") is Texture2D { width: 1952, height: 240 } room)
                 {
@@ -140,7 +155,10 @@ internal static class Scenery
         sprite.sprite = strip;
         sprite.sortingLayerID = source.sortingLayerID;
         sprite.sortingOrder = source.sortingOrder - 1;
-        if (source is MeshRenderer) sprite.color = new Color(.45f, .36f, .4f);
+        if (source is MeshRenderer)
+        {
+            sprite.color = new Color(.45f, .36f, .4f);
+        }
     }
 
     private static void ContinueRoad(MeshRenderer road, MeshFilter mesh, SpriteRenderer lights, float offset)

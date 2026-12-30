@@ -53,7 +53,10 @@ internal static class View
         {
             if (!Drawing) return;
             Drawing = false;
-            if (Camera == _main) Layout.End();
+            if (Camera == _main)
+            {
+                Layout.End();
+            }
             if (!Camera) return;
             Camera.aspect = GameAspect;
             Camera.orthographicSize = Size;
@@ -117,7 +120,10 @@ internal static class View
         LogHeader.ScreenState();
         foreach (var target in Targets)
         {
-            if (target.Camera) target.Resize();
+            if (target.Camera)
+            {
+                target.Resize();
+            }
         }
         Plugin.UpdateWidths();
     }
@@ -127,7 +133,10 @@ internal static class View
     {
         foreach (var target in Targets)
         {
-            if (target.Camera == camera) target.Begin();
+            if (target.Camera == camera)
+            {
+                target.Begin();
+            }
         }
     }
 
@@ -135,7 +144,10 @@ internal static class View
     {
         foreach (var target in Targets)
         {
-            if (target.Camera == camera) target.End();
+            if (target.Camera == camera)
+            {
+                target.End();
+            }
         }
     }
 
@@ -151,7 +163,13 @@ internal static class View
         if (scale.x <= 0 || scale.y <= 0) return;
         var size = canvas.rect.size;
         var delta = new Vector2(size.x / scale.x, size.y / scale.y);
-        if (scaling.rawImage.sizeDelta != delta) scaling.rawImage.sizeDelta = delta;
-        if (scaling.whiteFade.sizeDelta != delta) scaling.whiteFade.sizeDelta = delta;
+        if (scaling.rawImage.sizeDelta != delta)
+        {
+            scaling.rawImage.sizeDelta = delta;
+        }
+        if (scaling.whiteFade.sizeDelta != delta)
+        {
+            scaling.whiteFade.sizeDelta = delta;
+        }
     }
 }

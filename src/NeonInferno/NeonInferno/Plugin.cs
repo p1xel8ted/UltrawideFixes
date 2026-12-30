@@ -56,8 +56,14 @@ public class Plugin : BaseUnityPlugin
         {
             var setting = e.ChangedSetting;
             Info($"{setting.Definition.Key} changed to {setting.BoxedValue}.");
-            if (setting == _limit) ApplyLimit();
-            if (setting == _ui || setting == _hud) UpdateWidths();
+            if (setting == _limit)
+            {
+                ApplyLimit();
+            }
+            if (setting == _ui || setting == _hud)
+            {
+                UpdateWidths();
+            }
         };
 
         SceneManager.sceneLoaded += SceneLoaded;

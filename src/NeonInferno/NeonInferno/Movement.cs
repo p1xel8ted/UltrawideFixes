@@ -99,8 +99,14 @@ internal static class Movement
                         $"and floor spans {surface.min.x * 60f:F1} to {surface.max.x * 60f:F1}.");
         }
         var limit = Mathf.Clamp(allowed, original, visible);
-        if (side < 0) _left = limit;
-        else _right = limit;
+        if (side < 0)
+        {
+            _left = limit;
+        }
+        else
+        {
+            _right = limit;
+        }
         return limit;
     }
 
