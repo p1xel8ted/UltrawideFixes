@@ -73,6 +73,8 @@ static int* objectCount;
 static thread_local int battleIndex = -1, fieldIndex = -1;
 static thread_local int tutorialIndex = -1, fighterIndex = -1;
 static thread_local bool tutorial, opponents;
+static thread_local int jukeboxIndex = -1, importIndex = -1, loadingIndex = -1;
+static thread_local int systemLoadingIndex = -1, savingIndex = -1, migratingIndex = -1, loadScreenIndex = -1;
 static thread_local int fadeIndex = -1, skipFadeIndex = -1, yesNoIndex = -1, confirmIndex = -1, cardIndex = -1;
 static thread_local int nameIndex = -1, normalIndex = -1, shoutIndex = -1, thinkIndex = -1;
 // Prehistory, the Near Future and the Distant Future have their own bubbles.
@@ -81,6 +83,8 @@ static thread_local int miraiShoutIndex = -1, miraiThinkIndex = -1, sfIndex = -1
 static thread_local int movieIndex = -1, armageddonIndex = -1, bestEndIndex = -1, burikiIndex = -1;
 static thread_local int creditsIndex = -1;
 static thread_local int encounterIndex = -1, circleIndex = -1;
+// The interface is held at 16:9 for a speech bubble or name entry.
+static thread_local bool fittedUI;
 
 static bool FollowingPlayer(BYTE* actor)
 {
@@ -222,6 +226,13 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     else if (Named(obj, "WB_YesNoDialogMenu_C")) yesNoIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_ConfirmDialogMenu_C")) confirmIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_ScenarioTitle_C")) cardIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SoundRoom_Root_C")) jukeboxIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_TrialData_Root_C")) importIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_LoadingDialogMenu_C")) loadingIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SystemLoadingDialogMenu_C")) systemLoadingIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_SavingDialogMenu_C")) savingIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_MigratingDialogMenu_C")) migratingIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_Loading_C")) loadScreenIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EnterName_PC_C")) nameIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Normal_C")) normalIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Shout_C")) shoutIndex = *reinterpret_cast<int*>(obj + 12);
@@ -279,6 +290,8 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
         }
     }
     processEvent(obj, fn, args);
+    // These appear after the frame's layout. Waiting for the next one shows a 16:9 black box first.
+    if (fittedUI && (Named(obj, "WB_EventSkipFade_C") || Named(obj, "WB_Fade_C")) && OnScreen(obj)) OpenLayer(true);
 }
 
 // Chapter selection shows the edges of its set on wide screens.
@@ -337,7 +350,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     if (rise < 1) rise = 0;
     const bool constrained = (view[0x30] & 1) != 0;
     if (!constrained) return;
-    static thread_local bool battle, picker, menu, field, fittedUI, movie;
+    static thread_local bool battle, picker, menu, field, movie;
     if (caller == scene.at || (Found(layer) && caller == layer.at))
     {
         // Chapter videos fill their parent.

@@ -63,6 +63,29 @@ static const Piece savePieces[] =
     { ":.0.0.1.3:.0.0", "RICImage", Grow::Left, 883 },
     { ":.0.0.1.4:.0.1.0", "RICImage", Grow::Right, 260 },
 };
+static const Piece loadingPieces[] =
+{
+    { ":.0.0.2", "Overlay", Grow::Unclip, 1 },
+    { ":.0.0.0", "RICImage", Grow::Both, 1920, Grow::Both, 1080 },
+    { ":.0.0.1", "RICImage", Grow::Both, 1920, Grow::Both, 1080 },
+    { ":.0.0.2.0", "RICImage", Grow::Both, 1920, Grow::Down, 470 },
+    { ":.0.0.2.1", "RICImage", Grow::Both, 1920, Grow::Down, 450 },
+    { ":.0.0.6", "RICImage", Grow::Both, 1920, Grow::Both, 1080 },
+    // Tip title
+    { ":.0.0.5.0.0", "RICImage", Grow::Left, 1400 },
+};
+
+static const Piece jukeboxPieces[] =
+{
+    { ":.0.0.0", "BackgroundBlur", Grow::Both, 1920, Grow::Both, 1080 },
+    { ":.0.0.1.0.0", "RICImage", Grow::Both, 1920, Grow::Both, 1080 },
+    { ":.0.0.1.1.0", "RICImage", Grow::Both, 1920, Grow::Both, 1080 },
+    { ":.0.0.1.1.1.0", "RICImage", Grow::Left, 900, Grow::Up, 110 },
+    { ":.0.0.1.2.0", "RICImage", Grow::Both, 1920, Grow::Down, 470 },
+    { ":.0.0.1.2.1", "RICImage", Grow::Both, 1920, Grow::Down, 450 },
+    { ":.0.0.2:.0.0", "RICImage", Grow::Left, 883 },
+    { ":.0.0.3:.0.1.0", "RICImage", Grow::Right, 260 },
+};
 static const Piece titleSettingsPieces[] =
 {
     { ":.0.0.0", "CanvasPanel", Grow::Unclip, 3 },
@@ -242,7 +265,7 @@ static void SpreadMenus(float side, float rise)
 {
     if (!Found(rootWidget) || !Found(childAt) || !Found(translate) || !Found(setPivot) || !Found(setClipping)) return;
     static thread_local float lastSide = 0, lastRise = 0;
-    static thread_local BYTE* last[10]{};
+    static thread_local BYTE* last[17]{};
     const bool changed = side != lastSide || rise != lastRise;
     const struct { BYTE* panel; const char* label; const Piece* pieces; int count; } menus[] =
     {
@@ -256,6 +279,14 @@ static void SpreadMenus(float side, float rise)
         { LivePanel(yesNoIndex, "WB_YesNoDialogMenu_C"), "Yes or no prompt", promptPieces, _countof(promptPieces) },
         { LivePanel(confirmIndex, "WB_ConfirmDialogMenu_C"), "Confirm prompt", promptPieces, _countof(promptPieces) },
         { LivePanel(cardIndex, "WB_ScenarioTitle_C"), "Chapter title card", cardPieces, _countof(cardPieces) },
+        { LivePanel(jukeboxIndex, "WB_SoundRoom_Root_C"), "Jukebox", jukeboxPieces, _countof(jukeboxPieces) },
+        // The demo save import page is laid out like Save.
+        { LivePanel(importIndex, "WB_TrialData_Root_C"), "Demo save import", savePieces, _countof(savePieces) },
+        { LivePanel(loadingIndex, "WB_LoadingDialogMenu_C"), "Loading box", promptPieces, _countof(promptPieces) },
+        { LivePanel(systemLoadingIndex, "WB_SystemLoadingDialogMenu_C"), "System loading box", promptPieces, _countof(promptPieces) },
+        { LivePanel(savingIndex, "WB_SavingDialogMenu_C"), "Saving box", promptPieces, _countof(promptPieces) },
+        { LivePanel(migratingIndex, "WB_MigratingDialogMenu_C"), "Save transfer box", promptPieces, _countof(promptPieces) },
+        { LivePanel(loadScreenIndex, "WB_Loading_C"), "Loading screen", loadingPieces, _countof(loadingPieces) },
     };
     for (int i = 0; i < _countof(menus); ++i)
     {
