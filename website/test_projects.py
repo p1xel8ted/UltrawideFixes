@@ -1,3 +1,4 @@
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import subprocess
@@ -52,6 +53,24 @@ class ProjectTests(unittest.TestCase):
         icons = Path(__file__).parent / "public" / "assets" / "projects"
         for icon in {"generic"} | {icon for _, icon in projects.LABELS.values()}:
             self.assertTrue((icons / f"{icon}.svg").is_file(), icon)
+
+    def test_all_links_open_in_a_new_tab(self):
+        page = (Path(__file__).parent / "public" / "index.html").read_text(encoding="utf-8")
+        targets = []
+        links = []
+
+        class LinkParser(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                if tag == "base":
+                    targets.append(dict(attrs).get("target"))
+                elif tag == "a":
+                    links.append(dict(attrs))
+
+        LinkParser().feed(projects.render_projects(page, [repo("other/New-Project")]))
+        self.assertEqual(targets, ["_blank"])
+        self.assertTrue(any(link.get("id") == "release" for link in links))
+        for link in links:
+            self.assertEqual(link.get("target", targets[0]), "_blank", link)
 
     def test_profiles_are_available_without_pins(self):
         public = Path(__file__).parent / "public"

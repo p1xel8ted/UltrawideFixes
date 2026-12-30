@@ -50,6 +50,9 @@ collection from this project's Pages deployment. It reads the body of
 from the same directory. Keep those paths stable or update the homepage too.
 Only direct browser visits to the old project page redirect to the root.
 Both addresses use the same origin and the same saved games.
+All links open in a new tab or window by default. Keep `target="_blank"` on
+the `<base>` element in both pages because the homepage loads only the body
+of the collection.
 
 The build reads all pages of public releases. It counts archived downloads too, but
 takes the update date from the newest current `01.` file. It extracts up to four short
@@ -73,8 +76,8 @@ lookup logs a workflow warning.
 
 ### Find me elsewhere
 
-The profile links in [index.html](public/index.html) open in a new tab or window
-and stay available even when no GitHub projects are pinned. The Nexus Mods link
+The profile links in [index.html](public/index.html) stay available even when
+no GitHub projects are pinned. The Nexus Mods link
 opens the Mods tab of the author profile. The Linktree, Ko-fi, Patreon and
 GitHub Sponsors icons come from [Simple Icons](https://github.com/simple-icons/simple-icons).
 All profile icons are served from [assets/profiles](public/assets/profiles).
