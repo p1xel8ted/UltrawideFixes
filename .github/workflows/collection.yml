@@ -9,6 +9,8 @@ on:
       - .github/workflows/collection.yml
   release:
     types: [edited]
+  issues:
+    types: [opened, edited, reopened, closed, labeled, unlabeled, deleted, transferred]
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
@@ -34,24 +36,35 @@ jobs:
         run: gh workflow run collection.yml --repo "$GITHUB_REPOSITORY" --ref main -f from_edit=true
 
   build:
-    if: github.event_name != 'release' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name != 'release' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'issues' || contains(github.event.issue.labels.*.name, 'request') ||
+       github.event.label.name == 'request')
     runs-on: ubuntu-latest
+    # Serialize snapshots when opening a request also triggers a label event.
+    concurrency:
+      group: collection-build
+      cancel-in-progress: false
     permissions:
       contents: read
+      issues: read
     outputs:
       ready: ${{ steps.generate.outputs.ready }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main
           persist-credentials: false
           sparse-checkout: website
       - name: Test catalog and README generation
         run: python3 -m unittest discover -s website
-      - name: Build from public releases
+      - name: Build from public releases and game requests
         id: generate
         env:
           GH_TOKEN: ${{ github.token }}
-          EARLY: ${{ inputs.from_edit }}
+          EARLY: ${{ inputs.from_edit || github.event_name == 'issues' }}
+          REQUESTS_API: ${{ vars.REQUESTS_API }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
         run: |
           args=()
           if [[ "$EARLY" == true ]]; then args+=(--defer-pending); fi

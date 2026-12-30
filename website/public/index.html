@@ -39,8 +39,12 @@
             Saved
             <span id="total"></span>
           </button>
+          <button id="requests" aria-pressed="false">Requests</button>
         </nav>
         <div class="links">
+          <a id="newRequest" href="https://github.com/p1xel8ted/UltrawideFixes/issues/new?template=game-request.yml">
+            Request a game <i data-i="external"></i>
+          </a>
           <a href="https://github.com/p1xel8ted/UltrawideFixes" aria-label="GitHub">
             <i data-i="github"></i>
             <span>GitHub</span>
@@ -132,7 +136,10 @@
         <div class="toolbar">
           <h2 id="heading">Game library</h2>
           <span id="count" aria-live="polite"></span>
-          <div class="options">
+          <a class="control request-game" id="requestGame" hidden>
+            <i data-i="github"></i> Request a game <i data-i="external"></i>
+          </a>
+          <div class="options" id="options">
             <label class="control sort">
               <i data-i="sort"></i>
               <select id="order" aria-label="Sort games">
@@ -175,8 +182,32 @@
         <div id="empty" hidden>
           <h3></h3>
           <p></p>
-          <button class="control" id="restore">Show all games</button>
+          <div>
+            <button class="control" id="restore">Show all games</button>
+            <a class="control request-game" id="suggest" hidden>
+              <i data-i="github"></i> Request a game <i data-i="external"></i>
+            </a>
+          </div>
         </div>
+        <div id="requestPanel" hidden>
+          <p id="requestMessage" role="status"></p>
+          <button id="existingGame" class="control" aria-haspopup="dialog" hidden>View existing fix</button>
+          <a id="openRequests" href="https://github.com/p1xel8ted/UltrawideFixes/issues?q=is%3Aissue+is%3Aopen+label%3Arequest">
+            See open requests on GitHub <i data-i="external"></i>
+          </a>
+          <ol id="requestList" aria-label="Game requests by votes"></ol>
+        </div>
+        <template id="requestRow">
+          <li>
+            <span class="votes" role="img"><i data-i="thumb"></i><span></span></span>
+            <div>
+              <bdi></bdi>
+              <small></small>
+            </div>
+            <a class="control"><span></span> <i data-i="external"></i></a>
+            <button class="control vote" hidden>Vote</button>
+          </li>
+        </template>
       </main>
       <footer>
         <span>The Ultra-Wide Collection by p1xel8ted</span>
@@ -184,7 +215,7 @@
         <a href="https://github.com/p1xel8ted/UltrawideFixes#credits">Credits</a>
         <a class="compact" href="https://github.com/p1xel8ted/UltrawideFixes">GitHub</a>
         <a class="compact" href="https://ko-fi.com/F2F2DI3WA" target="_blank" rel="noopener noreferrer">Ko-fi</a>
-        <a href="#top" target="_self">Back to top ↑</a>
+        <a id="backToTop" href="#top" target="_self">Back to top ↑</a>
         <p class="rights">
           All game artwork, screenshots, logos and trademarks belong to their respective owners. This
           project is not affiliated with or endorsed by any game developer or publisher.
@@ -195,6 +226,52 @@
         </p>
       </footer>
     </div>
+    <dialog id="proposal" aria-labelledby="formTitle">
+      <div class="detailhead">
+        <h2 id="formTitle">Request a game</h2>
+        <button id="dismissRequest" aria-label="Close"><i data-i="x"></i></button>
+      </div>
+      <form id="gameForm">
+        <div class="pair">
+          <label>Game name
+            <input name="name" required maxlength="120" autocomplete="off" autofocus />
+          </label>
+          <label>Monitor resolution
+            <input name="resolution" required maxlength="64" placeholder="3440 × 1440" />
+          </label>
+        </div>
+        <label>Store link
+          <input name="store" type="url" required maxlength="512" pattern="https://.+" placeholder="https://store.steampowered.com/app/…" />
+        </label>
+        <label>What goes wrong on ultrawide?
+          <textarea name="problem" required maxlength="3000" rows="3" placeholder="For example, the bottom of my inventory is cut off at 21:9."></textarea>
+        </label>
+        <label>Any existing fixes? (optional)
+          <textarea name="fixes" maxlength="2000" rows="2" placeholder="Link any fixes, even broken ones. What still works?"></textarea>
+        </label>
+        <div id="uploadField" hidden>
+          <label for="screenshot">Screenshot (optional)</label>
+          <input id="screenshot" type="file" accept="image/jpeg,image/png,image/webp" />
+          <button type="button" id="removeImage" hidden>Remove screenshot</button>
+        </div>
+        <p>Only the game name, status and vote count appear publicly after review. Leave personal details out of your report.</p>
+        <div id="formCheck"></div>
+        <p id="formError" role="alert"></p>
+        <div class="submitRow">
+          <a id="githubFallback" hidden>Use GitHub instead <i data-i="external"></i></a>
+          <button class="control request-game" type="submit" id="sendRequest">Submit request</button>
+        </div>
+      </form>
+      <p id="submitted" role="status" hidden></p>
+    </dialog>
+    <dialog id="voteCheck" aria-labelledby="voteTitle">
+      <div class="detailhead">
+        <h2 id="voteTitle">Verifying your vote</h2>
+        <button id="dismissVote" aria-label="Close"><i data-i="x"></i></button>
+      </div>
+      <div id="voteWidget"></div>
+      <p id="voteError" role="alert"></p>
+    </dialog>
     <dialog id="detail" aria-labelledby="title">
       <div class="detailhead">
         <h2 id="title"></h2>

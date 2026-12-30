@@ -9,7 +9,7 @@ Select a game below for its ultrawide fix, installation instructions and downloa
 <!-- The game index comes from website/games.json. Keep manual edits outside the game markers. -->
 <!-- games:start -->
 
-## 145 games
+## 146 games
 
 Download totals include previous versions. ≈ marks an estimate.
 
@@ -159,6 +159,7 @@ Download totals include previous versions. ≈ marks an estimate.
 | [Magenta Horizon](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MagentaHorizon) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/MagentaHorizon.svg) |
 | [MARVEL Cosmic Invasion](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MarvelCosmicInvasion) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/MarvelCosmicInvasion.svg) |
 | [Marvel vs. Capcom: Infinite](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MVCI) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/MVCI.svg) |
+| [Marvel's Midnight Suns](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MarvelsMidnightSuns) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/MarvelsMidnightSuns.svg) |
 | [MEGA MAN X DiVE Offline](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MegaManDive) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/MegaManDive.svg) |
 | [Metal Slug Tactics](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MetalSlugTactics) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/MetalSlugTactics.svg) |
 | [Mind Over Magnet](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MindOverMagnet) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/MindOverMagnet.svg) |

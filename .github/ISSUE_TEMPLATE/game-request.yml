@@ -1,0 +1,48 @@
+name: Request a game
+description: Suggest a PC game that needs an ultrawide fix.
+title: "[Game request] "
+labels: [request]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Add the **game name** after `[Game request]` in the title above. Please request one game per issue.
+
+        Check the [library](https://p1xel8ted.github.io/) and [open requests](https://github.com/p1xel8ted/UltrawideFixes/issues?q=is%3Aissue%20is%3Aopen%20label%3Arequest) first.
+        If someone has already requested the game, vote by adding a 👍 to the original post.
+  - type: input
+    id: store
+    attributes:
+      label: Store link
+      description: Paste the game's Steam page or another PC store link.
+    validations:
+      required: true
+  - type: input
+    id: resolution
+    attributes:
+      label: Monitor resolution
+      placeholder: 3440 x 1440
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong on ultrawide?
+      description: Describe what you see and where it happens.
+      placeholder: Gameplay fills the screen, but the bottom of the inventory menu is cut off.
+    validations:
+      required: true
+  - type: textarea
+    id: fixes
+    attributes:
+      label: Are there any existing fixes for this game? (optional)
+      description: Link any fixes you know of, even broken or outdated ones. What still works and what doesn't?
+    validations:
+      required: false
+  - type: upload
+    id: screenshots
+    attributes:
+      label: Screenshots (optional)
+      description: A full-screen screenshot helps show what gets cropped or stretched.
+    validations:
+      required: false

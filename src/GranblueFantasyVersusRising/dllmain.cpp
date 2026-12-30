@@ -105,6 +105,24 @@ static const DWORD PartScale = 0x544;
 static const DWORD ObjectClass = 0x10;
 static const DWORD ClassParent = 0x40;
 
+// Fighters are stopped at two edges kept with the fight camera, and the camera follows them no
+// further than two more. Both pairs are worked out for a 16:9 picture.
+static Target KeepInView = { "fighter limits", "40 57 41 55 48 83 EC 68 48 8B 05 ? ? ? ? 4C 8B E9 48 85 C0 74 2F 48 8B B8 20 01 00 00" };
+static Target FollowFighters = { "camera follow", "88 54 24 10 4C 8B DC 55 53 57 41 54 49 8D 6B A1 48 81 EC 88 00 00 00 45 33 E4 0F B6 DA" };
+static const DWORD FollowLeft = 0x90;
+static const DWORD FollowRight = 0x94;
+static DWORD FightView;
+static DWORD WalkLeft;
+static DWORD WalkRight;
+
+// Tells which mode is being played. The start of it has a copy elsewhere, so it is found by its end.
+static Target GameMode = { "game mode", "48 85 DB 74 0D 0F B6 83 ? ? ? ? 48 83 C4 20 5B C3 B8 1C 00 00 00" };
+static const DWORD GameModeStart = 0x6B;
+
+// The modes with nobody else online: Arcade, its two other kinds of match, Versus, Training, the
+// surprise match, Survival and back-to-back Versus. Online is 18 and replays are 19.
+static const BYTE OfflineModes[] = { 2, 3, 4, 5, 6, 7, 24, 25 };
+
 static Target SetWidgetOffset = { "widget offset", "48 89 91 90 00 00 00 E9 ? ? ? ? CC CC CC CC 89 91 24 01 00 00" };
 static const DWORD WidgetOffset = 0x90;
 
@@ -116,12 +134,14 @@ static Target CanvasClass = { "canvas class", ClassGetter, false, nullptr, 0, L"
 static Target CanvasSlotClass = { "canvas slot class", ClassGetter, false, nullptr, 0, L"CanvasPanelSlot", 0x40 };
 static Target BlurClass = { "blur class", ClassGetter, false, nullptr, 0, L"BackgroundBlur", 0x40 };
 static Target ImageClass = { "image class", ClassGetter, false, nullptr, 0, L"Image", 0x40 };
+static Target SetImageColour = { "picture tint", "48 83 EC 38 0F 10 02 0F 11 81 A0 01 00 00 48 8B 89 D8 01 00 00 48 85 C9" };
 static Target SetWidgetScale = { "widget scale", "48 89 91 98 00 00 00 E9 ? ? ? ? CC CC CC CC 48 89 91 A0 00 00 00" };
 static Target SetClipping = { "widget clipping", "48 89 5C 24 08 57 48 83 EC 30 0F B6 FA 88 91 C2 00 00 00" };
 static const DWORD UserWidgetTree = 0x1E0;
 static const DWORD TreeRoot = 0x28;
 static const DWORD PanelSlots = 0x108;
 static const DWORD SlotContent = 0x30;
+static const DWORD SlotPanel = 0x28;
 static const DWORD SlotLayout = 0x38;
 static const DWORD SlotSizedByContent = 0x60;
 static const DWORD WidgetScale = 0x98;
@@ -144,45 +164,82 @@ static constexpr float LightLineHeight = 32;
 
 // A blurred copy of the open menu's picture fills the window behind the menu. It is a screen of its
 // own under all the game's, made with the engine's own calls: a picture, a blur and a dark layer.
-static Target BorderClass = { "border class", ClassGetter, false, nullptr, 0, L"Border", 0x40 };
 static Target WidgetTreeClass = { "widget tree class", ClassGetter, false, nullptr, 0, L"WidgetTree", 0x40 };
 static Target PanelClass = { "panel class", ClassGetter, false, nullptr, 0, L"PanelWidget", 0x40 };
 static Target MakeObject = { "make an object", "48 89 5C 24 10 57 48 83 EC 60 48 8B FA 48 8B D9 48 85 C9" };
 static Target AddChild = { "add to a panel", "40 56 57 48 83 EC 68 48 8B F2 48 8B F9 48 85 D2 0F 84 ? ? ? ?" };
 static const DWORD ObjectOwner = 0x20;
 static const DWORD WidgetSlot = 0x28;
-static const DWORD SlotPanel = 0x28;
 static const DWORD ScreenOnShow = 0x248;
 static const DWORD ImageBrush = 0x108;
 static const DWORD ImageColour = 0x1A0;
 static const DWORD BlurStrength = 0x134;
 static const DWORD SetVisibilitySlot = 0x280;
 static const DWORD SetBrushSlot = 0x2D0;
-static constexpr float BackdropBlur = 40;
+static constexpr float BackdropBlur = 10;
 static constexpr float BackdropDark = 0.35f;
 static const int BackdropLayer = -10;
 
-// The picture behind each menu. One with a band is a plain page with a patterned band across it. It is
-// carried on past its edges by mirrored copies instead of being blurred.
+// The picture behind each menu, shown blurred beside it.
 struct MenuArt
 {
     const char* screen;
     const char* image;
-    const char* band;
 };
 static const MenuArt MenuArts[] = {
     { "Allset_Title_C", "BG" },
     { "Allset_MainMenu_C", "ModeImage_Big" },
     { "Allset_BG_Sky_C", "Image_61" },
-    { "Allset_Single_CharacterDescription_C", "BG", "Image_68" },
+    { "Allset_CS_CharaSelect_260_C", "Image_61" },
     { "Allset_VSinfo_C", "StageImage" },
-    { "Allset_Story_Select_C", "Image_61" },
-    { "Allset_Replay_Mode_01_C", "BG_1" },
-    { "Allset_Gallery_C", "BG" },
-    { "Allset_DigitalFigure_Menu_DioramaList_C", "BG1" }
+    { "Allset_Story_Select_C", "Image_61" }
 };
 
-// The character on a page like that, with the glow around it. The art stops at the page's bottom edge.
+// The pictures that make up the flat pages. They are carried on past their edges by mirrored copies, or
+// by plain ones to the sides for a pattern that repeats. The corner patterns only touch one side of the page. The
+// lobby's own map has a window drawn into it, so only the plain part left of that is used. Both sides of
+// the picture match.
+static const BYTE ToLeft = 1;
+static const BYTE ToRight = 2;
+static const BYTE BothSides = ToLeft | ToRight;
+static const BYTE Repeats = 4;
+struct PagePicture
+{
+    const char* picture;
+    BYTE sides;
+    float plain;
+};
+static const PagePicture PagePictures[] = {
+    { "Single_CharacterDescription_BG", BothSides },
+    { "Single_CharacterDescription_BG_ObiPattern_MTR", BothSides },
+    { "CmnUI_BG00", BothSides },
+    { "CmnUI_BG01", BothSides },
+    { "CmnUI_Header", BothSides },
+    { "Community_BG_Base_01_MTR", BothSides },
+    { "Community_Header_01", BothSides },
+    { "Gallery_BG_Base_01_MTR", BothSides },
+    { "Gallery_Header_01", BothSides },
+    { "Gallery_BG_MTR", BothSides },
+    { "Gallery_BG_02_MTR", BothSides },
+    { "Gallery_BG_02_LightEff_MTR", BothSides },
+    { "ContentsShop_BG_Gradation_01", BothSides },
+    { "AB_CommonBG_01_MTR01", BothSides },
+    { "Single_Gameover_BG_01_MTR", BothSides },
+    { "Profile_Pattern_01", ToLeft },
+    { "Profile_Pattern_00", ToRight },
+    { "Profile_Illust_Grade", ToRight },
+    { "Profile_Plate_Grade", ToRight },
+    { "LobbySelect_BG_MTR", BothSides | Repeats },
+    { "LobbyCmn_Map", BothSides, 1590 }
+};
+
+// The Journal's artwork. It is empty and as big as the page until its picture has loaded, like a plain colour.
+static const char* const ArtworkPart = "View";
+
+// The lobby map's land runs on past the right edge.
+static const char* const PagePastEdge = "Map_BG";
+
+// The character on the Arcade profile page, with the glow around it. The art stops at the page's bottom edge.
 static const char* const PageFigure[] = { "Character_Image_Glow", "Character_Image" };
 
 // The engine cuts everything off at the edges of the menus' 16:9 area, whatever a part asks for. With
@@ -205,11 +262,12 @@ static Target AppendName = { "name text", "48 89 5C 24 18 48 89 74 24 20 57 48 8
 
 static Target* const Targets[] = {
     &BattleStateClass, &WidgetPartClass, &SetDrawSize, &WorldUse, &SetWidgetOffset, &AddToScreen,
-    &UserWidgetClass, &CanvasClass, &CanvasSlotClass, &BlurClass, &ImageClass, &SetWidgetScale,
-    &SetClipping, &MenuEdge, &ObjectLookup, &AppendName, &BorderClass, &WidgetTreeClass, &PanelClass, &MakeObject, &AddChild,
+    &UserWidgetClass, &CanvasClass, &CanvasSlotClass, &BlurClass, &ImageClass, &SetWidgetScale, &SetImageColour,
+    &SetClipping, &MenuEdge, &ObjectLookup, &AppendName, &WidgetTreeClass, &PanelClass, &MakeObject, &AddChild,
     &ViewPoint, &SideBars, &Projection, &MenuLayout, &ColourFill, &CutsceneBars, &ResolutionChange,
     &ResolutionList, &ReadModes, &GrowCall, &FreeMemory, &ApplyDisplay, &ApplyLoaded, &SavedFields,
-    &SaveSettings, &SettingsUse, &BootStep, &NoticeCall, &TitleStart
+    &SaveSettings, &SettingsUse, &BootStep, &NoticeCall, &TitleStart,
+    &KeepInView, &FollowFighters, &GameMode
 };
 
 struct GameList
@@ -232,6 +290,8 @@ typedef __int64 (*ApplyLoadedFn)(BYTE* settings);
 typedef char (*BootStepFn)(BYTE* state);
 typedef __int64 (*PopupFn)(void* owner, int a2, int a3, void* title, void* text, void* closed, char a7, void* a8);
 typedef __int64 (*TitleStartFn)(BYTE* state);
+typedef __int64 (*KeepInViewFn)(BYTE* fight);
+typedef __int64 (*FollowFightersFn)(BYTE* view, char restart);
 typedef void (*AddToScreenFn)(BYTE* widget, void* player, int order);
 
 static ViewPointFn g_viewPoint;
@@ -248,11 +308,14 @@ static BootStepFn g_bootStep;
 static PopupFn g_popup;
 static TitleStartFn g_titleStart;
 static AddToScreenFn g_addToScreen;
+static KeepInViewFn g_keepInView;
+static FollowFightersFn g_followFighters;
 static bool g_fillBehind;
 
 static constexpr float MenuAspect = 16.0f / 9.0f;
 static char g_iniPath[MAX_PATH];
 static bool g_skipIntro;
+static bool g_wideWalkArea;
 static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
@@ -381,7 +444,7 @@ struct Screen
     BYTE* widget;
     int index;
     BYTE* art;
-    BYTE* band;
+    bool page;
     void* player;
     DWORD opened;
 };
@@ -398,29 +461,83 @@ static bool IsAlive(const Screen& screen)
     return *(BYTE**)entry == screen.widget && (*(DWORD*)(entry + ObjectEntryFlags) & BeingDestroyed) == 0;
 }
 
-// Whether a part covers its whole 3840x2160 canvas, from its anchors, offsets and pivot.
-static bool CoversCanvas(BYTE* slot, BYTE* part, bool image)
+struct Area
+{
+    float x;
+    float y;
+    float width;
+    float height;
+};
+static constexpr Area WholePage = { 0, 0, LayoutWidth, LayoutHeight };
+
+// Where a part sits on its canvas, from its anchors, offsets and pivot.
+static Area PlaceOf(const Area& canvas, BYTE* slot, BYTE* part, bool image)
 {
     const float* layout = (float*)(slot + SlotLayout);
-    const float whole[2] = { LayoutWidth, LayoutHeight };
+    const float whole[2] = { canvas.width, canvas.height };
+    float at[2];
+    float size[2];
     for (int i = 0; i < 2; i++)
     {
         float from = layout[4 + i] * whole[i];
         float to = layout[6 + i] * whole[i];
         bool pinned = layout[4 + i] == layout[6 + i];
-        float size = pinned ? layout[2 + i] : to - from - layout[i] - layout[2 + i];
-        if (pinned && image && (slot[SlotSizedByContent] & 1) != 0) size = ((float*)(part + ImageSize))[i];
-        float at = from + layout[i] - (pinned ? layout[8 + i] * size : 0);
-        if (fabsf(at) > 8 || fabsf(size - whole[i]) > 8) return false;
+        size[i] = pinned ? layout[2 + i] : to - from - layout[i] - layout[2 + i];
+        if (pinned && image && (slot[SlotSizedByContent] & 1) != 0) size[i] = ((float*)(part + ImageSize))[i];
+        at[i] = from + layout[i] - (pinned ? layout[8 + i] * size[i] : 0);
     }
 
-    return true;
+    return { canvas.x + at[0], canvas.y + at[1], size[0], size[1] };
 }
 
-static void StretchCover(BYTE* cover)
+static bool CoversCanvas(BYTE* slot, BYTE* part, bool image)
+{
+    Area place = PlaceOf(WholePage, slot, part, image);
+    return fabsf(place.x) <= 8 && fabsf(place.y) <= 8 && fabsf(place.width - LayoutWidth) <= 8 && fabsf(place.height - LayoutHeight) <= 8;
+}
+
+static bool Visible(BYTE* widget)
+{
+    return widget[WidgetVisibility] != Collapsed && widget[WidgetVisibility] != Hidden;
+}
+
+static void Show(BYTE* widget, bool show)
+{
+    BYTE wanted = show ? ShownNotClickable : Collapsed;
+    if (widget[WidgetVisibility] == wanted) return;
+
+    (*(void (**)(BYTE*, BYTE))(*(BYTE**)widget + SetVisibilitySlot))(widget, wanted);
+}
+
+static const PagePicture* PagePictureOf(BYTE* image)
+{
+    BYTE* picture = *(BYTE**)(image + ImagePicture);
+    if (picture == nullptr) return nullptr;
+
+    char name[96];
+    NameOf(picture, name, sizeof(name));
+    for (const PagePicture& entry : PagePictures)
+    {
+        if (strcmp(entry.picture, name) == 0) return &entry;
+    }
+
+    return nullptr;
+}
+
+static bool FillsPage(const Area& place)
+{
+    return place.x <= 8 && place.y <= 8 && place.x + place.width >= LayoutWidth - 8 && place.y + place.height >= LayoutHeight - 8;
+}
+
+// The game rounds its menu area down to whole pixels, so three of them end two pixels short of a 48:9 window.
+static constexpr float EdgeReach = 1.002f;
+
+static void StretchCover(BYTE* cover, bool underPage = false)
 {
     float wider = Wider();
-    const float wanted[2] = { max(wider, 1.0f), 1.0f / min(wider, 1.0f) };
+    const float stretched[2] = { wider > 1.0f ? wider * EdgeReach : 1.0f, wider < 1.0f ? EdgeReach / wider : 1.0f };
+    const float unchanged[2] = { 1, 1 };
+    const float* wanted = underPage ? unchanged : stretched;
     float* scale = (float*)(cover + WidgetScale);
     if (scale[0] != wanted[0] || scale[1] != wanted[1])
     {
@@ -455,8 +572,8 @@ static void LetPastEdge(BYTE* widget, int depth)
 }
 
 // Stretches the blurs and plain colours that cover a whole screen. Pictures keep their shape, and so
-// does a blur drawn over one.
-static int StretchCovers(BYTE* widget, int depth)
+// does a blur drawn over one, unless the picture is a page that is carried on.
+static int StretchCovers(BYTE* widget, int depth, bool underPage = false)
 {
     if (widget == nullptr || depth > 16) return 0;
 
@@ -474,16 +591,19 @@ static int StretchCovers(BYTE* widget, int depth)
         }
 
         if (strncmp(name, "BP_BattleUI", 11) == 0) LetPastEdge(root, 0);
-        return StretchCovers(root, depth + 1);
+        return StretchCovers(root, depth + 1, underPage);
     }
 
     BYTE** slots = *(BYTE***)(widget + PanelSlots);
     int count = *(int*)(widget + PanelSlots + 8);
-    if (IsA(widget, BorderClass)) return count == 1 && slots[0] != nullptr ? StretchCovers(*(BYTE**)(slots[0] + SlotContent), depth + 1) : 0;
-    if (!IsA(widget, CanvasClass)) return 0;
+    if (!IsA(widget, PanelClass)) return 0;
+
+    // Borders and the boxes that size a screen hold one thing.
+    if (!IsA(widget, CanvasClass)) return count == 1 && slots[0] != nullptr ? StretchCovers(*(BYTE**)(slots[0] + SlotContent), depth + 1, underPage) : 0;
 
     bool picture = false;
     int stretched = 0;
+    int page = -1;
     for (int pass = 0; pass < 2; pass++)
     {
         for (int i = 0; i < count; i++)
@@ -502,6 +622,9 @@ static int StretchCovers(BYTE* widget, int depth)
                 continue;
             }
 
+            // A page hides whatever is under it. Stretched, that would show beside the page.
+            if (pass == 0 && image && Visible(part) && FillsPage(PlaceOf(WholePage, slot, part, image)) && PagePictureOf(part) != nullptr) page = i;
+            bool under = underPage || i < page;
             if (!CoversCanvas(slot, part, image)) continue;
 
             if (pass == 0)
@@ -515,15 +638,24 @@ static int StretchCovers(BYTE* widget, int depth)
             float* size = (float*)(part + ImageSize);
             bool colour = image && *(void**)(part + ImagePicture) == nullptr &&
                 ((size[0] == 32 && size[1] == 32) || (size[0] == LayoutWidth && size[1] == LayoutHeight));
-            bool blur = !picture && IsA(part, BlurClass);
+            bool blur = (!picture || page >= 0) && IsA(part, BlurClass);
+            if (colour)
+            {
+                char name[96];
+                NameOf(part, name, sizeof(name));
+                if (strcmp(name, ArtworkPart) == 0) continue;
+            }
+
             if (colour || blur)
             {
-                StretchCover(part);
+                // The pictures drawn after a blur can come out uncut, and a page is wider than the menus.
+                if (blur && under) Show(part, false);
+                StretchCover(part, under);
                 stretched++;
             }
             else if (!image)
             {
-                stretched += StretchCovers(part, depth + 1);
+                stretched += StretchCovers(part, depth + 1, under);
             }
         }
     }
@@ -567,9 +699,28 @@ static bool OnShow(BYTE* screen)
     return holders != nullptr && holders[2] > 0;
 }
 
-static bool Visible(BYTE* widget)
+// The Journal opens its artwork and music pages as screens, then moves them inside itself. One of those is
+// on show when everything around it is.
+static bool InSight(BYTE* widget)
 {
-    return widget[WidgetVisibility] != Collapsed && widget[WidgetVisibility] != Hidden;
+    for (int depth = 0; widget != nullptr && depth < 32; depth++)
+    {
+        if (!Visible(widget)) return false;
+
+        BYTE* slot = *(BYTE**)(widget + WidgetSlot);
+        if (slot != nullptr)
+        {
+            widget = *(BYTE**)(slot + SlotPanel);
+            continue;
+        }
+
+        if (IsA(widget, UserWidgetClass)) return OnShow(widget);
+
+        BYTE* tree = *(BYTE**)(widget + ObjectOwner);
+        widget = tree != nullptr ? *(BYTE**)(tree + ObjectOwner) : nullptr;
+    }
+
+    return false;
 }
 
 static BYTE* Make(const Target& getClass, BYTE* owner)
@@ -634,106 +785,283 @@ static bool MakeBackdrop(BYTE* owner)
     return true;
 }
 
-static void Show(BYTE* widget, bool show)
-{
-    BYTE wanted = show ? ShownNotClickable : Collapsed;
-    if (widget[WidgetVisibility] == wanted) return;
-
-    (*(void (**)(BYTE*, BYTE))(*(BYTE**)widget + SetVisibilitySlot))(widget, wanted);
-}
-
 static void CopyPicture(BYTE* to, BYTE* from)
 {
     (*(void (**)(BYTE*, BYTE*))(*(BYTE**)to + SetBrushSlot))(to, from + ImageBrush);
 }
 
-// Mirrored copies of a page on all four sides of it, and of its band on the left and right.
+// One picture of a page, where it sits, and the strip it is cut to if it has one.
+struct PageLayer
+{
+    BYTE* part;
+    Area place;
+    Area strip;
+    BYTE sides;
+    float plain;
+};
+
+struct PageLayers
+{
+    PageLayer layers[8];
+    int count;
+};
+
+static void FindPageLayers(BYTE* widget, const Area& place, const Area& strip, PageLayers& found, int depth)
+{
+    if (widget == nullptr || depth > 16) return;
+
+    if (IsA(widget, UserWidgetClass))
+    {
+        BYTE* tree = *(BYTE**)(widget + UserWidgetTree);
+        if (tree != nullptr) FindPageLayers(*(BYTE**)(tree + TreeRoot), place, strip, found, depth + 1);
+        return;
+    }
+
+    if (IsA(widget, ImageClass))
+    {
+        BYTE* picture = *(BYTE**)(widget + ImagePicture);
+        if (picture == nullptr || found.count == _countof(found.layers)) return;
+
+        for (int i = 0; i < found.count; i++)
+        {
+            if (*(BYTE**)(found.layers[i].part + ImagePicture) == picture) return;
+        }
+
+        const PagePicture* entry = PagePictureOf(widget);
+        if (entry != nullptr) found.layers[found.count++] = { widget, place, strip, entry->sides, entry->plain };
+        return;
+    }
+
+    if (!IsA(widget, PanelClass)) return;
+
+    BYTE** slots = *(BYTE***)(widget + PanelSlots);
+    int count = *(int*)(widget + PanelSlots + 8);
+    for (int i = 0; i < count; i++)
+    {
+        BYTE* part = slots[i] != nullptr ? *(BYTE**)(slots[i] + SlotContent) : nullptr;
+        if (part == nullptr || !Visible(part)) continue;
+
+        Area at = IsA(slots[i], CanvasSlotClass) ? PlaceOf(place, slots[i], part, IsA(part, ImageClass)) : place;
+        bool cut = part[WidgetClipping] != ClipLikeParent && at.height < LayoutHeight;
+        FindPageLayers(part, at, cut ? at : strip, found, depth + 1);
+    }
+}
+
+// A page is only one when its first picture covers all of it.
+static bool FindPage(BYTE* screen, PageLayers& found)
+{
+    found.count = 0;
+    FindPageLayers(screen, WholePage, WholePage, found, 0);
+    return found.count > 0 && FillsPage(found.layers[0].place);
+}
+
+// Mirrored copies of a page on all four sides of it. Kept for the next time the same page is opened.
 struct PageCopies
 {
     Screen screen;
-    BYTE* pages[4];
-    BYTE* bands[2];
-    BYTE* figure[2];
+    char name[96];
     BYTE* shown;
+    PageLayers from;
+    void* pictures[8];
+    BYTE* copies[8][8];
+    BYTE* figure[2];
 };
-static PageCopies g_page;
+static PageCopies g_pages[24];
+static constexpr float Overlap = 16;
 
-static BYTE* AddCopy(BYTE* tree, BYTE* canvas, float x, float y, float height, bool across)
+// The art stops right at the page's edge and its last pixels come out dark or bright. Drawn this much larger, on
+// the page and in the copies, they are out of sight.
+static float Growth(const PageLayer& layer)
 {
-    BYTE* copy = AddLayer(ImageClass, tree, canvas, x, y, LayoutWidth, height);
-    if (copy != nullptr) ((float*)(copy + WidgetScale))[across ? 0 : 1] = -1;
-    return copy;
+    return layer.sides == BothSides ? 1 + 2 * Overlap / LayoutWidth : 1;
 }
 
-static bool MakePageCopies(BYTE* owner, BYTE* band)
+// A header is not as tall as the page, and its line has to stay where it is.
+static float GrowthDown(const PageLayer& layer)
+{
+    return layer.place.height >= LayoutHeight && layer.strip.height >= LayoutHeight ? Growth(layer) : 1;
+}
+
+static bool MakePageCopies(PageCopies& page, BYTE* owner)
 {
     // Room for one copy on every side. The page itself is drawn over the middle.
-    g_page = {};
     BYTE* tree;
     BYTE* canvas;
     BYTE* widget = MakeScreen(owner, tree, canvas);
-    BYTE* room = widget != nullptr ? AddLayer(CanvasClass, tree, canvas, -LayoutWidth, -LayoutHeight, 3 * LayoutWidth, 3 * LayoutHeight) : nullptr;
+    BYTE* room = widget != nullptr ? AddLayer(CanvasClass, tree, canvas, -LayoutWidth, -LayoutHeight, 3 * LayoutWidth + Overlap, 3 * LayoutHeight) : nullptr;
     if (room == nullptr) return false;
 
     room[WidgetClipping] = ClipToOwnSize;
-    PageCopies made = { { widget, *(int*)(widget + ObjectIndex) } };
-    made.pages[0] = AddCopy(tree, room, 0, LayoutHeight, LayoutHeight, true);
-    made.pages[1] = AddCopy(tree, room, 2 * LayoutWidth, LayoutHeight, LayoutHeight, true);
-    made.pages[2] = AddCopy(tree, room, LayoutWidth, 0, LayoutHeight, false);
-    made.pages[3] = AddCopy(tree, room, LayoutWidth, 2 * LayoutHeight, LayoutHeight, false);
-
-    // Level with the game's own band, which is a strip with a taller pattern in it.
-    BYTE* slot = *(BYTE**)(band + WidgetSlot);
-    BYTE* strip = *(BYTE**)(*(BYTE**)(slot + SlotPanel) + WidgetSlot);
-    const float* pattern = (float*)(slot + SlotLayout);
-    const float* place = (float*)(strip + SlotLayout);
-    BYTE* across = AddLayer(CanvasClass, tree, room, 0, LayoutHeight + place[1], 3 * LayoutWidth, place[3]);
-    if (across == nullptr) return false;
-
-    across[WidgetClipping] = ClipToBounds;
-    made.bands[0] = AddCopy(tree, across, 0, pattern[1], pattern[3], true);
-    made.bands[1] = AddCopy(tree, across, 2 * LayoutWidth, pattern[1], pattern[3], true);
-    for (BYTE* copy : made.pages)
+    for (int i = 0; i < page.from.count; i++)
     {
-        if (copy == nullptr) return false;
+        const PageLayer& layer = page.from.layers[i];
+        memset(page.copies[i], 0, sizeof(page.copies[i]));
+        if ((layer.sides & Repeats) == 0) continue;
+
+        const Area& at = layer.place;
+        for (int copy = 0; copy < 3; copy++)
+        {
+            BYTE* repeat = AddLayer(ImageClass, tree, room, LayoutWidth + at.x + (copy - 1) * at.width, LayoutHeight + at.y, at.width, at.height);
+            if (repeat == nullptr) return false;
+
+            page.copies[i][4 + copy] = repeat;
+        }
     }
 
-    for (BYTE* copy : made.bands)
+    // The other pictures are a little bigger than the page and empty out there, so each copy is cut to one
+    // page. It reaches a little way under the page, or a black line would show where they meet.
+    // A see-through one doesn't, it would be drawn twice there.
+    float overlap = page.from.layers[0].plain > 0 ? 0 : Overlap;
+    BYTE* sides[4];
+    const float corners[4][2] = { { 0, LayoutHeight }, { 2 * LayoutWidth - overlap, LayoutHeight }, { LayoutWidth, 0 }, { LayoutWidth, 2 * LayoutHeight - overlap } };
+    for (int side = 0; side < 4; side++)
     {
-        if (copy == nullptr) return false;
+        sides[side] = AddLayer(CanvasClass, tree, room, corners[side][0], corners[side][1],
+            LayoutWidth + (side == 0 ? overlap : side == 1 ? overlap + Overlap : 0), LayoutHeight + (side < 2 ? 0 : overlap));
+        if (sides[side] == nullptr) return false;
+
+        sides[side][WidgetClipping] = ClipToBounds;
     }
 
-    g_page = made;
+    for (int i = 0; i < page.from.count; i++)
+    {
+        const PageLayer& layer = page.from.layers[i];
+        const Area& at = layer.place;
+        bool strip = layer.strip.height < LayoutHeight;
+        bool folded = layer.plain > 0;
+        bool turned = !folded && (layer.sides & Repeats) == 0;
+        const bool wanted[4] = { turned && (layer.sides & ToLeft) != 0, turned && (layer.sides & ToRight) != 0, !strip, !strip };
+        for (int fold = 0; folded && fold < 6; fold++)
+        {
+            // Turned over every other time, so each strip meets the last one.
+            int step = fold / 2;
+            bool left = fold % 2 == 0;
+            bool turned = left == (step % 2 == 0);
+            BYTE* on = AddLayer(CanvasClass, tree, room, left ? LayoutWidth - (step + 1) * layer.plain : 2 * LayoutWidth + step * layer.plain, LayoutHeight, layer.plain);
+            if (on == nullptr) return false;
+
+            on[WidgetClipping] = ClipToBounds;
+            BYTE* copy = AddLayer(ImageClass, tree, on, turned ? layer.plain - at.x - at.width : at.x, at.y, at.width, at.height);
+            if (copy == nullptr) return false;
+
+            float* scale = (float*)(copy + WidgetScale);
+            scale[0] = turned ? -Growth(layer) : Growth(layer);
+            scale[1] = GrowthDown(layer);
+            page.copies[i][2 + fold] = copy;
+        }
+
+        for (int side = 0; side < 4; side++)
+        {
+            if (!wanted[side]) continue;
+
+            BYTE* on = strip ? AddLayer(CanvasClass, tree, sides[side], 0, layer.strip.y, LayoutWidth + 2 * Overlap, layer.strip.height) : sides[side];
+            if (on == nullptr) return false;
+
+            if (strip) on[WidgetClipping] = ClipToBounds;
+            float x = side < 2 ? LayoutWidth + (side == 1 ? overlap : 0) - at.x - at.width : at.x;
+            float y = strip ? at.y - layer.strip.y : side < 2 ? at.y : LayoutHeight + (side == 3 ? overlap : 0) - at.y - at.height;
+            BYTE* copy = AddLayer(ImageClass, tree, on, x, y, at.width, at.height);
+            if (copy == nullptr) return false;
+
+            float* scale = (float*)(copy + WidgetScale);
+            scale[0] = side < 2 ? -Growth(layer) : Growth(layer);
+            scale[1] = side < 2 ? GrowthDown(layer) : -GrowthDown(layer);
+            page.copies[i][folded ? side - 2 : side] = copy;
+        }
+    }
+
+    page.screen = { widget, *(int*)(widget + ObjectIndex) };
     return true;
+}
+
+static void HidePages(const PageCopies* but)
+{
+    for (PageCopies& page : g_pages)
+    {
+        if (&page != but && IsAlive(page.screen)) Show(page.screen.widget, false);
+    }
 }
 
 static bool ShowPageCopies(const Screen& menu)
 {
-    if (!IsAlive(g_page.screen) && !MakePageCopies(*(BYTE**)(menu.widget + ObjectOwner), menu.band)) return false;
-
-    if (g_page.shown != menu.widget)
+    char name[96];
+    NameOf(*(BYTE**)(menu.widget + ObjectClass), name, sizeof(name));
+    PageCopies* page = nullptr;
+    for (PageCopies& entry : g_pages)
     {
-        for (BYTE* copy : g_page.pages)
+        bool alive = IsAlive(entry.screen);
+        if (alive && strcmp(entry.name, name) == 0)
         {
-            CopyPicture(copy, menu.art);
+            page = &entry;
+            break;
         }
 
-        for (BYTE* copy : g_page.bands)
+        if (page == nullptr && !alive) page = &entry;
+    }
+
+    if (page == nullptr) return false;
+
+    bool made = IsAlive(page->screen);
+    if (!made || page->shown != menu.widget)
+    {
+        PageLayers found;
+        if (!FindPage(menu.widget, found)) return false;
+
+        if (made && found.count != page->from.count)
         {
-            CopyPicture(copy, menu.band);
+            Show(page->screen.widget, false);
+            made = false;
         }
 
+        if (!made) *page = {};
+        page->from = found;
+        if (!made && !MakePageCopies(*page, *(BYTE**)(menu.widget + ObjectOwner))) return false;
+
+        strcpy_s(page->name, name);
+        memset(page->pictures, 0, sizeof(page->pictures));
         for (int i = 0; i < _countof(PageFigure); i++)
         {
-            g_page.figure[i] = FindPicture(menu.widget, PageFigure[i], 0);
+            page->figure[i] = FindPicture(menu.widget, PageFigure[i], 0);
         }
 
-        g_page.shown = menu.widget;
+        for (int i = 0; i < found.count; i++)
+        {
+            const float grown[2] = { Growth(found.layers[i]), GrowthDown(found.layers[i]) };
+            if (grown[0] != 1) ((void (*)(BYTE*, unsigned __int64))SetWidgetScale.at)(found.layers[i].part, *(unsigned __int64*)grown);
+        }
+
+        BYTE* past = FindPicture(menu.widget, PagePastEdge, 0);
+        if (past != nullptr && past[WidgetClipping] == ClipLikeParent) ((void (*)(BYTE*, BYTE))SetClipping.at)(past, ClipToOwnSize);
+        page->shown = menu.widget;
+    }
+
+    for (int i = 0; i < page->from.count; i++)
+    {
+        BYTE* part = page->from.layers[i].part;
+        void* picture = *(void**)(part + ImagePicture);
+        if (picture == nullptr) continue;
+
+        // The music page gets its tint after it has opened.
+        for (BYTE* copy : page->copies[i])
+        {
+            if (copy == nullptr || memcmp(copy + ImageColour, part + ImageColour, 4 * sizeof(float)) == 0) continue;
+
+            ((void (*)(BYTE*, const float*))SetImageColour.at)(copy, (float*)(part + ImageColour));
+        }
+
+        if (picture == page->pictures[i]) continue;
+
+        for (BYTE* copy : page->copies[i])
+        {
+            if (copy != nullptr) CopyPicture(copy, part);
+        }
+
+        page->pictures[i] = picture;
     }
 
     // On a taller window the character moves down with the bottom edge, or it would be cut off above it.
     float down = LayoutHeight * (1.0f / min(Wider(), 1.0f) - 1.0f) / 2;
-    for (BYTE* part : g_page.figure)
+    for (BYTE* part : page->figure)
     {
         if (part == nullptr) continue;
 
@@ -744,7 +1072,8 @@ static bool ShowPageCopies(const Screen& menu)
         if (part[WidgetClipping] == ClipLikeParent) ((void (*)(BYTE*, BYTE))SetClipping.at)(part, ClipToOwnSize);
     }
 
-    BYTE* widget = g_page.screen.widget;
+    HidePages(page);
+    BYTE* widget = page->screen.widget;
     if (!OnShow(widget)) g_addToScreen(widget, menu.player, BackdropLayer);
     Show(widget, true);
     return true;
@@ -761,13 +1090,12 @@ static void FillBehindMenus()
     Screen* menu = nullptr;
     for (Screen& screen : g_screens)
     {
-        if (screen.art == nullptr || !IsAlive(screen) || !OnShow(screen.widget)) continue;
-        if (!Visible(screen.widget)) continue;
+        if ((screen.art == nullptr && !screen.page) || !IsAlive(screen) || !InSight(screen.widget)) continue;
         if (menu == nullptr || screen.opened > menu->opened) menu = &screen;
     }
 
     bool alive = IsAlive(g_backdrop.screen);
-    if (menu != nullptr && menu->band != nullptr)
+    if (menu != nullptr && menu->page)
     {
         // Behind the page at 16:9 as well, where none of it shows, so the character is put back in place.
         if (ShowPageCopies(*menu))
@@ -778,7 +1106,7 @@ static void FillBehindMenus()
                 char name[96];
                 NameOf(*(BYTE**)(menu->widget + ObjectClass), name, sizeof(name));
                 Log(wider == 1.0f ? "The page of %s fills the 16:9 window, its copies are out of sight" :
-                    "The page of %s carried on past its edges with mirrored copies", name);
+                    "The page of %s carried on past its edges with copies of its pictures", name);
                 loggedMenu = menu->widget;
                 loggedWider = wider;
             }
@@ -786,11 +1114,12 @@ static void FillBehindMenus()
             return;
         }
 
-        Log("The mirrored copies could not be made, the page gets a blurred copy instead");
-        menu->band = nullptr;
+        Log("The page copies could not be made, the sides stay as they are");
+        menu->page = false;
+        return;
     }
 
-    if (IsAlive(g_page.screen)) Show(g_page.screen.widget, false);
+    HidePages(nullptr);
     if (menu == nullptr || wider == 1.0f)
     {
         if (alive) Show(g_backdrop.screen.widget, false);
@@ -825,8 +1154,8 @@ static void FillBehindMenus()
     bool emptyEdges = size[0] > LayoutWidth && size[1] > LayoutHeight;
     float artWidth = emptyEdges ? LayoutWidth : size[0];
     float artHeight = emptyEdges ? LayoutHeight : size[1];
-    float width = LayoutWidth * max(wider, 1.0f);
-    float height = LayoutHeight / min(wider, 1.0f);
+    float width = LayoutWidth * max(wider, 1.0f) * EdgeReach;
+    float height = LayoutHeight / min(wider, 1.0f) * EdgeReach;
     float larger = size[0] > 0 && size[1] > 0 ? max(width / artWidth, height / artHeight) : 0;
     const float wanted[2] = { size[0] * larger / LayoutWidth, size[1] * larger / LayoutHeight };
     float* scale = (float*)(g_backdrop.picture + WidgetScale);
@@ -849,9 +1178,162 @@ static void FillBehindMenus()
     }
 }
 
+// Grand Bruise's menu has its pattern on a panel in the scene, behind the character.
+static const char* const SceneMenu = "Allset_AB_Home_V2_C";
+static const char* const ScenePattern = "ABHome_BG_C";
+static Screen g_sceneMenu;
+
+static bool AddPatternCopies(BYTE* pattern)
+{
+    PageLayers found;
+    if (!FindPage(pattern, found)) return false;
+
+    // The canvas is on show already and would give each copy the wrong size, so they go in one of their
+    // own first.
+    BYTE* from = found.layers[0].part;
+    BYTE* tree = *(BYTE**)(pattern + UserWidgetTree);
+    BYTE* holder = Make(CanvasClass, tree);
+    if (holder == nullptr) return false;
+
+    holder[WidgetVisibility] = ShownNotClickable;
+    const float corners[4][2] = { { -LayoutWidth, 0 }, { LayoutWidth, 0 }, { 0, -LayoutHeight }, { 0, LayoutHeight } };
+    for (int side = 0; side < 4; side++)
+    {
+        BYTE* copy = AddLayer(ImageClass, tree, holder, corners[side][0], corners[side][1]);
+        if (copy == nullptr) return false;
+
+        ((float*)(copy + WidgetScale))[side < 2 ? 0 : 1] = -1;
+        CopyPicture(copy, from);
+    }
+
+    return ((BYTE* (*)(BYTE*, BYTE*))AddChild.at)(*(BYTE**)(*(BYTE**)(from + WidgetSlot) + SlotPanel), holder) != nullptr;
+}
+
+static BYTE* FindScenePanel()
+{
+    int count = *(int*)(ObjectTable + ObjectCount);
+    for (int i = 0; i < count; i++)
+    {
+        BYTE* block = (*(BYTE***)ObjectTable)[i >> 16];
+        BYTE* entry = block != nullptr ? block + (i & 0xFFFF) * ObjectEntrySize : nullptr;
+        BYTE* part = entry != nullptr ? *(BYTE**)entry : nullptr;
+        if (part == nullptr || (*(DWORD*)(entry + ObjectEntryFlags) & BeingDestroyed) != 0 || !IsA(part, WidgetPartClass)) continue;
+
+        BYTE* pattern = *(BYTE**)(part + PartWidget);
+        if (pattern == nullptr) continue;
+
+        char name[96];
+        NameOf(*(BYTE**)(pattern + ObjectClass), name, sizeof(name));
+        if (strcmp(name, ScenePattern) == 0) return part;
+    }
+
+    return nullptr;
+}
+
+static void WidenScenePanel()
+{
+    static Screen panel;
+    static ULONGLONG nextLook;
+    if (!g_fillBehind || !g_fitHud || !IsAlive(g_sceneMenu) || !OnShow(g_sceneMenu.widget)) return;
+
+    if (!IsAlive(panel))
+    {
+        ULONGLONG now = GetTickCount64();
+        if (now < nextLook) return;
+
+        nextLook = now + 500;
+        BYTE* part = FindScenePanel();
+        if (part == nullptr) return;
+
+        if (!AddPatternCopies(*(BYTE**)(part + PartWidget)))
+        {
+            Log("The pattern behind %s could not be carried on, the sides stay black", SceneMenu);
+            g_sceneMenu = {};
+            return;
+        }
+
+        panel = { part, *(int*)(part + ObjectIndex) };
+    }
+
+    float wider = min(Wider(), 3.0f);
+    const float size[2] = { LayoutWidth * max(wider, 1.0f), LayoutHeight / min(wider, 1.0f) };
+    int* now = (int*)(panel.widget + PartDrawSize);
+    if (now[0] == (int)size[0] && now[1] == (int)size[1]) return;
+
+    Log("Pattern behind %s drawn at %.0fx%.0f instead of %dx%d", SceneMenu, size[0], size[1], now[0], now[1]);
+    ((void (*)(BYTE*, unsigned __int64))SetDrawSize.at)(panel.widget, *(unsigned __int64*)size);
+    const float moved[2] = { (size[0] - LayoutWidth) / 2, (size[1] - LayoutHeight) / 2 };
+    ((void (*)(BYTE*, unsigned __int64))SetWidgetOffset.at)(*(BYTE**)(panel.widget + PartWidget), *(unsigned __int64*)moved);
+}
+
+// The Survival results have a see-through panel down the right side that stopped at the 16:9 edge. Copies
+// turned over at its edges carry it on to the right, above and below.
+static const char* const PanelScreen = "Allset_Survival_Result_Bonus_01_C";
+static const char* const PanelPicture = "Bg_Pat";
+
+static void CarryPanelOn(BYTE* screen)
+{
+    BYTE* from = FindPicture(screen, PanelPicture, 0);
+    BYTE* slot = from != nullptr ? *(BYTE**)(from + WidgetSlot) : nullptr;
+    if (slot == nullptr || !IsA(slot, CanvasSlotClass)) return;
+
+    static Screen done;
+    if (done.widget == screen && IsAlive(done)) return;
+
+    done = { screen, *(int*)(screen + ObjectIndex) };
+    BYTE* tree = *(BYTE**)(screen + UserWidgetTree);
+    Area at = PlaceOf(WholePage, slot, from, true);
+    const float moves[3][2] = { { at.width, 0 }, { 0, -at.height }, { 0, at.height } };
+    for (int side = 0; side < 3; side++)
+    {
+        BYTE* room = AddLayer(CanvasClass, tree, *(BYTE**)(slot + SlotPanel), at.x + moves[side][0], at.y + moves[side][1], at.width, at.height);
+        BYTE* copy = room != nullptr ? AddLayer(ImageClass, tree, room, 0, 0, at.width, at.height) : nullptr;
+        if (copy == nullptr)
+        {
+            Log("The panel of %s could not be carried on, it ends at the 16:9 edge", PanelScreen);
+            return;
+        }
+
+        room[WidgetClipping] = ClipToOwnSize;
+        ((float*)(copy + WidgetScale))[side == 0 ? 0 : 1] = -1;
+        memcpy(copy + ImageColour, from + ImageColour, 4 * sizeof(float));
+        CopyPicture(copy, from);
+    }
+
+    Log("The %.0fx%.0f panel of %s carried on past its edges", at.width, at.height, PanelScreen);
+}
+
+// The character on the total results is cut off at the 16:9 edge, sword and all. The box they are cut to
+// reaches further left, and they stay where they are.
+static const char* const FigureScreen = "Allset_Survival_TotalResult_C";
+static const char* const FigurePicture = "CharImage";
+static constexpr float FigureRoom = 480;
+
+static void UncutFigure(BYTE* screen)
+{
+    BYTE* figure = FindPicture(screen, FigurePicture, 0);
+    BYTE* slot = figure != nullptr ? *(BYTE**)(figure + WidgetSlot) : nullptr;
+    if (slot == nullptr || !IsA(slot, CanvasSlotClass)) return;
+
+    BYTE* box = *(BYTE**)(slot + SlotPanel);
+    BYTE* boxSlot = *(BYTE**)(box + WidgetSlot);
+    if (box[WidgetClipping] != ClipToBounds || boxSlot == nullptr || !IsA(boxSlot, CanvasSlotClass)) return;
+
+    float* boxLayout = (float*)(boxSlot + SlotLayout);
+    boxLayout[0] -= FigureRoom;
+    boxLayout[2] += FigureRoom;
+    ((float*)(slot + SlotLayout))[0] += FigureRoom;
+    box[WidgetClipping] = ClipToOwnSize;
+    Log("The character of %s is let past the 16:9 edge, cut %.0f further left", FigureScreen, FigureRoom);
+}
+
 static void AddToScreenHook(BYTE* widget, void* player, int order)
 {
     int covers = StretchCovers(widget, 0);
+    char name[96];
+    NameOf(*(BYTE**)(widget + ObjectClass), name, sizeof(name));
+    if (g_fillBehind && strcmp(name, PanelScreen) == 0) CarryPanelOn(widget);
+    if (strcmp(name, FigureScreen) == 0) UncutFigure(widget);
     g_addToScreen(widget, player, order);
 
     Screen* place = nullptr;
@@ -866,24 +1348,20 @@ static void AddToScreenHook(BYTE* widget, void* player, int order)
         if (place == nullptr && !IsAlive(screen)) place = &screen;
     }
 
-    char name[96];
-    NameOf(*(BYTE**)(widget + ObjectClass), name, sizeof(name));
     BYTE* art = nullptr;
-    BYTE* band = nullptr;
     for (const MenuArt& entry : MenuArts)
     {
         if (!g_fillBehind || strcmp(entry.screen, name) != 0) continue;
 
         art = FindPicture(widget, entry.image, 0);
         if (art == nullptr) Log("Picture %s not found in %s, no blurred copy of it", entry.image, name);
-        if (entry.band == nullptr) continue;
-
-        band = FindPicture(widget, entry.band, 0);
-        if (band == nullptr) Log("Band %s not found in %s, blurred instead of carried on", entry.band, name);
     }
 
+    PageLayers layers;
+    bool page = g_fillBehind && art == nullptr && FindPage(widget, layers);
+    if (strcmp(name, SceneMenu) == 0) g_sceneMenu = { widget, *(int*)(widget + ObjectIndex) };
     static DWORD opened;
-    if (place != nullptr) *place = { widget, *(int*)(widget + ObjectIndex), art, band, player, ++opened };
+    if (place != nullptr) *place = { widget, *(int*)(widget + ObjectIndex), art, page, player, ++opened };
     static char logged[256][96];
     static int count;
     for (int i = 0; i < count; i++)
@@ -928,6 +1406,7 @@ static __int64 ViewPointHook(void* player, BYTE* view, int stereo)
     FitBattleHud();
     RefitCovers();
     FillBehindMenus();
+    WidenScenePanel();
 
     float wider = Wider();
     if (wider == 1.0f) return result;
@@ -1242,6 +1721,75 @@ static __int64 TitleStartHook(BYTE* state)
     return g_titleStart(state);
 }
 
+// How far each of a pair of edges moves out, or 0 where the 16:9 edges have to stay.
+static int WalkRoom(BYTE* view, DWORD left, DWORD right)
+{
+    int mode = ((BYTE (*)())(GameMode.at - GameModeStart))();
+    float wider = Wider();
+    bool offline = memchr(OfflineModes, mode, sizeof(OfflineModes)) != nullptr;
+    int from = *(int*)(view + left);
+    int to = *(int*)(view + right);
+    int room = offline && wider > 1.0f && to > from ? (int)((to - from) * (wider - 1.0f) / 2) : 0;
+
+    static int lastMode = -1;
+    static LONG lastWidth;
+    static LONG lastHeight;
+    if (left == WalkLeft && (mode != lastMode || g_windowWidth != lastWidth || g_windowHeight != lastHeight))
+    {
+        lastMode = mode;
+        lastWidth = g_windowWidth;
+        lastHeight = g_windowHeight;
+        if (room > 0)
+        {
+            Log("Walk area in mode %d: %d to %d instead of the game's %d to %d for a %ldx%ld window", mode,
+                from - room, to + room, from, to, lastWidth, lastHeight);
+        }
+        else
+        {
+            Log("Walk area in mode %d left at the game's %d to %d: %s", mode, from, to,
+                !offline ? "this mode always keeps the 16:9 edges" : "the window is no wider than 16:9");
+        }
+    }
+
+    return room;
+}
+
+// The game's own edges go back straight after, so nothing else sees the wider ones.
+static __int64 KeepInViewHook(BYTE* fight)
+{
+    BYTE* world = *(BYTE**)World;
+    BYTE* state = world != nullptr ? *(BYTE**)(world + WorldGameState) : nullptr;
+    BYTE* view = IsA(state, BattleStateClass) ? *(BYTE**)(state + FightView) : nullptr;
+    int room = view != nullptr ? WalkRoom(view, WalkLeft, WalkRight) : 0;
+    if (room == 0) return g_keepInView(fight);
+
+    int* left = (int*)(view + WalkLeft);
+    int* right = (int*)(view + WalkRight);
+    int game[2] = { *left, *right };
+    *left -= room;
+    *right += room;
+    __int64 result = g_keepInView(fight);
+    *left = game[0];
+    *right = game[1];
+    return result;
+}
+
+static __int64 FollowFightersHook(BYTE* view, char restart)
+{
+    int room = WalkRoom(view, FollowLeft, FollowRight);
+    if (room == 0) return g_followFighters(view, restart);
+
+    int* left = (int*)(view + FollowLeft);
+    int* right = (int*)(view + FollowRight);
+    int game[2] = { *left, *right };
+    *left -= room;
+    *right += room;
+    __int64 result = g_followFighters(view, restart);
+    *left = game[0];
+    *right = game[1];
+    return result;
+}
+
 // Finds the game window and logs which monitor it is on.
 static DWORD WINAPI WatchWindow(LPVOID)
 {
@@ -1285,6 +1833,20 @@ static bool ResolveSaving()
     return SaveStep % 8 == 0 && SavingAllowed > SaveStep && SavingAllowed - SaveStep < 0x1000;
 }
 
+static bool ResolveWalkArea()
+{
+    if (!Found(KeepInView) || !Found(GameMode)) return false;
+
+    BYTE* code = KeepInView.at;
+    FightView = *(DWORD*)(code + 0x52);
+    WalkLeft = *(DWORD*)(code + 0x9D);
+    WalkRight = *(DWORD*)(code + 0xA7);
+    Log("Fight view at %X, its walk edges at %X and %X", FightView, WalkLeft, WalkRight);
+    return memcmp(code + 0x4F, "\x48\x8B\xBF", 3) == 0 && memcmp(code + 0x9B, "\x8B\xB7", 2) == 0 &&
+        memcmp(code + 0xA5, "\x8B\x8F", 2) == 0 && WalkRight == WalkLeft + 4 && WalkRight < 0x1000 && FightView % 8 == 0 &&
+        memcmp(GameMode.at - GameModeStart, "\x40\x53\x48\x83\xEC\x20", 6) == 0;
+}
+
 static bool SetMenuEdge(void* at, BYTE from, BYTE to)
 {
     BYTE* mode = (BYTE*)at;
@@ -1324,15 +1886,26 @@ static bool FindGameCode()
     World = AddressIn(WorldUse, 3, sizeof(void*));
     g_fitHud = InstallFeature("Fight HUD in the window's shape", { Require(ViewPoint), Require(BattleStateClass), Require(WidgetPartClass),
         Require(SetDrawSize), Require(SetWidgetOffset), Require("world address", World != nullptr) });
+    if (g_wideWalkArea)
+    {
+        InstallFeature("Wider walk area", { Require(ViewPoint), Require(BattleStateClass), Require("world address", World != nullptr),
+            Require(GameMode), Require("walk edges", ResolveWalkArea()), Detour(KeepInView, &KeepInViewHook, &g_keepInView),
+            Detour(FollowFighters, &FollowFightersHook, &g_followFighters) });
+    }
+    else
+    {
+        Log("Wider walk area is off in the settings, fighters stop at the game's 16:9 edges");
+    }
+
     ObjectTable = AddressIn(ObjectLookup, 3, ObjectCount + sizeof(int));
     bool covers = InstallFeature("Full-screen blur and dimming behind panels", { Require(ViewPoint), Require("object table", ObjectTable != nullptr),
         Require(UserWidgetClass), Require(CanvasClass), Require(CanvasSlotClass), Require(BlurClass), Require(ImageClass),
-        Require(BorderClass), Require(PanelClass),
+        Require(PanelClass),
         Require(SetWidgetScale), Require(SetClipping), Require(AppendName), Require(FreeMemory),
         NativeChange{ MenuEdge.name, Found(MenuEdge), Found(MenuEdge) ? MenuEdge.at + MenuEdgeMode : nullptr, &OpenMenuEdge, &CloseMenuEdge },
         Detour(AddToScreen, &AddToScreenHook, &g_addToScreen) });
     g_fillBehind = InstallFeature("Menu picture beside the menus", { Require("screens followed", covers), Require(WidgetTreeClass),
-        Require(PanelClass), Require(MakeObject), Require(AddChild), Require(SetWidgetOffset) });
+        Require(PanelClass), Require(MakeObject), Require(AddChild), Require(SetWidgetOffset), Require(SetImageColour) });
 
     Graphics = AddressIn(ReadModes, 3, sizeof(void*));
     DisplayModes = AddressIn(ReadModes, 10, sizeof(GameList));
@@ -1371,6 +1944,8 @@ static void Install(HMODULE self)
 
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     Log("Setting SkipIntro: %d", g_skipIntro);
+    g_wideWalkArea = GetPrivateProfileIntA("General", "WideWalkArea", 0, g_iniPath) != 0;
+    Log("Setting WideWalkArea: %d", g_wideWalkArea);
     Log("Setting NativeResolutionSet: %d", GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath));
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);

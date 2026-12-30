@@ -1,0 +1,19 @@
+{
+  "name": "ultrawide-requests",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./admin" },
+  "vars": {
+    "SITE_ORIGIN": "http://127.0.0.1:58648",
+    "D1_SCREENSHOTS": "true"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ultrawide-requests",
+      "database_id": "local"
+    }
+  ]
+}

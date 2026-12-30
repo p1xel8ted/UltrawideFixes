@@ -148,6 +148,16 @@ nav button {
   height: 100%;
   color: var(--muted);
 }
+nav button:focus-visible {
+  outline: none;
+}
+nav button:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 8px -4px;
+  outline: 3px solid var(--sky);
+  border-radius: 4px;
+}
 nav button[aria-pressed="true"] {
   color: white;
 }
@@ -621,11 +631,159 @@ footer span {
   color: var(--muted);
   margin: 12px auto 24px;
 }
-#empty button {
-  margin: auto;
+#empty > div {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#requestGame {
+  margin-left: auto;
+}
+.request-game {
+  background: var(--sky);
+  color: var(--bg);
+  font-weight: 600;
+  border: 0;
+}
+.request-game:hover {
+  background: white;
+  color: var(--bg);
+}
+#existingGame {
+  margin-top: 16px;
+}
+#requestMessage,
+#requestList small {
+  color: var(--muted);
+  text-wrap: pretty;
+}
+#openRequests {
+  color: var(--sky);
+  width: fit-content;
+  padding-block: 12px;
+}
+#requestList {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+}
+#requestList li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--edge);
+  font-weight: 600;
+  font-size: 17px;
+}
+#requestList small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+}
+.votes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sky);
+  font-variant-numeric: tabular-nums;
 }
 body:has(dialog[open]) {
   overflow: hidden;
+}
+.vote {
+  min-width: 104px;
+}
+.vote[aria-pressed="true"] {
+  color: var(--sky);
+  border-color: var(--sky);
+}
+#proposal {
+  width: min(680px, 94%);
+}
+#voteCheck {
+  width: min(392px, 94%);
+}
+#gameForm,
+#submitted,
+#voteError,
+#voteWidget {
+  padding: 0 24px 24px;
+}
+#gameForm {
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+}
+#gameForm .pair,
+.submitRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+#gameForm label {
+  font-weight: 600;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+#uploadField {
+  min-width: 0;
+}
+#removeImage {
+  padding-top: 8px;
+  color: var(--sky);
+}
+#gameForm input,
+#gameForm textarea {
+  display: block;
+  width: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid #637083;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 6px;
+  font: 400 16px/1.5 DM, Arial, sans-serif;
+  resize: vertical;
+}
+#gameForm ::placeholder,
+#gameForm p {
+  color: var(--muted);
+}
+#gameForm #formError,
+#voteError {
+  color: #ffbbaa;
+}
+#formError:empty,
+#formCheck:empty,
+#voteError:empty,
+#voteWidget:empty {
+  display: none;
+}
+#githubFallback {
+  color: var(--sky);
+}
+#sendRequest {
+  margin-left: auto;
+}
+#sendRequest:disabled {
+  cursor: wait;
+}
+#submitted {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  #gameForm,
+  #submitted,
+  #voteWidget,
+  #voteError {
+    padding: 0 16px 16px;
+  }
+  #sendRequest {
+    width: 100%;
+  }
 }
 dialog {
   width: min(760px, 94%);
@@ -792,6 +950,9 @@ li::marker {
   }
 }
 @media (max-width: 1150px) {
+  #newRequest {
+    display: none;
+  }
   #projects {
     border-bottom: 1px solid var(--edge);
   }
@@ -943,6 +1104,19 @@ li::marker {
     padding: 24px 0 16px;
     gap: 16px 8px;
   }
+  #requestGame {
+    margin: 0;
+    width: 100%;
+  }
+  #requestList li {
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    font-size: 16px;
+  }
+  #requestList li div {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
   .options {
     width: 100%;
     margin: 0;
@@ -1044,5 +1218,10 @@ li::marker {
   }
   nav {
     gap: 12px;
+  }
+}
+@media (max-width: 350px) {
+  .brand svg {
+    display: none;
   }
 }

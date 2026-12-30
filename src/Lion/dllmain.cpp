@@ -8,6 +8,7 @@
 #include "MeterLayout.h"
 #include "SelectionArt.h"
 #include "PauseLayout.h"
+#include "FighterBounds.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -26,6 +27,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     if (!success || !data || _ReturnAddress() != g_base + 0x39BDC77) return success;
     static thread_local NativeDisplay::WindowMonitor monitor;
     monitor.report(window, Log);
+    MovementSettings::Poll(window);
     if (IsIconic(window)) return success;
     RECT client{};
     if (!GetClientRect(window, &client) || client.right != data->full.right ||
@@ -38,6 +40,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     NativeDisplay::Frame frame{};
     frame.client = { 0, 0, double(client.right), double(client.bottom) };
     frame.viewport = { double(after.left), double(after.top), after.width(), after.height() };
+    FighterBounds::Update(static_cast<BYTE*>(player), changed ? client.right : 0, client.bottom);
     Meters::Fit(static_cast<BYTE*>(player), frame);
     Selection::Fit(static_cast<BYTE*>(player), frame, SelectionArt::Fit);
     PauseLayout::Fit(static_cast<BYTE*>(player), frame);
@@ -248,6 +251,7 @@ static DWORD WINAPI Start(void* module)
                 ReadableImageRange(0xAFA0800, 16);
         }, Log);
     }
+    MovementSettings::Init(static_cast<HMODULE>(module));
     if (!InstallFeature("Fighter and stage framing", {
         Require(unwind), Require(entry), Require(callback), Require("LocalPlayer layout", layout),
         NativeChange{ "Projection callback", true, nullptr, Install, Remove }

@@ -1,0 +1,14 @@
+{
+  "name": "ultrawide-requests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "local": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "migrate:local": "wrangler d1 migrations apply DB --local"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0"
+  }
+}
