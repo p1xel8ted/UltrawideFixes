@@ -79,7 +79,8 @@ def guarded_mvci(root):
 
 def checked_build(project, bits):
     output = run("pwsh", "-NoProfile", "-File", project / "build.ps1")
-    for check in ("Native loader checks", "Native call destination checks", "Native graphics diagnostics", "Native log recovery"):
+    for check in ("Native loader checks", "Native call destination checks", "Native graphics diagnostics",
+                  "Native viewport restoration", "Native menu resize", "Native log recovery"):
         assert output.count(f"{check} passed") == 1, check
         assert f"{check} passed ({bits}-bit)" in output, check
     return output

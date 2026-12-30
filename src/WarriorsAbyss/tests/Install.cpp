@@ -7,6 +7,7 @@
 #include <new>
 #include <string>
 #include "../dllmain.cpp"
+#include <wrl/client.h>
 
 static Target* const entries[] = {
     &Logos, &SlotWidth, &SlotHeight, &IsUltrawide, &Place, &PictureFade, &StartFade,
@@ -462,9 +463,8 @@ struct GlowRecorder
 
     void RSGetViewports(UINT* capacity, D3D11_VIEWPORT* area)
     {
-        assert(*capacity == 1);
-        *area = areas[0];
-        *capacity = active;
+        if (*capacity > active) *capacity = active;
+        std::copy_n(areas, *capacity, area);
     }
 
     void RSSetViewports(UINT size, const D3D11_VIEWPORT* area)
@@ -524,6 +524,43 @@ static void CheckGlow()
     puts("Warriors glow adverse: non-glow, zero height, two viewports and new 16:9 context forwarded once without writes; fresh 3240 -> 3888 at x=-304 and restored: PASS");
 }
 
+// Exercise the runtime's viewport count and restore semantics without a window or GPU.
+static void CheckGlowDevice()
+{
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+    HRESULT result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
+        D3D11_SDK_VERSION, &device, nullptr, &context);
+    assert(SUCCEEDED(result));
+    const D3D11_VIEWPORT areas[] = {
+        { 10, 21, 3200, 1000, 0.125f, 0.875f },
+        { 17, 33, 640, 480, 0.25f, 0.75f },
+        { 42, 18, 320, 240, 0, 1 }
+    };
+    for (UINT count = 0; count <= _countof(areas); ++count)
+    {
+        context->RSSetViewports(count, areas);
+        auto check = [&](bool during) {
+            D3D11_VIEWPORT seen[_countof(areas)];
+            UINT size = _countof(seen);
+            context->RSGetViewports(&size, seen);
+            assert(size == count);
+            if (during && count == 1)
+            {
+                assert(seen[0].Width == 4096 && seen[0].TopLeftX == -438);
+            }
+            else
+                assert(memcmp(areas, seen, count * sizeof(areas[0])) == 0);
+        };
+        int draws = 0;
+        auto draw = [&](ID3D11DeviceContext*, UINT, UINT, INT) { ++draws; check(true); };
+        DrawListed(context.Get(), 56, 37, -9, [](ID3D11DeviceContext*) { return true; }, draw);
+        assert(draws == 1);
+        check(false);
+    }
+    puts("Warriors glow D3D11 WARP: zero, one, two and three viewports preserved: PASS");
+}
+
 int main()
 {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -557,4 +594,5 @@ int main()
     CheckGraphics(false);
     CheckGraphics(true);
     CheckGlow();
+    CheckGlowDevice();
 }

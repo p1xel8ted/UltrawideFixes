@@ -7,17 +7,19 @@ namespace NativeGraphics
     template<class Viewport, class Context, class Adjust, class Draw>
     inline void DrawWithViewport(Context* context, Adjust adjust, Draw draw)
     {
-        Viewport original;
-        UINT count = 1;
-        context->RSGetViewports(&count, &original);
+        // D3D11 can report only as many viewports as fit in the buffer.
+        // Two slots distinguish exactly one from any larger set in one call.
+        Viewport current[2];
+        UINT count = 2;
+        context->RSGetViewports(&count, current);
         if (count == 1)
         {
-            Viewport temporary = original;
+            Viewport temporary = current[0];
             if (adjust(temporary))
             {
                 context->RSSetViewports(1, &temporary);
                 draw();
-                context->RSSetViewports(1, &original);
+                context->RSSetViewports(1, current);
                 return;
             }
         }

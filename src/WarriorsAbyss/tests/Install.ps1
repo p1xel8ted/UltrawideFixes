@@ -9,7 +9,7 @@ $savedPath = $env:Path
 try {
     $env:Path = "$installer;$savedPath"
     $setup = '"{0}\VC\Auxiliary\Build\vcvars64.bat" >nul' -f $vs
-    cmd.exe /d /c "$setup && ml64 /nologo /c `"$PSScriptRoot\..\SlotSize.asm`" && cl /nologo /EHsc /W3 /UNDEBUG `"$PSScriptRoot\Install.cpp`" SlotSize.obj /link user32.lib advapi32.lib version.lib"
+    cmd.exe /d /c "$setup && ml64 /nologo /c `"$PSScriptRoot\..\SlotSize.asm`" && cl /nologo /EHsc /W3 /UNDEBUG `"$PSScriptRoot\Install.cpp`" SlotSize.obj /link user32.lib advapi32.lib version.lib d3d11.lib"
     if ($LASTEXITCODE) { throw 'Installation fixture build failed' }
     & .\Install.exe
     if ($LASTEXITCODE) { throw 'Installation fixture failed' }

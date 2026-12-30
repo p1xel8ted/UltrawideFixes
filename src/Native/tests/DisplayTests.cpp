@@ -110,7 +110,7 @@ static void resizeMenu()
             check(frame.inputReference, item.x, item.y);
         }
     }
-    std::puts("PASS wide to tall menu draw and input (fit and span)");
+    std::printf("Native menu resize passed (%zu-bit)\n", sizeof(void*) * 8);
 }
 
 static void geometry()

@@ -26,9 +26,8 @@ static void CheckViewport(UINT active, bool adjust)
         int current, writes;
         void RSGetViewports(UINT* capacity, int* value)
         {
-            assert(*capacity == 1);
-            *capacity = count;
-            if (count) *value = current;
+            if (*capacity > count) *capacity = count;
+            for (UINT i = 0; i < *capacity; ++i) value[i] = current;
         }
         void RSSetViewports(UINT size, const int* value)
         {
@@ -59,7 +58,8 @@ int main()
     CheckViewport(1, false);
     CheckViewport(0, true);
     CheckViewport(2, true);
-    puts("Native viewport: one draw and restore, declined, empty and multiple viewports unchanged: PASS");
+    CheckViewport(3, true);
+    printf("Native viewport restoration passed (%zu-bit)\n", sizeof(void*) * 8);
     assert(!StartLog(nullptr));
     NativeGraphics::Stage device("Device"), context("Context");
     Check(device, DXGI_ERROR_UNSUPPORTED); // No log available yet.
