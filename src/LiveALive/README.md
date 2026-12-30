@@ -28,7 +28,7 @@ On Auto, the HUD uses the available width. Fighter selection and tutorial prompt
 
 The same FOV setting applies while the field camera follows the player and during normal battle turns. The game keeps its own field of view for event cameras, scripted attacks and the main menu. The multiplier resumes when the gameplay camera returns.
 
-Several battlefields now show more of their surroundings, including Namkiat's steps, the riverbank, the snow around Tula Han's ring and the Near Future skyline. The scenery also continues beyond the original view in Public Park and the Imperial China opening. These additions have no collision and leave the battle grid and walking routes unchanged.
+Several battlefields now show more of their surroundings, including Namkiat's steps, the riverbank, the snow around Tula Han's ring and the Near Future skyline. The scenery also continues beyond the original view in Public Park, in the Imperial China opening and along the approach to Ode Castle. These additions have no collision and leave the battle grid and walking routes unchanged.
 
 Some sets still have visible edges at extreme fields of view. Indoor stages and deliberately dark backgrounds keep their original framing.
 

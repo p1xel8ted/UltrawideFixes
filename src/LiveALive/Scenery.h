@@ -4,6 +4,165 @@
 // The following rows place the new pieces in world space with the same rotation unless mirrored.
 static const char* Plan(Set& set, BYTE* level)
 {
+    if (Named(level, "07Bakuma_000OdeCastle01_Env_Far_opt"))
+    {
+        // The sloping face ends just beyond the last lattice window.
+        for (int i = 0; i < 8; ++i)
+            set.AddTiles("SM_PlaneVt", "SM_Cmn_Plane_PivotEdge", "MI_Bakuma_OdeCastle01_StoneWallTileA2_Opt",
+                { 1653, -233.762f, -600.001f, 11.625f, 3.625f, 1 },
+                { { 1653, -1396.f - 1200*i, -600, 12, 3.625f, 1 } });
+
+        // Groups of elms break up the long stretches of wall and follow the water's edge.
+        auto elm = [&](float x, float y, float z, float s)
+        {
+            set.AddTiles("SM_TR_TreeTrunkTallB33", "SM_TR_TreeTrunkTallC", "MI_American_ElmBranches_editB_02_Opt",
+                { 1669.851f, -918.898f, -692.603f, 1.52f, 1.615f, .56f },
+                { { x, y, z, 1.52f*s, 1.615f*s, .8f*s } });
+            set.AddTiles("SM_TR_TreeLeafGpA902", "SM_TR_TreeLeafGpA_Opt", "MI_Bakuma_OdeCastle01_TreeBkGum_Leaf01_resize17",
+                { 2130.622f, 1362.755f, -461.266f, .4f, .425f, .35f },
+                { { x, y, z+265*s, .85f*s, .91f*s, .64f*s },
+                  { x+35*s, y-135*s, z+192*s, .65f*s, -.8f*s, .6f*s },
+                  { x+40*s, y+120*s, z+170*s, .73f*s, .77f*s, .55f*s },
+                  { x+95*s, y-34*s, z+157*s, .74f*s, -.92f*s, .46f*s } });
+        };
+        elm(1590, -1590, -566, 1.15f);
+        elm(1610, -2070, -580, 1.72f);
+        elm(1660, -2380, -570, 1.23f);
+        elm(1630, -3630, -585, 1.89f);
+        elm(1600, -4050, -620, 1.35f);
+        elm(1630, -5290, -595, 1.38f);
+        elm(1600, -5800, -600, 1.93f);
+        elm(1620, -6340, -620, 1.54f);
+        elm(1610, -8070, -630, 1.78f);
+        elm(1620, -8520, -615, 1.6f);
+        elm(2040, 2760, -550, 1.21f);
+        elm(2010, 3080, -565, 1.55f);
+        elm(1930, 3550, -635, 1.12f);
+        elm(2010, 4950, -580, 1.71f);
+        elm(2020, 5380, -575, 1.34f);
+        elm(1900, 6940, -650, 1.78f);
+        elm(1910, 7520, -630, 1.32f);
+        elm(1870, 9200, -620, 1.86f);
+
+        // Set the far trunks behind the parapets. The wall conceals the roots even
+        // when the camera looks down over the gate at maximum FOV.
+        elm(-820, -1760, 62, 1.45f);
+        elm(-740, -2070, 48, 1.18f);
+        elm(-790, -3700, 28, 1.44f);
+        elm(-750, -5240, 75, 1.55f);
+        elm(-1120, 3550, -166, 1.48f);
+        elm(-1150, 4130, -166, 1.47f);
+        elm(-1150, 5740, -135, 1.67f);
+        elm(-1100, 7400, -185, 1.43f);
+
+        // Keep the thin strands separate from the cloud bank around the moon.
+        set.AddTiles("SM_cloudPlane28", "SM_cloudPlane12", "MI_Bakuma_RTOC_CloudPlane_Far",
+            { -116991.477f, -18290.895f, 14694.434f, 50, 50, 50 },
+            { { -128000, 43600, 13800, 69, -78, 45 }, { -126000, 89800, 15500, 74, 96, 48 },
+              { -127000, -41000, 13450, 68, -81, 45 }, { -134000, -87200, 13600, 76, 89, 55 } });
+        set.AddTiles("SM_cloudPlane19", "SM_cloudPlane12", "MI_Bakuma_RTOC_CloudPlaneA",
+            { -121841.469f, 23839.203f, 17344.434f, 35.875f, 35.875f, 35.875f },
+            { { -126000, 62800, 11900, 45, -49, 31 }, { -130000, -64000, 17800, 53, -60, 47 } });
+        return "Ode Castle rampart and clouds";
+    }
+    if (Named(level, "07Bakuma_000OdeCastle01_Env_opt"))
+    {
+        // The moat lies between the approach and the far bank. The walkable path drops below
+        // water level near the lantern, so keep the foreground water outside the path.
+        set.AddTiles("Plane360", "Plane", "MI_Bakuma_OdeCastle01_LakeA",
+            { 227, 2293, -700, 20, 40, 1 },
+            { { 227, 6293, -700, 20, 40, 1 }, { 227, 10293, -700, 20, 40, 1 },
+              { 227, 14293, -700, 20, 40, 1 }, { -1773, 6300, -700, 20, 80, 1 },
+              { 1547, 7150, -700, 6.4f, 114, 1 }, { 6500, 0, -1020, 105, 260, 1 } });
+        // The left end of the original bank turns away from the camera at the waterfall.
+        set.AddTiles("SM_LucretiaForest_CliffA156", "SM_LucretiaForest_CliffA", "MI_Bakuma_OdeCastle01_CliffA2_Opt",
+            { 2298.886f, 1367.667f, -1015, 7.125f, 1.625f, 4.625f },
+            { { 2225, 2740, -1030, 8.7f, 1.95f, 4.9f }, { 2110, 3800, -1025, 8.7f, 1.8f, 4.3f },
+              { 2230, 4860, -1030, 8.7f, 2, 5.2f }, { 2140, 5920, -1040, 8.7f, 1.85f, 4.4f },
+              { 2170, 6950, -1100, 8.7f, 2, 5.3f }, { 2080, 7990, -1080, 8.7f, 2, 5 },
+              { 2020, 9090, -1120, 8.7f, 2, 5.1f }, { 2100, 10190, -1000, 8.7f, 2, 4.2f },
+              { 1670, -1850, -1030, 8.7f, 1.9f, 4.5f }, { 1800, -2850, -1100, 8.7f, 2, 5.1f },
+              { 1750, -3880, -1090, 8.7f, 2, 4.7f }, { 1730, -4950, -1000, 8.7f, 2, 4 },
+              { 1640, -6030, -1050, 8.7f, 2, 4.2f }, { 1760, -7090, -1050, 8.7f, 2, 4.7f },
+              { 1740, -8140, -1000, 8.7f, 2, 4.1f }, { 1640, -9200, -1000, 8.7f, 2, 4.3f },
+              { 1740, -10250, -1000, 8.7f, 2, 4.1f } });
+        auto stone = [&](float x, float y, float z, int spans, float width = 1300)
+        {
+            for (int i = 0; i < spans; ++i)
+                set.AddTiles("SM_PlaneVt152", "SM_Cmn_Plane_PivotEdge", "MI_Bakuma_OdeCastle01_StoneWallTileA_Opt",
+                    { -485, 1350, -250, 2, 6.5f, 1 },
+                    { { x, y + width*i, z, width/100, (z + 1210)/100, 1 } });
+        };
+        stone(-820, 3170, -99, 8);
+        stone(-485, -13070, 155, 9);
+        // The original stonework includes a bridge. Support the distant roofs with plain
+        // retaining walls instead, stepping down towards the ends of the moat.
+        stone(-2340, 3340, 295, 5);
+        stone(-2340, 9840, 445, 4);
+        stone(-1980, -15150, 285, 7, 1950);
+        stone(-4520, 4100, 590, 8, 1950);
+        stone(-4440, -18100, 560, 8, 1950);
+        stone(-2000, 15600, 80, 3, 1750);
+        stone(-1990, -19750, 100, 3, 1750);
+
+        // The cap on each lower wall marks the terrace where the trees and galleries sit.
+        set.AddTiles("SM_Bakuma_OdeCastle_StoneBoardA34", "SM_Bakuma_OdeCastle_StoneBoardA", "MI_Bakuma_OdeCastle01_StoneStairA_Opt",
+            { -1997.049f, -349.479f, 90, 1, .7f, 1.3f },
+            { { -845, 3170, -136, 6, 2.6f, 2.5f }, { -845, 4370, -136, 6, 2.6f, 2.5f },
+              { -845, 5570, -136, 6, 2.6f, 2.5f }, { -845, 6770, -136, 7, 2.6f, 2.5f },
+              { -510, -5670, 118, 7, 2.6f, 2.5f }, { -510, -4270, 118, 7, 2.6f, 2.5f },
+              { -510, -2870, 118, 7.5f, 2.6f, 2.5f } });
+
+        // Small outcrops in the moat at the foot of each bank.
+        set.AddTiles("SM_Genshi_Cave_StoneGpA90", "SM_Genshi_Cave_StoneGpA", "MI_Bakuma_OdeCastle_Cave_StoneGpA_Opt",
+            { -2774.574f, -439.172f, 85.939f, 1.625f, 1.5f, 1.25f },
+            { { 2520, 2930, -1080, 4, 6, 4.5f }, { 2680, 3480, -1050, -4, 5, 2.6f },
+              { 2440, 5580, -1120, 7, 7.5f, 6 }, { 2390, 7980, -1060, 3, -7, 4 },
+              { 2080, -2050, -1060, -4, 5, 3.2f }, { 1970, -4030, -1080, 6, 7, 5.5f },
+              { 2240, -4770, -1080, 5, -6, 3.4f }, { 2110, -6800, -1050, -4, 6, 4.2f } });
+
+        // Timber galleries above the right bank. The roof overhang hides the joins.
+        auto wing = [&](float y, float top, float width, float x = 1451, float foot = -303)
+        {
+            const float height = (top - foot + 2)/200;
+            set.AddTiles("SM_Bakuma_OdeCastle_HallWallA124", "SM_Bakuma_OdeCastle_HallWallA", "MI_Bakuma_OdeCastle_HallWallA_Opt",
+                { 0, 150, 0, 1, 1, 1 },
+                { { x, y-width, foot, width/200, 1, height }, { x, y-width/2, foot, width/200, 1, height } });
+            set.AddTiles("SM_Bakuma_OdeCastle_RoofGrpSmallA50", "SM_Bakuma_OdeCastle_RoofGrpSmallA", "MI_Bakuma_OdeCastle01_HallRoofA_Opt",
+                { -6049.189f, 2429.75f, 910, 1, 1, 1 },
+                { { x, y-width/2, top-12, (width+16)/700, 1, .94f } }, false, 2);
+        };
+        wing(-1415, -40, 600);
+        wing(-2015, -100, 760);
+        wing(-2775, 25, 550);
+        wing(-3325, -70, 640);
+        wing(-3965, -120, 820);
+        wing(-4785, -50, 690);
+        wing(-5475, 30, 570);
+        wing(-6045, -95, 850);
+        wing(-6895, -95, 760);
+        wing(-7655, -30, 540);
+        wing(-8195, -110, 800);
+        wing(-8995, 0, 675);
+        wing(-9670, -125, 780);
+        wing(-10450, -50, 700);
+
+        wing(4970, 85, 740, -820, -102);
+        wing(5620, 145, 650, -820, -102);
+        wing(8010, 60, 760, -820, -102);
+        wing(-2490, 350, 760, -485, 152);
+        wing(-3250, 310, 640, -485, 152);
+
+        set.AddTiles("SM_MERGED_OdeCastle08", "SM_MERGED_OdeCastle08", "MI_Bakuma_OdeCastle01_KawaraTileA_Mip_Opt",
+            { 0, 0, 0, 1, 1, 1 },
+            { { -420, -6110, -40, 1, -1, 1 }, { 0, 9198, -4, 1, -1, 1 },
+              { -1500, -11000, -200, 1, 1, 1 }, { -2800, 5250, -70, 1, -1, 1 } }, false, 10);
+        set.AddTiles("SM_MERGED_OdeCastle03", "SM_MERGED_OdeCastle03", "MI_Bakuma_OdeCastle01_HallRoofA_Mip_Opt",
+            { 0, 0, 0, 1, 1, 1 },
+            { { 0, -7367, -4, 1, -1, 1 }, { 0, 9198, -4, 1, -1, 1 },
+              { -1600, -12500, -300, 1, -1, 1 }, { -1800, 16600, -320, 1, 1, 1 } }, false, 11);
+        return "Ode Castle approach";
+    }
     if (Named(level, "00Chusei_000Lucretia00_Battle_Env"))
     {
         static constexpr std::initializer_list<Shape> extraSM_Cmn_Plane_PivotEdge =
