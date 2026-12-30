@@ -2,6 +2,7 @@ from importlib.util import find_spec
 from io import BytesIO
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -160,6 +161,56 @@ class CatalogTests(unittest.TestCase):
             fetch.assert_called_with("releases/123/assets")
 
 
+class GameRequestTests(unittest.TestCase):
+    @staticmethod
+    def issue(number, title, votes, *labels):
+        return dict(number=number, title=title, state="open", labels=[{"name": label} for label in labels],
+                    reactions={"+1": votes, "heart": 9}, body="User details", user={"login": "someone"})
+
+    @patch("generate.subprocess.check_output")
+    def test_all_pages_rank_only_open_requests_by_issue_thumbs_up(self, fetch):
+        rows = [
+            self.issue(1, "[Broforce] Request", 1, "request"),
+            self.issue(2, "Arkham Horror fix request", 3, "request", "Planned"),
+            self.issue(3, "Bug", 10, "bug"),
+            dict(self.issue(4, "PR", 12, "request"), pull_request={}),
+            dict(self.issue(5, "Closed", 44, "request"), state="closed"),
+            self.issue(6, "[Game request] 新作 & <Game>", 4, "Request", "planned", "in progress"),
+            self.issue(7, "Regular title", 3, "request", "declined"),
+        ]
+        fetch.return_value = json.dumps([rows[:4], rows[4:]]).encode()
+        self.assertEqual(generate.game_requests(), [
+            dict(number=6, name="新作 & <Game>", votes=4, status="In progress"),
+            dict(number=2, name="Arkham Horror", votes=3, status="Planned"),
+            dict(number=7, name="Regular title", votes=3, status="Declined"),
+            dict(number=1, name="Broforce", votes=1, status="Requested"),
+        ])
+        command, = fetch.call_args.args
+        self.assertIn("--paginate", command)
+        self.assertIn("--slurp", command)
+        self.assertIn("/issues?per_page=100&state=open&labels=request", command[-1])
+
+    def test_existing_labels_can_decline_requests(self):
+        for label in ("wontfix", "unable to fix"):
+            issue = self.issue(1, "Title", 0, "request", "planned", label)
+            self.assertEqual(generate.build_requests([issue])[0]["status"], "Declined")
+
+    def test_empty_title_uses_the_issue_number(self):
+        issue = self.issue(45, "[Game request] ", 0, "request")
+        self.assertEqual(generate.build_requests([issue])[0]["name"], "Request #45")
+
+    @patch("sys.stderr")
+    @patch.object(generate, "github_pages")
+    def test_empty_list_is_distinct_from_failed_lookup(self, fetch, stderr):
+        fetch.return_value = []
+        self.assertEqual(generate.game_requests(), [])
+        fetch.return_value = [{}]
+        self.assertIsNone(generate.game_requests())
+        fetch.side_effect = subprocess.CalledProcessError(1, "gh")
+        self.assertIsNone(generate.game_requests())
+        self.assertTrue(stderr.write.called)
+
+
 @unittest.skipUnless(find_spec("PIL"), "Steam artwork checks use Pillow on the release machine")
 class SteamArtworkTests(unittest.TestCase):
     @staticmethod
@@ -280,6 +331,7 @@ class SyncTests(unittest.TestCase):
         with patch.object(generate, "CATALOG", catalog), patch.object(generate, "README", readme), \
                 patch.object(generate, "HISTORY", history), \
                 patch.object(generate, "releases", return_value=[self.row]), patch("builtins.print"), \
+                patch.object(generate, "github_pages", return_value=[]) as requests, \
                 patch.object(generate, "pinned_projects", return_value=[]) as pins:
             with patch("sys.argv", build + ["--defer-pending"]):
                 generate.main()
@@ -288,9 +340,12 @@ class SyncTests(unittest.TestCase):
                 generate.main()
             self.assertEqual(generate.read_json(catalog), [game()])
             pins.assert_not_called()
+            requests.assert_not_called()
             with patch("sys.argv", build):
                 generate.main()
             pins.assert_called_once_with()
+            requests.assert_called_once_with("issues", state="open", labels="request")
+            self.assertEqual(generate.read_json(output / "requests.json"), [])
             self.assertNotIn("<!-- pinned projects -->", (output / "index.html").read_text(encoding="utf-8"))
             payload = (output / "games.js").read_text(encoding="utf-8")
             entry, = json.loads(payload.removeprefix("const games = ").strip().removesuffix(";"))

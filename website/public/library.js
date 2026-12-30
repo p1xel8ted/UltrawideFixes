@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const paths = {
   bookmark: "M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4Z",
+  thumb: "M7 10H3v11h4zm0 0 5-8a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2.5l-2 8A2 2 0 0 1 17 21H7",
   heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1A5.5 5.5 0 1 0 3.2 12L12 21l8.8-9a5.5 5.5 0 0 0 0-7.4Z",
   github:
     "M9 22v-3c-3 .9-4 .1-5-2m11 5v-3.5c0-1-.3-1.6-.9-2.2 3.3-.4 6.9-1.6 6.9-7 0-1.3-.5-2.5-1.4-3.4.2-1.1.2-2.4-.3-3.6-1.2-.2-2.8.5-4 1.3a13 13 0 0 0-6.6 0c-1.2-.8-2.8-1.5-4-1.3-.5 1.2-.5 2.5-.3 3.6A5 5 0 0 0 3 9.3c0 5.4 3.6 6.6 6.9 7-.6.6-.9 1.2-.9 2.2V22",
@@ -31,13 +32,14 @@ const normalize = (value) =>
     .replace(/[^\p{L}\p{N}]/gu, "");
 const pressed = (button, active) => button.setAttribute("aria-pressed", active);
 const saved = new Set();
-let onlySaved = false;
+let view = "all";
+let requests;
 let lastHero;
 let current;
 let position = 0;
 
-// Keep the icons in the card template so each new card only needs its content.
-for (const root of [document, $("card").content]) {
+// Prepare icons once before cloning the templates.
+for (const root of [document, $("card").content, $("requestRow").content]) {
   for (const icon of root.querySelectorAll("[data-i]")) {
     const key = icon.dataset.i;
     const size = { search: 22, download: 15, external: 15 }[key] || 18;
@@ -115,7 +117,7 @@ function setBookmark(button, game) {
     $("total").textContent = saved.size || "";
     pressed(button, saved.has(game.name));
     pressed(cards.get(game).querySelector(".mark"), saved.has(game.name));
-    if (onlySaved && !modal.open) refreshSaved();
+    if (view === "saved" && !modal.open) refreshSaved();
   };
 }
 
@@ -154,22 +156,96 @@ const orderBy = {
   newest: (a, b) => b.updated.localeCompare(a.updated),
 };
 
+function requestRow(request) {
+  const row = $("requestRow").content.firstElementChild.cloneNode(true);
+  row.querySelector("bdi").textContent = request.name;
+  row.querySelector("small").textContent = request.status;
+  const votes = request.votes.toLocaleString("en-US");
+  row.querySelector(".votes span").textContent = votes;
+  row.querySelector(".votes").setAttribute("aria-label", votes + (request.votes === 1 ? " vote" : " votes"));
+  const link = row.querySelector("a");
+  const action = request.status === "Declined" ? "View on GitHub" : "Vote on GitHub";
+  link.href = "https://github.com/p1xel8ted/UltrawideFixes/issues/" + request.number;
+  link.querySelector("span").textContent = action;
+  link.setAttribute("aria-label", action + " for " + request.name);
+  return row;
+}
+
+async function loadRequests() {
+  try {
+    const response = await fetch("requests.json");
+    const data = response.ok ? await response.json() : null;
+    requests = Array.isArray(data) ? data : null;
+  } catch {
+    requests = null;
+  }
+  if (view === "requests" || !$("empty").hidden) draw();
+}
+
+function requestURL(term) {
+  const url = new URL($("newRequest").href);
+  if (term && query.value.length <= 200) url.searchParams.set("title", "[Game request] " + query.value.trim());
+  return url.href;
+}
+
+function drawRequests(term, matches) {
+  const existing = term && games.find((game) => normalize(game.name) === term || normalize(game.tag) === term);
+  const duplicate = matches.some((request) => normalize(request.name) === term);
+  $("heading").textContent = view === "requests" ? "Requested games" : "Matching requests";
+  $("count").textContent = requests ? matches.length : "";
+  $("requestPanel").hidden = false;
+  $("requestGame").href = requestURL(term);
+  $("requestGame").hidden = !!existing || duplicate;
+  $("existingGame").hidden = !existing;
+  $("existingGame").onclick = existing ? () => details(existing) : null;
+  $("openRequests").hidden = requests !== null;
+  $("requestList").replaceChildren(...matches.map(requestRow));
+
+  let message = "To vote, add a thumbs-up to the original GitHub post. Vote counts refresh every six hours.";
+  if (existing) message = "This game is already in the library.";
+  else if (requests === undefined) message = "Loading requests…";
+  else if (requests === null) message = "The request list is unavailable.";
+  else if (!matches.length) message = term
+    ? "No matching requests."
+    : "No open requests yet. Sign in to GitHub to request an ultrawide fix.";
+  $("requestMessage").textContent = message;
+}
+
 function draw() {
   const term = normalize(query.value);
-  const compare = orderBy[$("order").value];
-  const matches = games.filter(
+  const onlySaved = view === "saved";
+  const matches = view === "requests" ? [] : games.filter(
     (game) =>
       (!onlySaved || saved.has(game.name)) &&
       (!term || normalize(game.name).includes(term) || normalize(game.tag).includes(term)),
   );
+  const compare = orderBy[$("order").value];
   matches.sort((a, b) => compare(a, b) || orderBy.name(a, b));
-  $("heading").textContent = onlySaved ? "Saved games" : term ? "Search results" : "Game library";
-  $("count").textContent = matches.length;
   $("total").textContent = saved.size || "";
   $("clear").hidden = !query.value;
   document.querySelector("kbd").hidden = !!query.value;
   catalog.replaceChildren(...matches.map((game) => cards.get(game)));
-  $("empty").hidden = matches.length > 0;
+  $("options").hidden = !matches.length;
+  $("empty").hidden = true;
+  $("requestPanel").hidden = true;
+  $("requestGame").hidden = true;
+  $("newRequest").hidden = !matches.length;
+
+  // When the library has no fix, offer an existing request before suggesting a new one.
+  if (!onlySaved && !matches.length) {
+    const pending = requests?.filter((request) => normalize(request.name).includes(term)) || [];
+    if (view === "requests" || pending.length) {
+      drawRequests(term, pending);
+      return;
+    }
+  }
+
+  $("heading").textContent = onlySaved ? "Saved games" : term ? "Search results" : "Game library";
+  $("count").textContent = matches.length;
+  if (matches.length) return;
+  $("empty").hidden = false;
+  $("suggest").hidden = onlySaved;
+  $("suggest").href = requestURL(term);
   const none = onlySaved && !saved.size;
   $("empty").querySelector("h3").textContent = none ? "No saved games" : "No matching games";
   $("empty").querySelector("p").textContent = none
@@ -182,10 +258,11 @@ function refreshSaved() {
   (catalog.querySelector(".mark") || $("restore")).focus();
 }
 
-function mode(savedOnly) {
-  onlySaved = savedOnly;
-  pressed($("all"), !onlySaved);
-  pressed($("saved"), onlySaved);
+function mode() {
+  view = location.hash === "#requests" ? "requests" : location.hash === "#saved" ? "saved" : "all";
+  for (const id of ["all", "saved", "requests"]) pressed($(id), view === id);
+  query.placeholder = view === "requests" ? "Search requested games" : "Search for a game";
+  query.setAttribute("aria-label", query.placeholder);
   query.value = "";
   draw();
 }
@@ -194,7 +271,10 @@ query.oninput = draw;
 query.onkeydown = (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
-    catalog.querySelector(".game")?.focus();
+    const first = document.querySelector(
+      "#cards .game, #requestPanel:not([hidden]) :is(button, a):not([hidden]), #empty:not([hidden]) #suggest:not([hidden])",
+    );
+    (first || $("requestGame")).focus();
   }
 };
 $("clear").onclick = () => {
@@ -204,11 +284,21 @@ $("clear").onclick = () => {
 };
 $("order").onchange = draw;
 $("restore").onclick = () => {
-  mode(false);
+  $("all").click();
   query.focus();
 };
-$("all").onclick = () => mode(false);
-$("saved").onclick = () => mode(true);
+for (const id of ["all", "saved", "requests"]) {
+  $(id).onclick = () => {
+    if (view === id) mode();
+    else location.hash = id === "all" ? "" : id;
+  };
+}
+window.addEventListener("hashchange", mode);
+$("backToTop").onclick = (event) => {
+  event.preventDefault();
+  window.scrollTo(0, 0);
+  $(view).focus();
+};
 for (const toggle of document.querySelectorAll("#projects button[aria-controls]")) {
   toggle.onclick = () => {
     toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
@@ -273,7 +363,7 @@ $("before").onclick = () => show(-1);
 $("after").onclick = () => show(1);
 $("close").onclick = () => modal.close();
 modal.onclose = () => {
-  if (onlySaved && !saved.has(current.name)) refreshSaved();
+  if (view === "saved" && !saved.has(current.name)) refreshSaved();
 };
 modal.onclick = (event) => {
   if (event.target !== modal) return;
@@ -296,4 +386,5 @@ document.onkeydown = (event) => {
     query.focus();
   }
 };
-draw();
+mode();
+loadRequests();

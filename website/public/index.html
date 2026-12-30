@@ -39,8 +39,12 @@
             Saved
             <span id="total"></span>
           </button>
+          <button id="requests" aria-pressed="false">Requests</button>
         </nav>
         <div class="links">
+          <a id="newRequest" href="https://github.com/p1xel8ted/UltrawideFixes/issues/new?template=game-request.yml">
+            Request a game <i data-i="external"></i>
+          </a>
           <a href="https://github.com/p1xel8ted/UltrawideFixes" aria-label="GitHub">
             <i data-i="github"></i>
             <span>GitHub</span>
@@ -132,7 +136,10 @@
         <div class="toolbar">
           <h2 id="heading">Game library</h2>
           <span id="count" aria-live="polite"></span>
-          <div class="options">
+          <a class="control request-game" id="requestGame" hidden>
+            <i data-i="github"></i> Request a game <i data-i="external"></i>
+          </a>
+          <div class="options" id="options">
             <label class="control sort">
               <i data-i="sort"></i>
               <select id="order" aria-label="Sort games">
@@ -175,8 +182,31 @@
         <div id="empty" hidden>
           <h3></h3>
           <p></p>
-          <button class="control" id="restore">Show all games</button>
+          <div>
+            <button class="control" id="restore">Show all games</button>
+            <a class="control request-game" id="suggest" hidden>
+              <i data-i="github"></i> Request a game <i data-i="external"></i>
+            </a>
+          </div>
         </div>
+        <div id="requestPanel" hidden>
+          <p id="requestMessage" role="status"></p>
+          <button id="existingGame" class="control" aria-haspopup="dialog" hidden>View existing fix</button>
+          <a id="openRequests" href="https://github.com/p1xel8ted/UltrawideFixes/issues?q=is%3Aissue+is%3Aopen+label%3Arequest">
+            See open requests on GitHub <i data-i="external"></i>
+          </a>
+          <ol id="requestList" aria-label="Game requests by votes"></ol>
+        </div>
+        <template id="requestRow">
+          <li>
+            <span class="votes" role="img"><i data-i="thumb"></i><span></span></span>
+            <div>
+              <bdi></bdi>
+              <small></small>
+            </div>
+            <a class="control"><span></span> <i data-i="external"></i></a>
+          </li>
+        </template>
       </main>
       <footer>
         <span>The Ultra-Wide Collection by p1xel8ted</span>
@@ -184,7 +214,7 @@
         <a href="https://github.com/p1xel8ted/UltrawideFixes#credits">Credits</a>
         <a class="compact" href="https://github.com/p1xel8ted/UltrawideFixes">GitHub</a>
         <a class="compact" href="https://ko-fi.com/F2F2DI3WA" target="_blank" rel="noopener noreferrer">Ko-fi</a>
-        <a href="#top" target="_self">Back to top ↑</a>
+        <a id="backToTop" href="#top" target="_self">Back to top ↑</a>
         <p class="rights">
           All game artwork, screenshots, logos and trademarks belong to their respective owners. This
           project is not affiliated with or endorsed by any game developer or publisher.

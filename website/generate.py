@@ -10,7 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen
 
 from downloads import read_history, total_downloads, validate_history, write_badges
@@ -73,11 +73,49 @@ def validate(games):
             raise ValueError(f"Invalid current package IDs for {name}")
 
 
-def github_pages(endpoint):
+def github_pages(endpoint, **params):
+    query = urlencode({"per_page": 100, **params})
     command = ["gh", "api", "--hostname", "github.com", "--paginate", "--slurp",
-               f"repos/{REPOSITORY}/{endpoint}?per_page=100"]
+               f"repos/{REPOSITORY}/{endpoint}?{query}"]
     data = json.loads(subprocess.check_output(command, timeout=120))
     return [row for page in data for row in page]
+
+
+def game_requests():
+    try:
+        return build_requests(github_pages("issues", state="open", labels="request"))
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as exc:
+        # A failed lookup shouldn't delay a release. Distinguish it from an empty list.
+        print(f"::warning::Could not read game requests ({type(exc).__name__}).", file=sys.stderr)
+        return None
+
+
+def build_requests(issues):
+    requests = []
+    for issue in issues:
+        if "pull_request" in issue or issue["state"] != "open":
+            continue
+        labels = {label["name"].casefold() for label in issue["labels"]}
+        if "request" not in labels:
+            continue
+        status = "Requested"
+        if labels & {"declined", "wontfix", "unable to fix"}:
+            status = "Declined"
+        elif "in progress" in labels:
+            status = "In progress"
+        elif "planned" in labels:
+            status = "Planned"
+
+        number = issue["number"]
+        title = issue["title"].strip()
+        name = re.sub(r"^\[game request\]\s*", "", title, flags=re.I)
+        if name == title:
+            # Earlier requests used "[Game] Request" or "Game fix request".
+            legacy = re.fullmatch(r"\[(.+)\]\s+(?:request|feature suggestion)", title, re.I)
+            name = legacy[1] if legacy else re.sub(r"\s+fix request$", "", title, flags=re.I)
+        requests.append(dict(number=number, name=name.strip() or f"Request #{number}",
+                             votes=issue["reactions"]["+1"], status=status))
+    return sorted(requests, key=lambda r: (-r["votes"], r["number"]))
 
 
 def releases():
@@ -295,6 +333,7 @@ def main():
     write_badges(output, library)
     index = output / "index.html"
     write_changed(index, render_projects(index.read_text(encoding="utf-8"), pinned_projects()))
+    (output / "requests.json").write_text(json.dumps(game_requests(), ensure_ascii=False) + "\n", encoding="utf-8")
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))
     (output / "games.js").write_text(f"const games = {payload};\n", encoding="utf-8")
     print(f"Built {len(library)} games, {len(set(g['tag'] for g in library))} public releases")

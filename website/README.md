@@ -61,6 +61,27 @@ features and the public screenshots from release notes. Editing a release reques
 a fresh build from main. A refresh also runs every six hours and can be triggered
 with `gh workflow run collection.yml --ref main`.
 
+### Game requests
+
+The [Requests tab](https://p1xel8ted.github.io/#requests) lists open issues labelled
+`request`. The [game request form](../.github/ISSUE_TEMPLATE/game-request.yml)
+applies that label. Keep the game name in the issue title after `[Game request]`.
+The site shows the title without the prefix. Correct the title on GitHub if needed.
+
+Add `planned`, `in progress` or `declined` to show a decision. The existing
+`wontfix` and `unable to fix` labels also show as declined. Close the issue or
+remove `request` to take it off the list.
+
+The build writes only the game name, issue number, status and thumbs-up count
+to `requests.json`. Only reactions on the original issue count. Older issues win
+ties. Changes to requests trigger a rebuild. Votes update on the next build,
+including the scheduled refresh every six hours.
+
+For a local preview of requests, run `python -m http.server 8000 --bind 127.0.0.1 --directory website/_site`
+and open [the local Requests tab](http://127.0.0.1:8000/#requests).
+Opening the HTML directly may block loading JSON. If the list is unavailable,
+the tab links to GitHub instead.
+
 ### Header backgrounds
 
 The first `sync` for a new Steam game checks `library_hero.jpg` using the app ID
