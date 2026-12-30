@@ -20,6 +20,7 @@ const catalog = $("cards");
 const query = $("query");
 const modal = $("detail");
 const bookmarkKey = "uwf-bookmarks";
+const heroKey = "uwf-last-hero";
 const fallback = "assets/landscape.svg";
 const downloads = (game) => (game.approximate ? "≈" : "") + game.downloads.toLocaleString("en-US");
 const dateFormat = new Intl.DateTimeFormat("en-GB", { year: "numeric", month: "short", day: "numeric" });
@@ -31,6 +32,7 @@ const normalize = (value) =>
 const pressed = (button, active) => button.setAttribute("aria-pressed", active);
 const saved = new Set();
 let onlySaved = false;
+let lastHero;
 let current;
 let position = 0;
 
@@ -51,6 +53,7 @@ for (const root of [document, $("card").content]) {
 }
 
 try {
+  lastHero = localStorage.getItem(heroKey);
   const names = JSON.parse(localStorage.getItem(bookmarkKey) || "[]");
   if (Array.isArray(names)) {
     for (const game of games) if (names.includes(game.name)) saved.add(game.name);
@@ -69,18 +72,26 @@ function artwork(img, url, onFailure) {
   img.src = url || fallback;
 }
 
-const heroOrder = ["Replaced", "NineSols", "Kena", "HollowKnightSilkSong", "TheLastCampfire"];
 const featured = games.filter((game) => game.hero && !game.retired);
-const rank = (game) =>
-  heroOrder.indexOf(game.tag) < 0 ? heroOrder.length : heroOrder.indexOf(game.tag);
-featured.sort((a, b) => rank(a) - rank(b));
-let slide = 0;
+let slide = randomSlide();
+
+function randomSlide() {
+  const choices = featured.filter((game) => game.hero !== lastHero);
+  if (!choices.length) return 0;
+  const pick = choices[Math.floor(Math.random() * choices.length)];
+  return featured.indexOf(pick);
+}
 
 function hero(step) {
   if (!featured.length) return;
   slide = (slide + step + featured.length) % featured.length;
   const game = featured[slide];
   artwork($("back"), game.hero);
+  try {
+    localStorage.setItem(heroKey, game.hero);
+  } catch {
+    // The next visit can still pick a random image if storage is disabled.
+  }
   $("featured").querySelector("span").textContent = game.name;
   $("featured").onclick = () => details(game);
   $("prev").hidden = $("next").hidden = featured.length === 1;

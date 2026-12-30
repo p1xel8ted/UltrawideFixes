@@ -19,7 +19,7 @@ The default title comes from the GitHub release. Use `--name` if the display nam
 A Steam header in the release supplies its app ID. Otherwise use `--steam` with the
 verified app ID or `--cover` with a public HTTPS artwork URL. Missing images fall back
 to a local illustration. Set `"artwork": false` to omit remote images for a game.
-Use `"hero": true` for a featured Steam game and `"retired": "Reason"` for a retired fix.
+Use `"retired": "Reason"` for a retired fix.
 
 For an update or repack, run `python website/generate.py sync --run "$run"`.
 It checks the exact release, page, current packages and receipt before recording the
@@ -60,6 +60,14 @@ the newest current `01.` file. It extracts up to four short
 features and the public screenshots from release notes. Editing a release requests
 a fresh build from main. A refresh also runs every six hours and can be triggered
 with `gh workflow run collection.yml --ref main`.
+
+### Header backgrounds
+
+Set `"hero": true` in [games.json](games.json) after checking the Steam
+`library_hero.jpg` crop on desktop and mobile. The page picks a random
+background on each load and skips retired games. The arrows follow catalog
+order. When local storage is available, `uwf-last-hero` remembers the last
+image shown so the next visit starts with a different one.
 
 ### Download history
 

@@ -199,11 +199,12 @@ nav button[aria-pressed="true"]:after {
     linear-gradient(
       90deg,
       rgba(6, 10, 18, 0.94) 0%,
-      rgba(6, 10, 18, 0.75) 28%,
-      rgba(6, 10, 18, 0.1) 65%,
+      rgba(6, 10, 18, 0.75) 33%,
+      rgba(6, 10, 18, 0.5) 53%,
+      rgba(6, 10, 18, 0.1) 68%,
       transparent
     ),
-    linear-gradient(0deg, #080c14a8, transparent 32%);
+    linear-gradient(0deg, #080c14ca, transparent 32%);
 }
 .stage {
   display: flex;
