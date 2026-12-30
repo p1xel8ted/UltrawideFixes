@@ -149,7 +149,7 @@ namespace Arena
     struct Shape { float x, y, z, sx, sy, sz; };
     struct Set
     {
-        static constexpr int maxPieces = 80;
+        static constexpr int maxPieces = 160;
         BYTE* level;
         Objects actors;
         Functions fn;
