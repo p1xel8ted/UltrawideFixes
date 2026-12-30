@@ -238,12 +238,15 @@ static void ClassName(BYTE* object, char* name, size_t room)
 enum class MenuFit
 {
     Training,
+    Versus,
+    Arcade,
     CommandList,
     Controller,
     Centred,
     FullWidth,
     Hidden,
     CornerPanel,
+    Count,
 };
 
 static const char* const FullWidthMenus[] = { "WD_Fade_C", "WD_OnePoint_C", "WD_WindowBase_C" };
@@ -301,6 +304,8 @@ static MenuFit FitOf(BYTE* widget, const float* anchors)
     if (g_skipIntro && NameIn(name, IntroMenus, _countof(IntroMenus))) fit = MenuFit::Hidden;
     if (strncmp(name, "WD_BtnNavi", 10) == 0 || strcmp(name, "WD_KeyboardConf_C") == 0) fit = MenuFit::CornerPanel;
     if (strcmp(name, "WD_PauseMenu_Training_C") == 0) fit = MenuFit::Training;
+    if (strcmp(name, "WD_PauseMenu_Versus_C") == 0) fit = MenuFit::Versus;
+    if (strcmp(name, "WD_PauseMenu_Arcade_C") == 0) fit = MenuFit::Arcade;
     if (strcmp(name, "WD_CommandList_C") == 0) fit = MenuFit::CommandList;
     if (strcmp(name, "WD_KeyConfBranch_C") == 0) fit = MenuFit::Controller;
 
@@ -378,9 +383,9 @@ struct MenuInsetHistory
     } controls[N];
 };
 
-// In Training the game slides the options by one panel width. Carry them across the
+// The game slides the pause options by one panel width. Carry them across the
 // extra margin too, including the cursor whose position the game updates separately.
-static float TrainingSlide(BYTE* panelSlot, float side)
+static float PauseSlide(BYTE* panelSlot, float side)
 {
     const BYTE* panel = *(BYTE**)(panelSlot + 0x30);
     const float width = *(const float*)(panelSlot + 0x40); // LayoutData.Offsets.Right on a fixed-size slot
@@ -450,6 +455,8 @@ static bool PlaceMenuGroup(BYTE* widget, float side, const char* const (&names)[
     if (!canPlace && !previous) return false;
     BYTE* controls[N]{};
     bool complete = canPlace;
+    constexpr bool matchPause = fit == MenuFit::Versus || fit == MenuFit::Arcade;
+    bool backdrop = false;
     for (int i = 0; i < canvas.count; ++i)
     {
         BYTE* slot = canvas.slots[i];
@@ -457,6 +464,15 @@ static bool PlaceMenuGroup(BYTE* widget, float side, const char* const (&names)[
         if (!child) continue;
         char name[128];
         ObjectName(child, name, sizeof(name));
+        if (matchPause && !strcmp(name, "WD_PauseCommon"))
+        {
+            // The blur already stretches over its parent. Leave its slot alone.
+            const float full[] = { 0, 0, 0, 0, 0, 0, 1, 1 };
+            if (backdrop || !HasClass(child, "WD_PauseCommon_C") || memcmp(slot + 0x38, full, sizeof(full)))
+                complete = false;
+            backdrop = true;
+            continue;
+        }
         for (size_t j = 0; j < N; ++j)
         {
             if (strcmp(name, names[j]) != 0) continue;
@@ -464,6 +480,16 @@ static bool PlaceMenuGroup(BYTE* widget, float side, const char* const (&names)[
             {
                 const float* size = (const float*)(slot + 0x38);
                 if (!HasClass(child, "Image") || size[0] || size[1] || size[2] != 1920 || size[3] != 1080) continue;
+            }
+            else if (matchPause)
+            {
+                if (!HasClass(child, j == N - 1 ? "WD_OptionListCursor_C" : "CanvasPanel")) continue;
+                // The extra Versus panel has a generic name. Only centre the fixed 1920x1080 canvas.
+                if (fit == MenuFit::Versus && j == 1)
+                {
+                    const float* size = (const float*)(slot + 0x38);
+                    if (size[0] || size[1] || size[2] != 1920 || size[3] != 1080) continue;
+                }
             }
             else if (j == 0 && !HasClass(child, "CanvasPanel")) continue;
             const float* a = (const float*)(slot + offset);
@@ -479,6 +505,7 @@ static bool PlaceMenuGroup(BYTE* widget, float side, const char* const (&names)[
             if (!controls[j] || ours) controls[j] = slot;
         }
     }
+    if (matchPause && !backdrop) complete = false;
     for (BYTE* control : controls)
     {
         if (!control) complete = false;
@@ -496,8 +523,10 @@ static bool PlaceMenuGroup(BYTE* widget, float side, const char* const (&names)[
         restore.at = setter;
         memcpy(restore.entry, setter, sizeof(restore.entry));
     }
-    float target = complete ? side : 0;
-    if (fit == MenuFit::Training && target != 0) target = TrainingSlide(controls[0], target);
+    const float centre = complete ? side : 0;
+    const float fixed[] = { centre, 0, centre, 0 };
+    float target = centre;
+    if ((fit == MenuFit::Training || matchPause) && target != 0) target = PauseSlide(controls[0], target);
     float bounds[] = { target, 0, target, 0 };
     if (fit == MenuFit::Controller && target != 0)
     {
@@ -511,9 +540,11 @@ static bool PlaceMenuGroup(BYTE* widget, float side, const char* const (&names)[
     {
         BYTE* slot = controls[j];
         if (!slot) continue;
-        previous->controls[j] = { (uintptr_t)slot, (uintptr_t)*(BYTE**)(slot + 0x30), bounds[0], bounds[2] };
-        if (!memcmp(slot + offset, bounds, sizeof(bounds))) continue;
-        ((SetAnchorsFn)setter)(slot, bounds);
+        // Only the menu and cursor slide. The extra Versus canvas stays centred.
+        const float* placement = fit == MenuFit::Versus && j == 1 ? fixed : bounds;
+        previous->controls[j] = { (uintptr_t)slot, (uintptr_t)*(BYTE**)(slot + 0x30), placement[0], placement[2] };
+        if (!memcmp(slot + offset, placement, sizeof(bounds))) continue;
+        ((SetAnchorsFn)setter)(slot, placement);
     }
     return complete;
 }
@@ -522,6 +553,14 @@ static bool PlaceTrainingControls(BYTE* widget, float side)
 {
     static const char* const names[] = { "CanvasPanel_Menu0", "CanvasPanel_Sub", "WD_OptionListCursor" };
     return PlaceMenuGroup<MenuFit::Training>(widget, side, names);
+}
+
+static bool PlaceMatchControls(BYTE* widget, float side, MenuFit fit)
+{
+    static const char* const versus[] = { "CanvasPanel_Menu0", "CanvasPanel", "WD_OptionListCursor" };
+    static const char* const arcade[] = { "CanvasPanel_Menu0", "WD_OptionListCursor" };
+    return fit == MenuFit::Versus ? PlaceMenuGroup<MenuFit::Versus>(widget, side, versus)
+                                  : PlaceMenuGroup<MenuFit::Arcade>(widget, side, arcade);
 }
 
 static bool PlaceCommandControls(BYTE* widget, float side)
@@ -590,17 +629,20 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
         FitControllerBackground(widget, side);
         return anchors;
     }
-    if (fit == MenuFit::Training || fit == MenuFit::CommandList)
+    if (fit == MenuFit::Training || fit == MenuFit::Versus || fit == MenuFit::Arcade || fit == MenuFit::CommandList)
     {
-        bool training = fit == MenuFit::Training;
-        float inset = training ? side : MenuInset(width, height, true);
-        bool placed = training ? PlaceTrainingControls(widget, inset) : PlaceCommandControls(widget, inset);
+        float inset = fit == MenuFit::CommandList ? MenuInset(width, height, true) : side;
+        bool placed = fit == MenuFit::Training ? PlaceTrainingControls(widget, inset)
+                    : fit == MenuFit::CommandList ? PlaceCommandControls(widget, inset)
+                    : PlaceMatchControls(widget, inset, fit);
         struct Placement { float side = -1; bool worked = false; };
-        static Placement lastTraining, lastCommands;
-        auto& last = training ? lastTraining : lastCommands;
+        static Placement placements[static_cast<size_t>(MenuFit::Count)];
+        auto& last = placements[static_cast<size_t>(fit)];
         if (last.side != inset || last.worked != placed)
         {
-            Log("%s: %s, control inset %.3f", training ? "Training pause" : "Command List",
+            const char* label = fit == MenuFit::Training ? "Training pause" : fit == MenuFit::Versus ? "Versus pause"
+                              : fit == MenuFit::Arcade ? "Arcade pause" : "Command List";
+            Log("%s: %s, control inset %.3f", label,
                 placed ? "full-width shading" : "using menu width (setter, controls or anchors unavailable)", placed ? inset : side);
             last = { inset, placed };
         }

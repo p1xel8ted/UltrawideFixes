@@ -69,7 +69,12 @@ Run `pwsh -File src/MVCI/build.ps1` from the checkout root. The camera fixture
 checks both defaults' effective movement, five window sizes, mode transitions,
 special walls and restoration after a battle step. It also checks console
 ownership, both graphics controls and GPU particle timing. Run
-`pwsh -File src/MVCI/tests/Training.ps1` separately for Training menu layout.
+`pwsh -File src/MVCI/tests/Training.ps1` separately for the Training, Versus
+and Arcade pause menus, Command List and Controller Settings.
+
+Pause a local match and resize from 16:9 to ultrawide and back. The shading
+should reach both edges while the options, cursor and footer stay centred.
+Open Command List, go back and resume to check the menu transitions.
 
 In Training, compare the coloured outlines on the stage windows and
 brightness in the corners with each removal on and off. Check that

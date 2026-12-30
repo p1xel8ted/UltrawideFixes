@@ -20,10 +20,13 @@ static Name names[] = {
     {{}, "WD_CommandList_C"}, {{}, "CanvasPanel_PageNavi"}, {{}, "WD_KeyConfBranch_C"},
     {{}, "WD_KeyboardConf_C"}, {{}, "WD_OptionListCursor_C"},
     {{}, "WD_KeyboardConfMain_C"}, {{}, "WD_KeyConfMain_C"}, {{}, "WD_KeyboardConfMain"}, {{}, "WD_KeyConfMain"},
-    {{}, "Image"}, {{}, "Image_BG"}, {{}, "BackgroundBlur"}
+    {{}, "Image"}, {{}, "Image_BG"}, {{}, "BackgroundBlur"},
+    {{}, "WD_PauseMenu_Versus_C"}, {{}, "WD_PauseMenu_Arcade_C"}, {{}, "WD_PauseMenu_Unknown_C"},
+    {{}, "WD_PauseCommon_C"}, {{}, "WD_PauseCommon"}, {{}, "CanvasPanel_Footer"}
 };
-enum { CommandListName = 7, PageNaviName, KeyBranchName, KeyboardName, CursorClass,
-    KeyboardMainClass, KeyMainClass, KeyboardMainName, KeyMainName, ImageClass, BackgroundName, BlurClass };
+enum { PanelClass = 1, MenuName = 3, CursorName = 5, CommandListName = 7, PageNaviName, KeyBranchName, KeyboardName,
+    CursorClass, KeyboardMainClass, KeyMainClass, KeyboardMainName, KeyMainName, ImageClass, BackgroundName, BlurClass,
+    VersusClass, ArcadeClass, UnknownPauseClass, CommonClass, CommonName, FooterName };
 struct Object { BYTE pad[16]; BYTE* type; int name; };
 struct Anchors { float left, top, right, bottom; };
 struct Child
@@ -56,10 +59,10 @@ static Object types[_countof(names)];
 struct Group
 {
     alignas(8) BYTE widget[0x230]{}, tree[0x30]{}, root[0x128]{};
-    Child children[4]{};
-    Slot slots[4]{};
-    Slate live[4]{};
-    BYTE* entries[4]{};
+    Child children[5]{};
+    Slot slots[5]{};
+    Slate live[5]{};
+    BYTE* entries[5]{};
 
     explicit Group(int type = 0)
     {
@@ -68,9 +71,9 @@ struct Group
         *(BYTE**)(tree + 0x28) = root;
         *(BYTE**)(root + 0x10) = (BYTE*)&types[1];
         *(BYTE***)(root + 0x118) = entries;
-        *(int*)(root + 0x124) = 4;
+        *(int*)(root + 0x124) = _countof(entries);
         slots[0].width = 1920;
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < _countof(entries); ++i)
         {
             children[i].object.type = (BYTE*)&types[i == 2 ? CursorClass : 1];
             children[i].object.name = 3 + i;
@@ -272,6 +275,121 @@ static void CheckTrainingSlide()
     training.slots[0].width = 1920;
     check(5760, 1080, 0, 1920);
     puts("PASS Training slide, resize and return");
+}
+
+static void CheckMatchPause(int type)
+{
+    // Direct children and authored offsets from pause31/run-102608. Only Versus has the last canvas.
+    enum { Common, Footer, Menu, Cursor, Extra };
+    const bool versus = type == VersusClass;
+    const int count = versus ? 5 : 4;
+    Group group(type);
+    auto child = [&](int i, int cls, int name, float x, float y, float w, float h, Anchors anchors) {
+        group.children[i].object.type = (BYTE*)&types[cls];
+        group.children[i].object.name = name;
+        Slot& slot = group.slots[i];
+        slot.x = x;
+        slot.y = y;
+        slot.width = w;
+        slot.height = h;
+        slot.anchors = group.live[i].anchors = anchors;
+    };
+    child(Common, CommonClass, CommonName, 0, 0, 0, 0, { 0, 0, 1, 1 });
+    child(Footer, PanelClass, FooterName, -960, 914, 1920, 130, { .5f, 0, .5f, 0 });
+    child(Menu, PanelClass, MenuName, 0, 158, 1920, 756, {});
+    child(Cursor, CursorClass, CursorName, 104, 166, 100, 30, {});
+    if (versus) child(Extra, PanelClass, PanelClass, 0, 0, 1920, 1080, {});
+
+    auto check = [&](int width, int height, float edge, float slide = 0, bool fallback = false,
+                     int missing = -1, bool setter = true) {
+        g_windowWidth = width;
+        g_windowHeight = height;
+        SetSlotAnchors.at = setter ? (BYTE*)&MockSetter : nullptr;
+        SetSlotAnchors.matches = setter ? 1 : 0;
+        group.children[Menu].translationX = slide;
+        Slot before[5];
+        int attached = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            before[i] = group.slots[i];
+            group.slots[i].writes = 0;
+            if (i != missing) group.entries[attached++] = (BYTE*)&group.slots[i];
+        }
+        *(int*)(group.root + 0x120) = attached;
+        float root[4]{};
+        float side = fallback ? edge / width : 0;
+        RequireTest(MenuAnchorsHook(group.widget, root) == root && Near(root[0], side) && !root[1] &&
+            Near(root[2], 1 - side) && root[3] == 1, "match pause shading bounds");
+        RequireTest(group.children[Menu].translationX == slide, "match slide overwritten");
+        for (int i = 0; i < count; ++i)
+        {
+            const Slot& slot = group.slots[i];
+            Anchors expected = before[i].anchors;
+            bool move = i >= Menu && i != missing;
+            if (move)
+            {
+                float x = fallback ? 0 : edge;
+                if (i != Extra) x += x * slide / 1920;
+                expected = { x / width, 0, x / width, 0 };
+            }
+            const Anchors& a = slot.anchors;
+            RequireTest(Near(a.left, expected.left) && Near(a.right, expected.right) &&
+                a.top == expected.top && a.bottom == expected.bottom &&
+                !memcmp(&a, &slot.live->anchors, sizeof(a)), "match child placement or Slate mismatch");
+            RequireTest(!memcmp(&before[i].x, &slot.x, 4 * sizeof(float)), "match offsets overwritten");
+            RequireTest(slot.writes == (move && !Near(before[i].anchors.left, expected.left)),
+                "match unchanged, missing or detached slot written");
+        }
+    };
+
+    // An identical tree under a different class must keep the regular 16:9 menu area.
+    *(BYTE**)(group.widget + 0x10) = (BYTE*)&types[UnknownPauseClass];
+    check(5760, 1080, 1920, 0, true);
+    *(BYTE**)(group.widget + 0x10) = (BYTE*)&types[type];
+    check(5760, 1080, 1920, 0, true, -1, false);
+    check(1920, 1200, 0);
+    check(1920, 1080, 0);
+    check(2560, 1080, 320);
+    check(3840, 1080, 960);
+    check(5760, 1080, 1920);
+    group.slots[Cursor].x = 74;
+    group.slots[Cursor].y = 208;
+    check(5760, 1080, 1920, 1920);
+    group.slots[Cursor].x = versus ? 630.9f : 644.2f;
+    group.slots[Cursor].y = 166;
+    check(5760, 1080, 1920, versus ? 354.8f : 365.4f);
+    group.slots[Cursor].x = 104;
+    check(5760, 1080, 1920);
+    check(5760, 1080, 1920, -1920);
+    check(5760, 1080, 1920);
+    check(3840, 1080, 960);
+    check(2560, 1080, 320);
+    check(1920, 1080, 0);
+    check(1920, 1200, 0);
+    check(5760, 1080, 1920);
+    for (int missing = 0; missing < count; ++missing)
+    {
+        if (missing == Footer) continue;
+        check(3840, 1080, 960, 0, true, missing);
+        check(2560, 1080, 320);
+        check(5760, 1080, 1920);
+    }
+    check(5760, 1080, 1920, 0, true, -1, false);
+    group.slots[Common].x = 1;
+    check(5760, 1080, 1920, 0, true);
+    group.slots[Common].x = 0;
+    group.slots[Common].anchors.right = group.live[Common].anchors.right = .5f;
+    check(5760, 1080, 1920, 0, true);
+    group.slots[Common].anchors.right = group.live[Common].anchors.right = 1;
+    if (versus)
+    {
+        group.slots[Extra].width = 960;
+        check(5760, 1080, 1920, 0, true);
+        group.slots[Extra].width = 1920;
+    }
+    check(5760, 1080, 1920);
+    check(1920, 1200, 0);
+    printf("PASS %s shading, slide, resize, fallback and recovery\n", names[type].text);
 }
 
 static void Submenus()
@@ -518,6 +636,8 @@ int main(int argc, char** argv)
     Check(mixed, 5760);
     Check(mixed, 1920);
     CheckTrainingSlide();
+    CheckMatchPause(VersusClass);
+    CheckMatchPause(ArcadeClass);
     Submenus();
     CheckControllerShading();
     printf("PASS root bounds, no subset writes and recovery. Fallback differences: %d\n", differences);
