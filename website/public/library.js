@@ -21,7 +21,7 @@ const query = $("query");
 const modal = $("detail");
 const bookmarkKey = "uwf-bookmarks";
 const fallback = "assets/landscape.svg";
-const count = (n) => n.toLocaleString("en-US");
+const downloads = (game) => (game.approximate ? "≈" : "") + game.downloads.toLocaleString("en-US");
 const dateFormat = new Intl.DateTimeFormat("en-GB", { year: "numeric", month: "short", day: "numeric" });
 const normalize = (value) =>
   value
@@ -117,7 +117,7 @@ function card(game) {
   button.title = game.name;
   button.onclick = () => details(game);
   article.querySelector(".name").textContent = game.name;
-  article.querySelector(".dl span").textContent = count(game.downloads);
+  article.querySelector(".dl span").textContent = downloads(game);
   time.dateTime = game.updated;
   time.title = "Last updated " + date;
   time.textContent = date;
@@ -126,7 +126,7 @@ function card(game) {
     "aria-label",
     game.name +
       ", " +
-      count(game.downloads) +
+      downloads(game) +
       " downloads, updated " +
       date +
       (game.retired ? ", retired" : ""),
@@ -236,7 +236,7 @@ function details(game) {
   $("meta").textContent = [
     game.engine,
     game.loader,
-    count(game.downloads) + " downloads",
+    downloads(game) + " downloads",
     dateFormat.format(new Date(game.updated)),
   ]
     .filter(Boolean)

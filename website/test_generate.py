@@ -72,6 +72,50 @@ class CatalogTests(unittest.TestCase):
         self.assertNotEqual(entries[0]["cover"], entries[1]["cover"])
         self.assertEqual([g["downloads"] for g in entries], [37, 37])
 
+    def test_cleanup_preserves_downloads_at_every_stage(self):
+        history = {"Game": {"prior": 100, "assets": {"10": 23}}}
+        games = [game(), game(name="Another")]
+        row = release()
+        before = generate.build_catalog(games, [row], history)
+        self.assertEqual([g["downloads"] for g in before], [137, 137])
+        row["assets"].pop()
+        self.assertEqual(generate.build_catalog(games, [row], history), before)
+
+        # A new Windows package replaces the old one. Linux stays current.
+        windows = row["assets"][1]
+        windows["name"] = "999.Windows.zip"
+        date = "2026-02-01T00:00:00Z"
+        row["assets"].append(dict(windows, name="01.Windows.zip", id=21, download_count=7, created_at=date))
+        for g in games:
+            g["packages"] = [12, 21]
+        entries = generate.build_catalog(games, [row], history)
+        self.assertEqual([g["downloads"] for g in entries], [144, 144])
+        self.assertTrue(all(not g["approximate"] for g in entries))
+        self.assertTrue(all(g["updated"] == date for g in entries))
+
+    def test_duplicate_history_keys_cannot_silently_replace_counts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "history.json"
+            for text in ('{"Game": {}, "Game": {}}', '{"Game": {"assets": {"10": 2, "10": 4}}}'):
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    generate.read_history(path)
+
+    def test_retired_downloads_survive_removal_of_last_asset(self):
+        history = {"Game": {"assets": {"10": 795}}}
+        entry, = generate.build_catalog([game(packages=[], retired="See replacement")],
+                                        [release(assets=[])], history)
+        self.assertEqual(entry["downloads"], 795)
+
+    def test_reject_invalid_history(self):
+        for history in ({"Unknown": {"prior": 1}}, {"Game": {"prior": True}},
+                        {"Game": {"assets": {"10": -3}}}, {"Game": {"approximate": "no"}},
+                        {"Game": {"assets": {"01": 4}}}, {"Game": {"pror": 7}}):
+            with self.subTest(history=history), self.assertRaises(ValueError):
+                generate.build_catalog([game()], [release()], history)
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            generate.validate_history({"A": {"assets": {"1": 7}}, "B": {"assets": {"1": 8}}}, {"A", "B"})
+
     def test_retired_and_external_releases_can_have_no_packages(self):
         row = release(assets=[], body=None)
         entry, = generate.build_catalog([game(packages=[], retired="See replacement")], [row])
@@ -179,8 +223,11 @@ class SyncTests(unittest.TestCase):
         catalog, readme, output = self.run / "games.json", self.run / "README.md", self.run / "out"
         catalog.write_text(generate.catalog_text(games), encoding="utf-8")
         readme.write_text(generate.render_readme(f"{START}\n{END}\n", games), encoding="utf-8")
+        history = self.run / "downloads.json"
+        history.write_text('{"Game": {"prior": 2100, "approximate": true}}', encoding="utf-8")
         build = ["generate.py", "build", "--output", str(output)]
         with patch.object(generate, "CATALOG", catalog), patch.object(generate, "README", readme), \
+                patch.object(generate, "HISTORY", history), \
                 patch.object(generate, "releases", return_value=[self.row]), patch("builtins.print"), \
                 patch.object(generate, "pinned_projects", return_value=[]) as pins:
             with patch("sys.argv", build + ["--defer-pending"]):
@@ -196,7 +243,11 @@ class SyncTests(unittest.TestCase):
             self.assertNotIn("<!-- pinned projects -->", (output / "index.html").read_text(encoding="utf-8"))
             payload = (output / "games.js").read_text(encoding="utf-8")
             entry, = json.loads(payload.removeprefix("const games = ").strip().removesuffix(";"))
-            self.assertEqual(entry["downloads"], 37)
+            self.assertEqual(entry["downloads"], 2137)
+            self.assertTrue(entry["approximate"])
+            badge = (output / "downloads" / "Game.svg").read_text(encoding="utf-8")
+            self.assertIn("<title>≈2,137 downloads</title>", badge)
+            self.assertIn(">≈2,137</text>", badge)
             self.assertNotIn("packages", entry)
             self.assertNotIn("private-folder", payload)
 
