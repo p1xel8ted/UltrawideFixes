@@ -152,6 +152,10 @@ static void CheckLayouts()
     Layout tall = DisplayLayout(1920, 1080, 1920, 1200, 3440, 1440, 0);
     page = Place(tall, 3200, 600, true);
     assert(page.top == 0 && page.left == 1120 && page.pixels == 0.5);
+    assert(TitleScenery(640, 480).margin == 0 && TitleScenery(640, 640).margin == 0);
+    assert(TitleScenery(0, 1440).margin == 0 && TitleScenery(640, NAN).margin == 0);
+    Scenery scene = TitleScenery(640, 1440);
+    assert(std::round(scene.margin * 5760) == 1600 && std::round(scene.quarter * 5760) == 640);
     Layout l = DisplayLayout(2560, 1600, 3200, 600, 3840, 1620, 1);
     assert(l.view == 8640 && l.menu == 2880 && l.hud == l.menu && l.height == 1620);
     assert(!DisplayLayout(2560, 1440, 1920, 1080, 3440, 1440, 0).changed);

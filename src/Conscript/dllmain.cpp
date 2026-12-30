@@ -23,7 +23,8 @@ static Builtin b_guiSize{ "display_set_gui_size" }, b_guiMaximise{ "display_set_
     b_surfaceStretched{ "draw_surface_stretched" }, b_surfaceStretchedExt{ "draw_surface_stretched_ext" },
     b_matrixBuild{ "matrix_build" }, b_matrixSet{ "matrix_set" }, b_rectangleColour{ "draw_rectangle_color" },
     b_borderless{ "window_enable_borderless_fullscreen" }, b_string{ "string" }, b_replace{ "string_replace" },
-    b_keyDown{ "keyboard_check" }, b_getBorderless{ "window_get_borderless_fullscreen" };
+    b_keyDown{ "keyboard_check" }, b_getBorderless{ "window_get_borderless_fullscreen" },
+    b_drawPart{ "draw_surface_part_ext" };
 
 static Target t_release{ "GameMaker temporary value cleanup",
     "48 83 EC 28 4C 8B C1 8B 49 0C 83 E1 1F BA 01 00 00 00 D3 E2 F6 C2 46 74 09 49 8B C8 E8 ?? ?? ?? ?? 90 48 83 C4 28 C3" };
@@ -47,6 +48,9 @@ static Layout g_layout;
 static Placement g_place;
 static bool g_fittingPage;
 static bool g_drawing;
+static bool g_inPicture, g_extendTitle, g_titleDrawn;
+static Target t_mainMenu;
+static Scenery g_scenery;
 
 static BOOL CALLBACK FindGameWindow(HWND window, LPARAM)
 {
@@ -142,6 +146,7 @@ static RValue* SetRes(void* self, void* other, RValue* result, int argc, RValue*
     Layout next = DisplayLayout(g_presetWidth, g_presetHeight, width, height, g_screenWidth, g_screenHeight, g_hudChoice);
     g_fittingPage = false;
     g_layout = next;
+    g_scenery = {};
     if (!next.changed)
     {
         Log("Resolution %.0fx%.0f suits the %.0fx%.0f window, left alone.", g_presetWidth, g_presetHeight, width, height);
@@ -219,6 +224,53 @@ static bool CoverArgs(int argc, RValue* args, RValue* wide)
     return true;
 }
 
+// Draw_74 presents the colour-corrected scene before any of the menu text.
+// Use the same surface while it is live. The GUI and the world stay where they are.
+static void ExtendTitle(void* self, void* other, const RValue* picture)
+{
+    if (!g_extendTitle || !g_inPicture || g_scenery.margin <= 0) return;
+    RValue title{};
+    ((ScriptFn)t_mainMenu.at)(self, other, &title, 0, nullptr);
+    if (!(Number(&title) > 0)) return;
+
+    double w = GlobalNumber(v_renderW), h = GlobalNumber(v_renderH);
+    double x = Number(picture + 1), y = Number(picture + 2);
+    double width = Number(picture + 3), height = Number(picture + 4);
+    if (!(w == g_layout.view && h == g_layout.height && width > 0 && height > 0 &&
+        std::isfinite(x) && std::isfinite(y))) return;
+    double edge = w * g_scenery.margin, band = w * g_scenery.quarter;
+    double scale = width / w, offset = band / 160;
+    if (!(edge > 0 && band > 0 && h > 4 * offset)) return;
+
+    // Scale each reflected quarter uniformly to cover the gap. The trench
+    // railing crosses the edge about two thirds of the way down the picture.
+    double strip = band - 4 * offset;
+    double span = std::fmax(edge * scale + 2, strip * height / (h - 4 * offset));
+    double zoom = span / strip;
+    double crop = height / zoom;
+    double top = 2 * offset + (h - 4 * offset - crop) * (2.0 / 3);
+    for (int side : { -1, 1 })
+    {
+        double seam = x + (side < 0 ? edge : w - edge) * scale - side;
+        double start = side < 0 ? seam : seam + span;
+        int sample = 0;
+        for (int dy = -1; dy <= 1; ++dy)
+        {
+            for (int dx = -1; dx <= 1; ++dx)
+            {
+                // Average a small neighbourhood of the live image to soften the reflection.
+                double inset = (2 + dx) * offset;
+                double source = side < 0 ? edge + inset : w - edge - inset - strip;
+                RValue result{}, args[] = { picture[0], { source }, { top + dy * offset },
+                    { strip }, { crop }, { start }, { y }, { -zoom },
+                    { zoom }, { 0xBBBBBB }, { 1.0 / ++sample } };
+                b_drawPart.Fn()(&result, self, other, _countof(args), args);
+            }
+        }
+    }
+    g_titleDrawn = true;
+}
+
 template <int First, int Index>
 struct Stretch
 {
@@ -226,7 +278,9 @@ struct Stretch
     static void Run(RValue* result, void* self, void* other, int argc, RValue* args)
     {
         RValue wide[9];
-        original(result, self, other, argc, CoverArgs<First>(argc, args, wide) ? wide : args);
+        bool covered = CoverArgs<First>(argc, args, wide);
+        original(result, self, other, argc, covered ? wide : args);
+        if (Index == 2 && covered && argc == 5) ExtendTitle(self, other, wide);
     }
 };
 template <int First, int Index> BuiltinFn Stretch<First, Index>::original;
@@ -302,7 +356,7 @@ static void BlackBorders(void* self, void* other)
     if (!g_layout.changed) o_blackBorders(self, other);
 }
 
-// Some pages leave the main menu painting or the map paper showing beside them. Give them black sides.
+// Cover overflow from the paper pages when there is no title scene behind them.
 static void DrawSides(void* self, void* other)
 {
     if (!g_layout.changed || g_place.side <= 0) return;
@@ -321,13 +375,13 @@ static void DrawSides(void* self, void* other)
 static EventFn o_optionsPage, o_savePage, o_mapEnd;
 static void OptionsPage(void* self, void* other)
 {
-    DrawSides(self, other);
+    if (!g_titleDrawn) DrawSides(self, other);
     o_optionsPage(self, other);
 }
 
 static void SavePage(void* self, void* other)
 {
-    DrawSides(self, other);
+    if (!g_titleDrawn) DrawSides(self, other);
     o_savePage(self, other);
 }
 
@@ -342,7 +396,10 @@ static EventFn o_drawPicture;
 static void DrawPicture(void* self, void* other)
 {
     g_drawing = true;
+    g_titleDrawn = false;
+    g_inPicture = true;
     o_drawPicture(self, other);
+    g_inPicture = false;
 }
 
 // The game only keeps the camera inside the room in some rooms. The rest have just enough scenery for
@@ -369,6 +426,7 @@ static double Clamp(double value, double low, double high)
     {
         static double last;
         double room = low + high;
+        g_scenery = TitleScenery(room, 2 * low);
         if (std::fabs(last - room) > 0.5) Log("Room %.0f wide, view %.0f wide: %s.", room, 2 * low, low > high ? "the room is centred" : "the camera stops at the room's sides");
         last = room;
         // In a room narrower than the view the limits cross, so use the middle.
@@ -607,6 +665,7 @@ static EventFn o_step;
 static void Step(void* self, void* other)
 {
     g_drawing = false;
+    g_titleDrawn = false;
     ReadSettings();
     double width, height;
     if (ReadClient(width, height))
@@ -654,7 +713,7 @@ static bool Install()
     }
     Builtin* builtins[] = { &b_guiSize, &b_guiMaximise, &b_windowSize, &b_stretched, &b_stretchedExt, &b_surfaceStretched,
         &b_surfaceStretchedExt, &b_matrixBuild, &b_matrixSet, &b_rectangleColour,
-        &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless };
+        &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless, &b_drawPart };
     FindBuiltins(builtins, _countof(builtins));
     InstallFeature("Borderless fullscreen", { Detour(b_borderless.AsTarget(), &Borderless, &o_borderless) });
     v_splashCount = FindVariable("splashScreenCount");
@@ -680,6 +739,8 @@ static bool Install()
     t_resolutionSet = Gml("gml_Script_resolution_set");
     t_refresh = Gml("gml_Script_resolution_refresh_render");
     t_realign = Gml("gml_Script_resolution_realign_assets");
+    t_mainMenu = Gml("gml_Script_room_is_mainmenu");
+    g_extendTitle = InstallFeature("Title scenery", { Require(t_mainMenu), Require(b_drawPart.AsTarget()) });
 
     static Target rectangle{ "Filled rectangle", "48 83 EC 58 0F B6 84 24 80 00 00 00 88 44 24 40 8B 05 ?? ?? ?? ?? 89 44 24 38 89 44 24 30 89 44 24 28 89 44 24 20 E8" };
     static Target clamp{ "Clamp", "F2 0F 5F C8 F2 0F 5D D1 0F 28 C2 C3 CC CC CC CC" };

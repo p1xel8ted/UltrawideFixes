@@ -97,6 +97,19 @@ static Placement Place(const Layout& l, double clientWidth, double clientHeight,
     return p;
 }
 
+// The title room is centred in the camera. Only its outer quarters contain
+// scenery that can be reflected without copying the centre of the scene.
+struct Scenery
+{
+    double margin = 0, quarter = 0;
+};
+
+static Scenery TitleScenery(double room, double camera)
+{
+    if (!(room > 0 && room < camera) || !std::isfinite(camera)) return {};
+    return { (camera - room) / (2 * camera), room / (4 * camera) };
+}
+
 // The game's resolutions by the number it saves.
 struct Preset { int id, width, height; };
 static constexpr Preset Presets[] = { { 0, 480, 270 }, { 1, 480, 300 }, { 13, 960, 540 }, { 14, 960, 600 }, { 2, 1280, 720 },
