@@ -122,6 +122,28 @@ static const Piece cardPieces[] =
     { ":.0.0.0", "RICImage", Grow::Both, 1920, Grow::Both, 1080 },
     { ":.0.0.1", "RICImage", Grow::Both, 1920, Grow::Both, 600 },
 };
+// Chapter Select
+static const Piece selectPieces[] =
+{
+    { ":.0.0.0", "RICImage", Grow::Both, 1920, Grow::Down, 200 },
+    { ":.0.0.6.0", "RICImage", Grow::Both, 1920, Grow::Down, 669 },
+    { ":.0.0.6.1", "RICRetainerBox", Grow::Both, 1920, Grow::Down, 669 },
+    { ":.0.0.6.2", "RICRetainerBox", Grow::Both, 1920, Grow::Down, 669 },
+    { ":.0.0.6.3", "RICRetainerBox", Grow::Both, 1920, Grow::Down, 669 },
+    { ":.0.0.6.4", "RICRetainerBox", Grow::Both, 1920, Grow::Down, 669 },
+    // Chapter name, its underline and the progress lines below it
+    { ":.0.0.2.0.0.0", "RICImage", Grow::Left, 600 },
+    { ":.0.0.2.0.0.1", "RICImage", Grow::Left, 433 },
+    { ":.0.0.1.0:.0.0", "RICImage", Grow::Left, 476 },
+    { ":.0.0.1.0:.0.1", "RICImage", Grow::Left, 476 },
+    { ":.0.0.1.1:.0.0", "RICImage", Grow::Left, 476 },
+    { ":.0.0.1.1:.0.1", "RICImage", Grow::Left, 476 },
+    // Title and bottom bars
+    { ":.0.0.9:.0.0", "RICImage", Grow::Left, 560, Grow::Up, 112 },
+    { ":.0.0.9:.0.1", "RICImage", Grow::Left, 560, Grow::Up, 112 },
+    { ":.0.0.7:.0.0", "RICImage", Grow::Left, 883 },
+    { ":.0.0.8:.0.1.0", "RICImage", Grow::Right, 260 },
+};
 static const Piece promptPieces[] =
 {
     { ":.0", "BackgroundBlur", Grow::Both, 1920, Grow::Both, 1080 },
@@ -146,7 +168,7 @@ static BYTE* Step(BYTE* widget, const char* path)
         else if (*path != '.')
         {
             if (!Named(type, "CanvasPanel") && !Named(type, "Overlay") && !Named(type, "SizeBox") &&
-                !Named(type, "ScaleBox")) return nullptr;
+                !Named(type, "ScaleBox") && !Named(type, "VerticalBox")) return nullptr;
             widget = reinterpret_cast<BYTE*(*)(BYTE*, int)>(childAt.at)(widget, *path - '0');
         }
     }
@@ -197,6 +219,8 @@ static bool Stretch(BYTE* widget, float scaleX, float scaleY, float pivotX, floa
     next[0] *= scaleX;
     next[1] *= scaleY;
     if (scaleX != 1) next[2] = pivotX;
+    // A mirrored picture turns over its pivot, so the same edge is held from further in.
+    if (scaleX != 1 && next[0] < 0 && pivotX != .5f) next[2] = pivotX > .5f ? 1 / (1 - next[0]) : next[0] / (next[0] - 1);
     if (scaleY != 1) next[3] = pivotY;
     memcpy(kept->written, next, sizeof(next));
     if (next[2] != current[2] || next[3] != current[3])
@@ -258,14 +282,16 @@ static int Spread(BYTE* menu, const Piece* pieces, int count, float side, float 
     return found;
 }
 
-static thread_local int pauseIndex = -1, saveIndex = -1, loadIndex = -1, titleIndex = -1, titleSettingsIndex = -1;
+static thread_local int pauseIndex = -1, saveIndex = -1, loadIndex = -1, titleIndex = -1, titleSettingsIndex = -1,
+    selectIndex = -1, selectSettingsIndex = -1;
+
+static thread_local float lastSide = 0, lastRise = 0;
 
 // side and rise are how far the screen reaches past the 1920x1080 page on each side.
 static void SpreadMenus(float side, float rise)
 {
     if (!Found(rootWidget) || !Found(childAt) || !Found(translate) || !Found(setPivot) || !Found(setClipping)) return;
-    static thread_local float lastSide = 0, lastRise = 0;
-    static thread_local BYTE* last[17]{};
+    static thread_local BYTE* last[19]{};
     const bool changed = side != lastSide || rise != lastRise;
     const struct { BYTE* panel; const char* label; const Piece* pieces; int count; } menus[] =
     {
@@ -287,6 +313,9 @@ static void SpreadMenus(float side, float rise)
         { LivePanel(savingIndex, "WB_SavingDialogMenu_C"), "Saving box", promptPieces, _countof(promptPieces) },
         { LivePanel(migratingIndex, "WB_MigratingDialogMenu_C"), "Save transfer box", promptPieces, _countof(promptPieces) },
         { LivePanel(loadScreenIndex, "WB_Loading_C"), "Loading screen", loadingPieces, _countof(loadingPieces) },
+        { LivePanel(selectIndex, "WB_Scenario_Select_C"), "Chapter Select", selectPieces, _countof(selectPieces) },
+        // Laid out like the title's settings.
+        { LivePanel(selectSettingsIndex, "WB_ScenarioSelect_OptionMenu_C"), "Chapter Select settings", titleSettingsPieces, _countof(titleSettingsPieces) },
     };
     for (int i = 0; i < _countof(menus); ++i)
     {
@@ -344,6 +373,132 @@ static void SpreadPlane(BYTE* camera, float side, float rise)
     automatic = false;
 }
 
+// The sky behind Chapter Select is one picture on a panel that ends just past 16:9. Widen the panel and put a
+// mirrored copy on each side. All three share the game's own material, so they change chapter together.
+static thread_local int skyIndex = -1;
+static bool WidenSky(float side, float rise)
+{
+    BYTE* actor = LivePanel(skyIndex, "BP_ScenarioSelect_3DBackground", "BP_ScenarioSelect_3DBackground_C");
+    if (!actor || !Found(rootWidget) || !Found(childAt) || !Found(translate)) return false;
+    BYTE* panel = *reinterpret_cast<BYTE**>(actor + 0x228);
+    BYTE* page = *reinterpret_cast<BYTE**>(actor + 0x238);
+    if (!panel || !page || !Named(*reinterpret_cast<BYTE**>(panel + 16), "WidgetComponent") ||
+        !Named(page, "WB_ScenarioSelect_3DBackground_C")) return false;
+    // The final chapter's sky loads a little after the page, so keep looking until it is there.
+    static thread_local int lastSkyIndex = -1;
+    static thread_local ULONGLONG nextLook = 0;
+    if (GetTickCount64() >= nextLook && !LivePanel(lastSkyIndex, "BP_ScenarioSelect_3DBackground_Last", "BP_ScenarioSelect_3DBackground_Last_C"))
+    {
+        nextLook = GetTickCount64() + 1000;
+        lastSkyIndex = -1;
+        for (int i = 0; i < *objectCount && lastSkyIndex < 0; ++i)
+        {
+            if (LivePanel(i, "BP_ScenarioSelect_3DBackground_Last", "BP_ScenarioSelect_3DBackground_Last_C")) lastSkyIndex = i;
+        }
+        if (lastSkyIndex >= 0) Log("Chapter Select sky: final chapter sky found.");
+    }
+    // The final chapter picks its hero in front of a different sky, which stays at 16:9.
+    BYTE* lastSky = LivePanel(lastSkyIndex, "BP_ScenarioSelect_3DBackground_Last", "BP_ScenarioSelect_3DBackground_Last_C");
+    BYTE* lastPanel = lastSky ? *reinterpret_cast<BYTE**>(lastSky + 0x220) : nullptr;
+    const bool finalChapter = lastPanel && Named(*reinterpret_cast<BYTE**>(lastPanel + 16), "WidgetComponent") &&
+        *reinterpret_cast<BYTE**>(lastPanel + 0x570);
+    static thread_local bool wasFinal = false;
+    if (finalChapter != wasFinal)
+    {
+        wasFinal = finalChapter;
+        Log("Chapter Select sky: final chapter hero select %s.", finalChapter ? "opened, keeping it at 16:9" : "closed");
+    }
+    if (finalChapter) return false;
+    BYTE* canvas = reinterpret_cast<BYTE*(*)(BYTE*)>(rootWidget.at)(page);
+    if (!canvas || !Named(*reinterpret_cast<BYTE**>(canvas + 16), "CanvasPanel")) return false;
+    BYTE* picture = reinterpret_cast<BYTE*(*)(BYTE*, int)>(childAt.at)(canvas, 0);
+    if (!picture || !Named(picture, "Image_Merged") || !Named(*reinterpret_cast<BYTE**>(picture + 16), "Image")) return false;
+
+    static BYTE *imageClass, *library, *spawn, *add, *setSize, *setOrder, *setMaterial;
+    static bool searched;
+    if (!searched)
+    {
+        searched = true;
+        for (int i = 0; i < *objectCount; ++i)
+        {
+            BYTE* chunk = (*chunks)[i >> 16];
+            BYTE* item = chunk ? chunk + (i & 65535) * 24 : nullptr;
+            // Skip objects being deleted. Engine classes are marked as permanent, so LivePanel's test would miss them.
+            BYTE* each = item && !(*reinterpret_cast<unsigned*>(item + 8) & 0x30000000) ? *reinterpret_cast<BYTE**>(item) : nullptr;
+            BYTE* owner = each ? *reinterpret_cast<BYTE**>(each + 32) : nullptr;
+            BYTE* type = each ? *reinterpret_cast<BYTE**>(each + 16) : nullptr;
+            if (!owner || !type) continue;
+            if (Named(each, "Default__GameplayStatics")) library = each;
+            else if (Named(type, "Class") && Named(each, "Image")) imageClass = each;
+            else if (!Named(type, "Function")) continue;
+            else if (Named(owner, "GameplayStatics") && Named(each, "SpawnObject")) spawn = each;
+            else if (Named(owner, "CanvasPanel") && Named(each, "AddChildToCanvas")) add = each;
+            else if (Named(owner, "CanvasPanelSlot") && Named(each, "SetSize")) setSize = each;
+            else if (Named(owner, "CanvasPanelSlot") && Named(each, "SetZOrder")) setOrder = each;
+            else if (Named(owner, "Image") && Named(each, "SetBrushFromMaterial")) setMaterial = each;
+        }
+        if (!imageClass || !library || !spawn || !add || !setSize || !setOrder || !setMaterial)
+            Log("Chapter Select sky: engine functions not found (%d%d%d%d%d%d%d). Keeping it at 16:9.", !!imageClass,
+                !!library, !!spawn, !!add, !!setSize, !!setOrder, !!setMaterial);
+    }
+    if (!imageClass || !library || !spawn || !add || !setSize || !setOrder || !setMaterial) return false;
+
+    static thread_local int wings[2] = { -1, -1 }, wingPage = -1;
+    const int pageIndex = *reinterpret_cast<int*>(page + 12);
+    if (pageIndex != wingPage || !LivePanel(wings[0], "Image") || !LivePanel(wings[1], "Image"))
+    {
+        if (side <= 0) return true;
+        wingPage = pageIndex;
+        for (int& wing : wings)
+        {
+            wing = -1;
+            struct { BYTE *type, *owner, *made; } make = { imageClass, *reinterpret_cast<BYTE**>(picture + 32), nullptr };
+            processEvent(library, spawn, &make);
+            if (!make.made) return false;
+            struct { BYTE *child, *slot; } place = { make.made, nullptr };
+            processEvent(canvas, add, &place);
+            if (!place.slot) return false;
+            Translation size = { 1920, 1080 };
+            processEvent(place.slot, setSize, &size);
+            // Below the page's own blur.
+            int order = -1;
+            processEvent(place.slot, setOrder, &order);
+            wing = *reinterpret_cast<int*>(make.made + 12);
+        }
+        Log("Chapter Select sky: mirrored copy added on each side.");
+    }
+    // Taller screens see over the top of the panel, so enlarge the picture there.
+    const float zoom = 1 + 2 * rise / 1080;
+    struct Size { int x, y; };
+    const Size next = { int(ceilf(1920 * zoom + 2 * side)), int(ceilf(1080 * zoom)) };
+    const Translation middle = { (next.x - 1920) * .5f, (next.y - 1080) * .5f };
+    const auto put = [&](BYTE* image, float flip, float x)
+    {
+        const Translation place = { middle.x + x * zoom, middle.y }, scale = { flip * zoom, zoom };
+        const Translation now = *reinterpret_cast<Translation*>(image + 0x90);
+        Translation& drawn = *reinterpret_cast<Translation*>(image + 0x98);
+        if (now.x == place.x && now.y == place.y && drawn.x == scale.x && drawn.y == scale.y) return;
+        drawn = scale;
+        reinterpret_cast<void(*)(BYTE*, Translation)>(translate.at)(image, place);
+    };
+    put(picture, 1, 0);
+    for (int i = 0; i < 2; ++i)
+    {
+        BYTE* wing = LivePanel(wings[i], "Image");
+        if (!wing) return false;
+        BYTE* material = *reinterpret_cast<BYTE**>(picture + 0x150);
+        if (material && *reinterpret_cast<BYTE**>(wing + 0x150) != material) processEvent(wing, setMaterial, &material);
+        put(wing, -1, i ? 1920.f : -1920.f);
+    }
+    Size& size = *reinterpret_cast<Size*>(panel + 0x488);
+    if (size.x != next.x || size.y != next.y)
+    {
+        Log("Chapter Select sky panel %dx%d to %dx%d.", size.x, size.y, next.x, next.y);
+        size = next;
+    }
+    return true;
+}
+
 // The battle and circle wipes are drawn for a 16:9 page. Enlarge them evenly around their own
 // centre until they cover the screen, so the shapes keep their proportions.
 static thread_local float wipeScale = 1, circleGoal = -1;
@@ -375,14 +530,26 @@ static void CoverScreen(BYTE* wipe, int imageAt, int centreAt, float side, float
 
 // Divide the size of a held circle by the same amount, so it opens as far as it does at 16:9.
 // A fully open circle keeps its size and clears the whole screen.
-static void FitCircle(BYTE* wipe)
+// Returns true when a circle that has stopped moving must be drawn again for a new window shape.
+static bool FitCircle(BYTE* wipe)
 {
+    static thread_local float asked, fitted = 1;
+    float& start = *reinterpret_cast<float*>(wipe + 0x2a4);
     float& goal = *reinterpret_cast<float*>(wipe + 0x2a8);
-    if (goal == circleGoal) return;
-    const float asked = goal;
-    if (goal > 0 && goal < 1) goal /= wipeScale;
+    const bool fresh = goal != circleGoal;
+    if (!fresh && fitted == wipeScale) return false;
+    if (fresh) asked = goal;
+    else if (start > 0 && start < 1) start *= fitted / wipeScale;
+    fitted = wipeScale;
+    const bool held = asked > 0 && asked < 1;
+    if (held) goal = asked / wipeScale;
     circleGoal = goal;
-    if (goal != asked) Log("Circle wipe size %.3f changed to %.3f.", asked, goal);
+    if (held) Log("Circle wipe size %.3f changed to %.3f.", asked, goal);
+    if (fresh || !held || wipe[0x298]) return false;
+    // The game only writes the size while the circle moves. Give it the last step again.
+    *reinterpret_cast<float*>(wipe + 0x2a0) = *reinterpret_cast<float*>(wipe + 0x29c);
+    wipe[0x298] = 1;
+    return true;
 }
 
 // The clip mode of the layer that holds the player's widgets, found from a widget on it.
@@ -410,7 +577,8 @@ static void OpenLayer(bool open)
     for (BYTE* widget : { LivePanel(circleIndex, "WB_CircleWipe_C"), LivePanel(encounterIndex, "WB_Encount_C"),
         LivePanel(fieldIndex, "WB_FieldMainWidget_C"), LivePanel(battleIndex, "WB_BattleMain_C"),
         LivePanel(nameIndex, "WB_EnterName_PC_C"), LivePanel(fadeIndex, "WB_Fade_C"),
-        LivePanel(skipFadeIndex, "WB_EventSkipFade_C") })
+        LivePanel(skipFadeIndex, "WB_EventSkipFade_C"), LivePanel(selectIndex, "WB_Scenario_Select_C"),
+        LivePanel(selectSettingsIndex, "WB_ScenarioSelect_OptionMenu_C"), LivePanel(loadScreenIndex, "WB_Loading_C") })
     {
         BYTE* clip = OnScreen(widget) ? LayerClip(widget) : nullptr;
         if (!clip || (open ? *clip != 3 : clip != opened || *clip)) continue;
