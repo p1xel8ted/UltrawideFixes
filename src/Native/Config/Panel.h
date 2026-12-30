@@ -121,13 +121,11 @@ namespace NativeConfig
             const auto& s = field.spec;
             PushID(&field);
             const float width = GetContentRegionAvail().x;
-            float controls = std::min(width * 0.43f, 214 * unit);
+            const float controls = s.kind == Kind::Boolean ? 75 * unit : std::min(width * 0.43f, 214 * unit);
             bool stack = CalcTextSize(s.label).x + controls + 14 * unit > width;
             AlignTextToFramePadding();
             TextWrapped("%s", s.label);
             if (!stack) SameLine(width - controls);
-            if (s.kind == Kind::Boolean && !stack)
-                SetCursorPosX(width - 75 * unit);
             control(field, stack ? width : controls);
             if (field.custom)
             {

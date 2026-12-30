@@ -111,6 +111,9 @@ Restart=0
         for game, expected in cases.items():
             with self.subTest(game=game):
                 self.assertIn(expected, schema.generate(SRC / game))
+        midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
+        self.assertIn('"DisableChromaticAberration", "Remove colour fringes (chromatic aberration)", "1", Kind::Boolean', midnight_suns)
+        self.assertIn('"DisableVignette", "Remove dark corners (vignette)", "1", Kind::Boolean', midnight_suns)
         self.assertNotIn("Offline", schema.generate(SRC / "DawnOfWar4"))
         self.assertNotIn("First Launch Done", schema.generate(SRC / "Conscript"))
 
