@@ -84,6 +84,7 @@
   {"name": "Moonlighter", "tag": "Moonlighter", "engine": "Unity", "loader": "BepInEx 5", "steam": 606150, "packages": [162390042, 877738202]},
   {"name": "MOUSE: P.I. For Hire", "tag": "MousePiForHire", "engine": "Unity", "loader": "BepInEx 5", "steam": 2416450, "hero": true, "packages": [415704285]},
   {"name": "NEO - The World Ends With You", "tag": "NEOTheWorldEndsWithYou", "engine": "Unity", "loader": "BepInEx 6", "steam": 1647550, "packages": [168764409, 877731670, 877732112]},
+  {"name": "Neon Inferno", "tag": "NeonInferno", "engine": "Unity", "loader": "BepInEx 5", "steam": 2957720, "hero": true, "packages": [969434323]},
   {"name": "Never Grave: The Witch and The Curse", "tag": "NeverGrave", "engine": "Unity", "loader": "BepInEx 6", "steam": 2395770, "packages": [826973346]},
   {"name": "New Super Lucky's Tale", "tag": "NewSuperLuckyTales", "engine": "Unity", "loader": "BepInEx 5", "steam": 1038300, "packages": [163975643, 877733682]},
   {"name": "NieR Replicant ver.1.22474487139", "tag": "NierReplicant", "engine": "Custom", "loader": "3DMigoto shader fixes + Rust patcher", "steam": 1113560, "packages": [165549494]},

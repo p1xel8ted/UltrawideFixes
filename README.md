@@ -9,7 +9,7 @@ Select a game below for its ultrawide fix, installation instructions and downloa
 <!-- The game index comes from website/games.json. Keep manual edits outside the game markers. -->
 <!-- games:start -->
 
-## 142 games
+## 143 games
 
 Download totals include previous versions. ≈ marks an estimate.
 
@@ -169,6 +169,7 @@ Download totals include previous versions. ≈ marks an estimate.
 | Game | Downloads |
 | --- | ---: |
 | [NEO - The World Ends With You](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/NEOTheWorldEndsWithYou) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/NEOTheWorldEndsWithYou.svg) |
+| [Neon Inferno](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/NeonInferno) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/NeonInferno.svg) |
 | [Never Grave: The Witch and The Curse](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/NeverGrave) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/NeverGrave.svg) |
 | [New Super Lucky's Tale](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/NewSuperLuckyTales) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/NewSuperLuckyTales.svg) |
 | [NieR Replicant ver.1.22474487139](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/NierReplicant) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/NierReplicant.svg) |
