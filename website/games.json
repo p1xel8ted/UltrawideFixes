@@ -57,7 +57,7 @@
   {"name": "Immortal Legacy: The Jade Cipher", "tag": "ImmortalLegacyTheJadeCipher", "engine": "Unity", "loader": "BepInEx 5", "steam": 1217220, "packages": [308713626]},
   {"name": "Isle of Jura", "tag": "IsleOfJura", "engine": "Unity", "loader": "BepInEx 5", "steam": 1703140, "packages": [239503504]},
   {"name": "Kats Trigger", "tag": "KatsTrigger", "engine": "Unity", "loader": "BepInEx 6", "steam": 3324650, "packages": [834362658]},
-  {"name": "Kaze and the Wild Masks", "tag": "KazeAndTheWildMasks", "engine": "Unity", "loader": "BepInEx 6", "steam": 829280, "packages": [165907944, 877738370, 877738810]},
+  {"name": "Kaze and the Wild Masks", "tag": "KazeAndTheWildMasks", "engine": "Unity", "loader": "BepInEx 6", "steam": 829280, "packages": [969262047]},
   {"name": "Kena: Bridge of Spirits", "tag": "Kena", "engine": "Unreal Engine", "loader": "ASI", "steam": 1954200, "hero": true, "packages": [889059882]},
   {"name": "Kingsgrave", "tag": "Kingsgrave", "engine": "Unity", "loader": "BepInEx 5", "steam": 2644360, "packages": [207020440, 877729604]},
   {"name": "Klonoa Phantasy Reverie Series", "tag": "KlonoaPRS", "engine": "Unity", "loader": "BepInEx 6", "steam": 1730680, "packages": [180098269]},
