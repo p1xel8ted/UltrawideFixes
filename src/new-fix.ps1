@@ -23,7 +23,7 @@ if ($Native) {
     New-Item -ItemType Directory -Path $dest | Out-Null
     foreach ($file in Get-ChildItem "$PSScriptRoot\_Template\Native" -File) {
         $text = [IO.File]::ReadAllText($file.FullName).Replace('__Name__', $Name).Replace('__Arch__', $Native)
-        [IO.File]::WriteAllText((Join-Path $dest $file.Name), $text)
+        [IO.File]::WriteAllText((Join-Path $dest $file.Name.Replace('__Name__', $Name)), $text)
     }
     Write-Host "Created $Native starter in $dest. Verify game targets before deployment."
     return

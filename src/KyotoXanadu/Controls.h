@@ -80,7 +80,8 @@ namespace Controls
         {55, VK_ADD, "Num +"}, {56, VK_SUBTRACT, "Num -"}, {45, VK_NUMPAD0, "Num 0"}
     };
     static const Key alternatives[] = {
-        {76, VK_F5, "F5"}, {77, VK_F6, "F6"}, {78, VK_F7, "F7"}, {79, VK_F8, "F8"},
+        // F5 opens the shared settings window.
+        {77, VK_F6, "F6"}, {78, VK_F7, "F7"}, {79, VK_F8, "F8"},
         {80, VK_F9, "F9"}, {81, VK_F10, "F10"}, {82, VK_F11, "F11"},
         {25, 'G', "G"}, {26, 'H', "H"}, {29, 'K', "K"}, {33, 'O', "O"}, {34, 'P', "P"}
     };
@@ -162,6 +163,7 @@ namespace Controls
     static void Tick(BYTE* keyboard, float delta)
     {
         keyboardTick(keyboard, delta);
+        PollSettings(GetTickCount64());
         const BYTE* device = *input;
         if (!device || !device[0x7B92] || device[0x7B93] || device[0x65]) return;
         if (*reinterpret_cast<const unsigned*>(device + 0x18) != 1) return;

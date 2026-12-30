@@ -210,11 +210,9 @@ static HWND g_window;
 
 static BOOL CALLBACK FindWindowOfGame(HWND window, LPARAM)
 {
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
     RECT r{};
-    if (process == GetCurrentProcessId() && IsWindowVisible(window) && GetClientRect(window, &r) &&
-        r.right >= 320 && r.bottom >= 180 && !(GetWindowLongW(window, GWL_STYLE) & WS_CHILD))
+    if (NativeDisplay::gameWindow(window, nullptr) && GetClientRect(window, &r) &&
+        r.right >= 320 && r.bottom >= 180)
     {
         g_window = window;
         return FALSE;
@@ -225,7 +223,7 @@ static BOOL CALLBACK FindWindowOfGame(HWND window, LPARAM)
 
 static HWND GameWindow()
 {
-    if (g_window == nullptr || !IsWindow(g_window))
+    if (!NativeDisplay::gameWindow(g_window, nullptr))
     {
         g_window = nullptr;
         if (FindWindowOfGame(GetActiveWindow(), 0))

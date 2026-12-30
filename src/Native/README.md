@@ -9,6 +9,34 @@ Use PowerShell 7, Python 3 on PATH as `python`, Visual Studio C++ x86/x64 tools 
 
 For updates, keep running the project's own script, for example `.\src\MVCI\build.ps1`. Builds stay in the project's `bin`. No game files are installed. The Unity command still takes `-Name`, `-Title` and `-GamePath`.
 
+## F5 settings
+
+Press **F5** with the game in focus to open the fix's settings. Press F5 or Escape to close. Use Tab, arrows and Space or the mouse. Enter confirms typed values. Reset all asks for confirmation. Changes save to the INI beside the ASI and the panel labels settings that need a restart. Existing shortcuts and hand edits still work.
+
+The shared build generates the panel from `<project>.Ultrawide.ini` on every build, including updates. Edit the **shipped** defaults in the project directory. Never generate the panel from a player's file. Keep the ASI and INI basenames identical. Only the listed public keys are editable. Internal, Online, Probe and Debug sections stay private.
+
+The generator recognises the current games' settings and treats new 0/1 values as checkboxes. Other unknown values get a text field. Add a comment immediately above a setting for a different control. Use `live` only when the fix already reads that value again while running. It labels the control and doesn't add a game-side reader.
+
+```ini
+[Display]
+; @ui live aspect
+HUDAspect=Auto
+; @ui decimal 0.5 2
+FOVMultiplier=1.00
+; @ui integer 0 100
+Opacity=80
+; @ui choice Small|Medium|Large
+TextSize=Medium
+; @ui hidden
+FirstRun=0
+```
+
+`@ui boolean` and `@ui text` are also available. Use `@ui live` alone to keep automatic control selection. Use `choice` when the game accepts only fixed ratios. For a new fix, reserve F5 and check the game's bindings. Check the final menu in the game, including focus, saving, restart labels and any existing shortcuts.
+
+The ASI links [Dear ImGui v1.93.1](https://github.com/ocornut/imgui/releases/tag/v1.93.1) statically. The first build downloads a pinned archive and verifies its SHA-256. Later builds use the local cache. Distribute `Licenses/ImGui.txt` with the other notices. Players don't need a separate ImGui installation.
+
+The manager starts from `StartLog` after the project's process guard. For a later build check, defer it as in Lion. F5 opens a game-owned Win32 tool window with its own Direct3D 11 software device. It doesn't replace the game's window procedure or share the game's graphics state. Games that already intercept device creation should ignore `NativeConfig::IsMenuThread()` as WARRIORS Abyss does. If the window can't open, the INI still works.
+
 ## What runs on each build
 
 - `Build-Native.ps1` preprocesses the configured translation units and their active includes, including probe guards. List additional units in the project wrapper with `-Sources dllmain.cpp,Other.cpp`. Use unique file stems. The build uses the project's MinHook copy or MVCI's copy, preserving architecture, libraries, probe modes and assembly inputs.
@@ -20,7 +48,8 @@ For updates, keep running the project's own script, for example `.\src\MVCI\buil
 - The same test checks that `NativeGraphics::DrawWithViewport` restores the original viewport after one draw and leaves declined, empty and multiple viewports alone. Each WARRIORS Abyss build also records the low-health glow draw and the next draw, then checks zero to three viewports on a Direct3D 11 software device (WARP).
 - `tests/DisplayTests.cpp` checks that menu drawing and pointer input agree after switching from a wide to a tall window in both fit and span modes. Hyper Light Drifter also checks both menu scales and withholds its pointer report while either measured dimension is stale.
 - `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It also checks the second log with a locked backup and with two and three copies running. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
-- Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
+- `tests/SettingsCheck.cpp` checks the generated defaults, validation, file edits, reset and read-only failures using a temporary INI. The separate `tests/workflow.py` run renders the actual panel on x86 and x64 and checks keyboard navigation, saving, unload and regeneration on update.
+- Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture, ImGui and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
 
 ## Startup logs
 

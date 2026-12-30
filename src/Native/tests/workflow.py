@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 SRC = Path(__file__).resolve().parents[2]
@@ -25,21 +26,23 @@ def run(*args, fails=False, cwd=None, timeout=None, env=None):
 def package(script, project, asi, mid):
     plan = project.parent / "plan.json"
     archive = project.parent / "Scratch_0.1.0.zip"
-    files = {asi.name: str(asi)}
+    ini = project / asi.with_suffix(".ini").name
+    files = {asi.name: str(asi), ini.name: str(ini)}
     plan.write_text(json.dumps(dict(version="0.1.0", arch="x64", project=str(project),
                                     files=files, fixes=[asi.name])))
     command = [sys.executable, "-I", script, plan, archive]
     run(*command)
     run(*command, "--check")
     with zipfile.ZipFile(archive) as z:
-        names = ["MinHook"] + (["SafetyHook", "Zydis", "Zycore"] if mid else [])
+        names = ["MinHook", "ImGui"] + (["SafetyHook", "Zydis", "Zycore"] if mid else [])
         assert {f.filename for f in z.infolist() if not f.is_dir()} == {
-            asi.name, *(f"Licenses/{name}.txt" for name in names)
+            asi.name, ini.name, *(f"Licenses/{name}.txt" for name in names)
         }
+        assert z.read(ini.name) == ini.read_bytes()
         for name in names:
             path = f"Licenses/{name}.txt"
             assert z.read(path) == (asi.parent / path).read_bytes()
-    missing = "Zydis.txt" if mid else "MinHook.txt"
+    missing = "Zydis.txt" if mid else "ImGui.txt"
     (asi.parent / "Licenses" / missing).unlink()
     assert missing in run(*command, "--check", fails=True)
 
@@ -79,14 +82,35 @@ def guarded_mvci(root):
 
 def checked_build(project, bits):
     output = run("pwsh", "-NoProfile", "-File", project / "build.ps1")
-    for check in ("Native loader checks", "Native call destination checks", "Native graphics diagnostics",
+    for check in ("Native settings", "Native loader checks", "Native call destination checks", "Native graphics diagnostics",
                   "Native viewport restoration", "Native menu resize", "Native log recovery"):
         assert output.count(f"{check} passed") == 1, check
         assert f"{check} passed ({bits}-bit)" in output, check
     return output
 
 
+def check_settings(project, bits):
+    native = project.parent / "Native"
+    with tempfile.TemporaryDirectory(prefix="settings window ") as tmp:
+        folder = Path(tmp)
+        run(sys.executable, "-I", "-B", native / "Config/schema.py", project, folder / "GameSettings.inc")
+        arch = "x86" if bits == 32 else "x64"
+        run("pwsh", "-NoProfile", "-Command", """
+            $ErrorActionPreference = 'Stop'
+            $installer = "${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer"
+            $vs = & "$installer\\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            $env:Path = "$installer;$env:Path"
+            $lib = & "$env:NATIVE_ROOT/Build-ImGui.ps1" -Arch $env:TEST_ARCH
+            $setup = '"{0}\\VC\\Auxiliary\\Build\\vcvars{1}.bat" >nul' -f $vs,$env:TEST_BITS
+            $cc = 'cl /nologo /std:c++17 /utf-8 /MT /EHsc /UNDEBUG /I. "{0}\\tests\\SettingsWindow.cpp" {1}' -f $env:NATIVE_ROOT,$lib.ClArgs
+            cmd.exe /d /c "$setup && $cc"
+            exit $LASTEXITCODE
+        """, cwd=folder, env={**os.environ, "NATIVE_ROOT": str(native), "TEST_ARCH": arch, "TEST_BITS": str(bits)})
+        run(folder / "SettingsWindow.exe", "window.bmp", "548", "0", "1", "test", cwd=folder, timeout=30)
+
+
 def exercise(fixture, packager):
+    run(sys.executable, "-I", "-B", SRC / "Native/tests/test_config_schema.py")
     run(sys.executable, "-I", "-B", SRC / "Native/tests/MonitorHost.py")
     guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
@@ -106,6 +130,7 @@ def exercise(fixture, packager):
 
     run(*create, "-Name", "Scratch32", "-Native", "x86")
     checked_build(root / "Scratch32", 32)
+    check_settings(root / "Scratch32", 32)
     run(*create, "-Name", "Scratch", "-Native", "x64")
     project = root / "Scratch"
     build = ["pwsh", "-NoProfile", "-File", project / "build.ps1"]
@@ -118,23 +143,35 @@ def exercise(fixture, packager):
     original = game.read_text()
     game.write_text(original + '\n#if 0\n#include <NativeMidHook.h>\n#include <UnrealSlot.h>\n#endif\n')
     log = checked_build(project, 64)
+    check_settings(project, 64)
     assert json.loads(record.read_text()) == dict(sha256=hashlib.sha256(asi.read_bytes()).hexdigest(),
-                                                  arch="x64", midHook=False)
+                                                  arch="x64", midHook=False, imgui=True)
     assert asi.is_file() and not notice.exists() and "UMG slot" not in log and "migration" not in log
     if packager:
         package(packager, project, asi, False)
     run(sys.executable, "-I", "-c", """
-import ctypes, sys, time
+import ctypes, _ctypes, sys, time
 from pathlib import Path
 module = ctypes.WinDLL(sys.argv[1])
 log = Path(sys.argv[1]).with_suffix('.log')
 for _ in range(100):
-    if log.exists() and b'No verified targets' in log.read_bytes():
+    if log.exists() and b'No verified targets' in log.read_bytes() and b'Ultrawide settings: F5' in log.read_bytes():
         break
     time.sleep(.05)
 else:
     raise AssertionError('starter did not report disabled state')
-""", asi)
+time.sleep(.7)
+kernel = ctypes.windll.kernel32
+assert not kernel.GetModuleHandleW("d3d11.dll") and not kernel.GetModuleHandleW("d3dcompiler_47.dll")
+_ctypes.FreeLibrary(module._handle)
+for _ in range(40):
+    if not kernel.GetModuleHandleW(Path(sys.argv[1]).name):
+        break
+    time.sleep(.05)
+else:
+    raise AssertionError("settings kept unloaded starter resident")
+print("F5 registered, graphics delayed, active timer unloaded")
+""", asi, timeout=20)
     # A failed recovery check must leave no previous build available for packaging.
     logging_test = root / "Native/tests/Logging.py"
     original_test = logging_test.read_bytes()
@@ -191,7 +228,11 @@ extern "C" __declspec(dllexport) bool TryInstall(Target& target) {
     assert "missing dependency fixture" in run(*build, fails=True) and not asi.exists()
     assert not record.exists()
     game.write_text(original)
-    assert "UMG slot" not in checked_build(project, 64) and asi.exists() and not notice.exists()
+    with (project / "Scratch.Ultrawide.ini").open("a") as ini:
+        ini.write("\n[Display]\nHUDAspect=Auto\n")
+    updated = checked_build(project, 64)
+    assert "UMG slot" not in updated and asi.exists() and not notice.exists()
+    assert "2 controls, F5" in updated
     graphics = root / "Native/tests/Graphics.cpp"
     graphics.write_text('#include <cstdio>\nint main() { puts("simulated graphics failure"); return 1; }\n')
     failure = run(*build, fails=True)

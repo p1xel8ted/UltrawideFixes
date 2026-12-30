@@ -76,16 +76,54 @@ static void ChangeFov(int direction)
     Save(cameraSection, L"FOVMultiplier", value);
 }
 
-static int ReadAspect(const wchar_t* key)
+static int ReadAspect(const wchar_t* key, int current)
 {
     wchar_t value[32];
-    GetPrivateProfileStringW(displaySection, key, L"Auto", value, _countof(value), ini);
+    if (!GetPrivateProfileStringW(displaySection, key, L"", value, _countof(value), ini)) return current;
     for (int i = 0; i < int(_countof(aspects)); ++i)
     {
         if (!_wcsicmp(value, aspects[i].label)) return i;
     }
-    Log("Unknown %ls selection. Using Auto.", key);
-    return 0;
+    Log("Unknown %ls selection. Keeping %ls.", key, aspects[current].label);
+    return current;
+}
+
+static FILETIME settingsWrite;
+static void ReadView(bool startup)
+{
+    const int h = ReadAspect(L"HUDAspect", hud);
+    const int u = ReadAspect(L"UIAspect", ui);
+    int percent = fov;
+    wchar_t value[32];
+    if (GetPrivateProfileStringW(cameraSection, L"FOVMultiplier", L"", value, _countof(value), ini))
+    {
+        wchar_t* end;
+        const double scale = wcstod(value, &end);
+        if (!*end && scale >= .5 && scale <= 2.)
+            percent = int(std::round(scale * 100));
+        else
+            Log("FOVMultiplier must be between 0.50 and 2.00. Keeping %.2f.", percent * .01);
+    }
+    if (!startup && hud == h && ui == u && fov == percent) return;
+    hud = h;
+    ui = u;
+    fov = percent;
+    Log("HUDAspect is %ls. UIAspect is %ls. SkipIntro is %d. FOVMultiplier is %.2f.",
+        aspects[h].label, aspects[u].label, int(skipIntro), FovMultiplier());
+}
+
+// The keyboard callback is the only settings writer after startup. Keep the last
+// good values while an editor replaces the file or a hotkey write fails.
+static void PollSettings(ULONGLONG now)
+{
+    static ULONGLONG next;
+    if (!*ini || now < next) return;
+    next = now + 500;
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(ini, GetFileExInfoStandard, &data) ||
+        !CompareFileTime(&settingsWrite, &data.ftLastWriteTime)) return;
+    settingsWrite = data.ftLastWriteTime;
+    ReadView(false);
 }
 
 static void ReadSettings(HMODULE module)
@@ -98,21 +136,8 @@ static void ReadSettings(HMODULE module)
         return;
     }
     wcscpy_s(ini + size - 4, 5, L".ini");
-    hud = ReadAspect(L"HUDAspect");
-    ui = ReadAspect(L"UIAspect");
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (GetFileAttributesExW(ini, GetFileExInfoStandard, &data)) settingsWrite = data.ftLastWriteTime;
     skipIntro = GetPrivateProfileIntW(L"02. General", L"SkipIntro", 1, ini) != 0;
-    wchar_t value[32];
-    GetPrivateProfileStringW(cameraSection, L"FOVMultiplier", L"1.00", value, _countof(value), ini);
-    wchar_t* end;
-    const double scale = wcstod(value, &end);
-    if (!*end && scale >= .5 && scale <= 2.)
-    {
-        fov = int(std::round(scale * 100));
-    }
-    else
-    {
-        Log("FOVMultiplier must be between 0.50 and 2.00. Using 1.00.");
-    }
-    Log("HUDAspect is %ls. UIAspect is %ls. SkipIntro is %d. FOVMultiplier is %.2f.",
-        aspects[hud].label, aspects[ui].label, int(skipIntro), FovMultiplier());
+    ReadView(true);
 }

@@ -5,6 +5,35 @@
 
 #include "HudAnchorTests.h"
 
+static DWORD WINAPI CheckWindowSelection(void*)
+{
+    // The settings window can appear before the game recreates its main window.
+    wchar_t name[64];
+    swprintf_s(name, L"DrifterWindow-%lu", GetCurrentProcessId());
+    HDESK original = GetThreadDesktop(GetCurrentThreadId());
+    HDESK desktop = CreateDesktopW(name, nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    CHECK(desktop && SetThreadDesktop(desktop));
+    auto makeWindow = [](DWORD style, HWND owner) {
+        HWND window = CreateWindowExW(WS_EX_NOACTIVATE | style, L"Static", L"Test", WS_POPUP | WS_VISIBLE,
+            0, 0, 640, 480, owner, nullptr, nullptr, nullptr);
+        CHECK(window);
+        return window;
+    };
+    HWND tool = makeWindow(WS_EX_TOOLWINDOW, nullptr);
+    HWND owned = makeWindow(0, tool);
+    CHECK(FindWindowOfGame(tool, 0) && FindWindowOfGame(owned, 0));
+    CHECK(!GameWindow());
+    HWND game = makeWindow(0, nullptr);
+    HWND menu = makeWindow(WS_EX_TOOLWINDOW, game);
+    g_window = menu;
+    CHECK(GameWindow() == game);
+    CHECK(DestroyWindow(game) && !GameWindow());
+    CHECK(DestroyWindow(tool));
+    CHECK(SetThreadDesktop(original) && CloseDesktop(desktop));
+    puts("PASS owned and tool windows ignored when finding or replacing the game window");
+    return 0;
+}
+
 static double Number(const uint8_t* p)
 {
     double value;
@@ -766,6 +795,9 @@ static void CheckPanels()
 int wmain(int argc, wchar_t** argv)
 {
     if (argc > 1 && *argv[1]) CheckInstalled(argv[1]);
+    HANDLE worker = CreateThread(nullptr, 0, CheckWindowSelection, nullptr, 0, nullptr);
+    CHECK(worker && WaitForSingleObject(worker, 10000) == WAIT_OBJECT_0);
+    CloseHandle(worker);
     CheckPanels();
     CheckHudAnchor();
     CheckSelection();
