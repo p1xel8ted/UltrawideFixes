@@ -7,6 +7,8 @@
 
 #include "../Native/NativeFix.h"
 #include "../Native/NativeDisplay.h"
+#include "../Native/NativeMidHook.h"
+#include "WalkArea.h"
 
 #define FIX_VERSION "0.1.1"
 
@@ -146,13 +148,30 @@ static const DWORD ChunkCount = 0x1C;
 static const DWORD ObjectEntrySize = 24;
 static const DWORD ObjectEntryFlags = 8;
 
+// The simulation copies the physical walls and camera edges to four stack
+// locals in thousandths. Intercept only after all four stores, before the loop.
+static Target WalkLimits = { "Movement limits",
+    "41 69 86 34 01 00 00 E8 03 00 00 4D 8B E0 45 8B AF 30 03 00 00 89 84 24 80 00 00 00 "
+    "41 69 86 38 01 00 00 E8 03 00 00 89 44 24 78 41 69 86 20 01 00 00 E8 03 00 00 89 44 24 58 "
+    "41 69 86 24 01 00 00 E8 03 00 00 45 8B F0 89 44 24 50 41 8B C5 C1 E8 02 24 01 41 C1 ED 06 89 44 24 70" };
+static Target Training = { "Training entry",
+    "48 8B 05 ? ? ? ? 48 8B F2 0F B6 88 F0 02 00 00 80 F9 08 74 06 88 88 F2 02 00 00 C6 80 F0 02 00 00 08" };
+static Target Network = { "Network manager",
+    "40 53 48 83 EC 20 65 48 8B 04 25 58 00 00 00 8B 0D ? ? ? ? BA 14 00 00 00 48 8B 0C C8 8B 04 0A "
+    "39 05 ? ? ? ? 7F 0D 48 8D 05 ? ? ? ? 48 83 C4 20 5B C3" };
+static Target Connected = { "Network availability",
+    "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 84 C0 74 16 E8 ? ? ? ? 84 C0 75 0D 0F B6 83 84 41 2F 00 48 83 C4 20 5B C3" };
+static Target Theater = { "Offline theater check",
+    "E8 ? ? ? ? 48 8B C8 48 8B F0 E8 ? ? ? ? 84 C0 74 0C C7 87 70 06 00 00 02 00 00 00 EB 16 "
+    "48 8B CE E8 ? ? ? ? 84 C0 75 0A C7 87 70 06 00 00 01 00 00 00" };
 static Target* const Targets[] = {
     &ViewPoint, &SideBars, &Projection, &MenuLayout, &BattleStateClass,
     &WidgetPartClass, &SetDrawSize, &SetWidgetScale, &SetWidgetOffset, &AddToScreen,
     &VersusClass, &SetSlotOffsets, &ResolutionChange, &ColourFill, &CutsceneBars,
     &TitleIntro, &SaveWarning, &StepStart, &ResolutionList, &GrowCall,
     &FreeMemory, &ApplyDisplay, &ApplyLoaded, &SaveSettings, &WorldUse,
-    &SettingsUse, &ReadModes, &SavedFields, &MainMenuClass, &MenuArtClass, &PauseClass, &BlurClass, &CanvasClass, &SetClipping, &ObjectLookup
+    &SettingsUse, &ReadModes, &SavedFields, &MainMenuClass, &MenuArtClass, &PauseClass, &BlurClass, &CanvasClass, &SetClipping, &ObjectLookup,
+    &WalkLimits, &Training, &Connected, &Theater
 };
 
 struct GameList
@@ -864,6 +883,72 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
 }
 
 // Keeps the window size for the camera.
+static NativeMidHook walkHook;
+static BYTE* modeOwner;
+static BYTE* networkReady;
+static volatile LONG walkPercent;
+
+static void ReadWalkSettings()
+{
+    char enabled[16], value[16];
+    GetPrivateProfileStringA("General", "WideWalkArea", "0", enabled, sizeof(enabled), g_iniPath);
+    GetPrivateProfileStringA("General", "WalkAreaPercent", "100", value, sizeof(value), g_iniPath);
+    int percent = WalkArea::Percent(enabled, value);
+    static int last = -1, lastEnabled = -1;
+    int on = strcmp(enabled, "1") == 0;
+    int requested = WalkArea::Percent("1", value);
+    if (last == requested && lastEnabled == on) return;
+    last = requested;
+    lastEnabled = on;
+    InterlockedExchange(&walkPercent, percent);
+    Log("Experimental WideWalkArea=%d WalkAreaPercent=%d (offline Training only)", on, requested);
+}
+
+static void AdjustWalk(safetyhook::Context& ctx)
+{
+    int percent = walkPercent;
+    if (!percent) return;
+    BYTE* world = *(BYTE**)World;
+    BYTE* state = world ? *(BYTE**)(world + WorldGameState) : nullptr;
+    BYTE* game = *(BYTE**)modeOwner;
+    if (!game || !IsA(state, BattleStateClass) || *(uintptr_t*)(state + 0xc38) != ctx.r15) return;
+    int mode = game[0x2f0], previous = game[0x2f2], network = *networkReady;
+    bool allowed = WalkArea::Offline(mode, previous, network);
+    static int last = -1;
+    int key = mode | (previous << 8) | (network << 16);
+    if (key != last)
+    {
+        Log("WideWalkArea %s (mode %d from %d, network %d)", allowed ? "allowed" : "stock", mode, previous, network);
+        last = key;
+    }
+    if (!allowed) return;
+    auto stack = (BYTE*)ctx.rsp;
+    int& left = *(int*)(stack + 0x58);
+    int& right = *(int*)(stack + 0x50);
+    WalkArea::Bounds walls{ *(int*)(stack + 0x80), *(int*)(stack + 0x78) };
+    auto expanded = WalkArea::Expand({left, right}, walls, g_windowWidth, g_windowHeight, percent);
+    left = expanded.left;
+    right = expanded.right;
+}
+
+static void InstallWalk()
+{
+    modeOwner = AddressIn(Training, 3, sizeof(void*));
+    // Many Unreal singletons have this getter. Only inspect the one used by
+    // the offline branch, and verify its complete fast path.
+    BYTE* getter = AddressIn(Theater, 1, 54);
+    if (getter) CountMatches(Network, getter, getter + 54);
+    BYTE* manager = AddressIn(Network, 44, 0x2f4185);
+    if (!modeOwner || !manager || !CallsTarget(Theater, 1, Network) || !CallsTarget(Theater, 36, Connected))
+    {
+        Log("WideWalkArea unavailable, keeping stock movement");
+        return;
+    }
+    networkReady = manager + 0x2f4184;
+    NativeMidChange limits{walkHook, WalkLimits, 76, AdjustWalk};
+    InstallFeature("Experimental WideWalkArea", {Require(Training), Require(Network), Require(Connected), Require(Theater), limits.Change()});
+}
+
 static DWORD WINAPI WatchWindow(LPVOID)
 {
     NativeDisplay::WindowMonitor monitor;
@@ -891,6 +976,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
             g_windowHeight = client.bottom;
         }
 
+        ReadWalkSettings();
         Sleep(250);
     }
 }
@@ -941,6 +1027,7 @@ static bool FindGameCode()
     LogTargets(Targets, _countof(Targets));
     for (Target* target : Targets)
     {
+        if (target == &WalkLimits) break;
         if (!Found(*target))
         {
             Log("Fix off: all targets must match exactly once");
@@ -962,10 +1049,12 @@ static bool FindGameCode()
         && Hook(ColourFill, &FillRectHook, &g_fillRect) && Hook(AddToScreen, &AddToScreenHook, &g_addToScreen)
         && Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
     Log("Game code hooks: %s", hooked ? "on" : "could not be set up");
+    if (hooked) InstallWalk();
     if (!hooked)
     {
         for (Target* target : Targets)
         {
+            if (target == &WalkLimits) break;
             MH_STATUS status = MH_DisableHook(target->at);
             if (status != MH_ERROR_NOT_CREATED && status != MH_ERROR_DISABLED)
             {
