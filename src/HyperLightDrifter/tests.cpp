@@ -585,6 +585,130 @@ static void CheckRooms()
     CheckSceneDrawing();
 }
 
+static void CheckMenuResize()
+{
+    using namespace NativeDisplay;
+    decltype(&ReadGlobal) table[] = { nullptr, ReadGlobal };
+    auto vtable = table;
+    void* globals = &vtable;
+    g_globals = &globals;
+    g_vw = &displayId;
+    g_vh = &heightId;
+    g_surfaceScale = &modeId;
+    g_viewWidth = &viewId;
+    g_viewHeight = &heightId;
+    static GameSize measured;
+    g_guiW = [](RValue* out, void*, void*, int, RValue*) { out->real = measured.width; };
+    g_guiH = [](RValue* out, void*, void*, int, RValue*) { out->real = measured.height; };
+    g_portX = g_portY = [](RValue* out, void*, void*, int, RValue*) { out->real = 0; };
+    g_portW = [](RValue* out, void*, void*, int, RValue*) { out->real = displayWidth.real; };
+    g_getPortHeight = [](RValue* out, void*, void*, int, RValue*) { out->real = viewHeight.real; };
+
+    // Observe the world translation in effect during Draw, including its reset.
+    static Point translation, drawn;
+    g_matrixBuild = [](RValue* out, void*, void*, int n, RValue* args)
+    {
+        CHECK(n == 9);
+        static Point matrix;
+        matrix = { args[0].real, args[1].real };
+        out->pointer = &matrix;
+    };
+    g_matrixSet = [](RValue*, void*, void*, int n, RValue* args)
+    {
+        CHECK(n == 2 && args[0].real == 2 && args[1].pointer);
+        translation = *static_cast<Point*>(args[1].pointer);
+    };
+    g_menusDraw = [](void*, void*) { drawn = { 10 + translation.x, 20 + translation.y }; };
+
+    // Fixed camera. The game reads canvas coordinates, the report reads client pixels.
+#ifdef PROBE
+    // The probe looks up mouse_y on first read. CheckSelection freed its mock image.
+    static uint8_t names[] = "\0mouse_y";
+    static uint64_t variables[] = { uint64_t(names + 1), uint64_t(mouseYId) };
+    g_rdata = { names, sizeof(names) };
+    g_data = { (uint8_t*)variables, sizeof(variables) };
+#endif
+    static int mouseXId = 10;
+    g_mouseXId = &mouseXId;
+    g_mouseYId = &mouseYId;
+    static Point game, local;
+    g_readBuiltin = [](void*, int id, int, RValue* out)
+    {
+        CHECK(id == mouseXId || id == mouseYId);
+        *out = { id == mouseXId ? game.x : game.y };
+        return true;
+    };
+    static auto readMouse = []()
+    {
+        RValue x{}, y{};
+        CHECK(MenuMouseRead(nullptr, mouseXId, 0, &x) && MenuMouseRead(nullptr, mouseYId, 0, &y));
+        return Point{ x.real, y.real };
+    };
+    g_menusEndStep = [](void*, void*) { local = readMouse(); };
+    auto click = [](Point sample)
+    {
+        game = sample;
+        local = {};
+        MenusEndStepHook(nullptr, nullptr);
+        CHECK(g_menuInput && !g_inMenus);
+        Point raw = readMouse();
+        CHECK(raw.x == game.x && raw.y == game.y);
+    };
+    auto sampleFrame = [&](Rect client, double scale, GameSize gui, Point sample, POINT cursor, bool current)
+    {
+        g_expected = SizeFor(int(client.width), int(client.height));
+        displayWidth.real = viewWidth.real = g_expected.width;
+        viewHeight.real = g_expected.height;
+        modeValue.real = scale;
+        measured = gui;
+        drawn = translation = {};
+        MenusDrawHook(nullptr, nullptr);
+        CHECK(drawn.x == sample.x && drawn.y == sample.y && translation.x == 0 && translation.y == 0);
+        click(sample);
+        CHECK(local.x == 10 && local.y == 20);
+        Frame frame{};
+        frame.client = client;
+        bool sampled = false;
+        MeasureLayout(frame, nullptr, nullptr, [&](POINT& point)
+        {
+            sampled = true;
+            point = cursor;
+            return true;
+        });
+        CHECK(sampled == current && frame.menu.valid() == current && frame.viewport.valid() == current);
+        CHECK(frame.input.valid() == current && frame.inputReference.valid() == current);
+        if (current)
+        {
+            CHECK(frame.input.x == cursor.x && frame.input.y == cursor.y);
+            CHECK(frame.inputReference.x == local.x && frame.inputReference.y == local.y);
+            Point pixel = frame.menu.toPixels(local);
+            CHECK(pixel.x == cursor.x && pixel.y == cursor.y);
+        }
+        printf("PASS menu %gx%g scale %g GUI %gx%g draw (%g,%g) input (%g,%g) client (%ld,%ld) report %s\n",
+            client.width, client.height, scale, gui.width, gui.height, drawn.x, drawn.y, local.x, local.y,
+            cursor.x, cursor.y, current ? "matched" : "withheld");
+    };
+
+    g_menuYReady = true;
+    const Rect wide{0,0,2560,1080}, tall{0,0,1920,1200};
+    sampleFrame(wide, 1, {640,270}, {90,20}, {360,80}, true);
+    sampleFrame(wide, 2, {1280,540}, {90,20}, {360,80}, true);
+    click({79,20});
+    CHECK(local.x == -1 && local.y == 20);
+    puts("PASS menu outside X 79 -> -1, both axes unchanged outside End Step");
+    sampleFrame(tall, 1, measured, {10,35}, {40,140}, false);
+    sampleFrame(tall, 1, {1280,300}, {10,35}, {40,140}, false);
+    sampleFrame(tall, 1, {480,540}, {10,35}, {40,140}, false);
+    sampleFrame(tall, 1, {480,300}, {10,35}, {40,140}, true);
+    click({10,14});
+    CHECK(local.x == 10 && local.y == -1);
+    g_menuYReady = false;
+    click({10,35});
+    CHECK(local.x == 10 && local.y == 35);
+    puts("PASS menu outside Y 14 -> -1, disabled Y stays 35");
+    g_globals = nullptr;
+}
+
 static void CheckPanels()
 {
     auto tall = ApplicationSize(SizeFor(1920, 1200), 1);
@@ -646,4 +770,5 @@ int wmain(int argc, wchar_t** argv)
     CheckHudAnchor();
     CheckSelection();
     CheckRooms();
+    CheckMenuResize();
 }

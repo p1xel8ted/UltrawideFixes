@@ -1076,6 +1076,44 @@ static void UpdateDisplay(void* self, void* other)
     g_screenHeight = r.bottom;
 }
 
+template<class ReadCursor>
+static void MeasureLayout(NativeDisplay::Frame& frame, void* self, void* other, ReadCursor readCursor)
+{
+    using namespace NativeDisplay;
+    Rect gui{ 0, 0, GlobalReal(g_vw), GlobalReal(g_vh) };
+    // The runner reports the previous GUI for one frame after a resize.
+    // The viewport and panels use game pixels at either application scale.
+    GameSize app = ApplicationSize({ gui.width, gui.height }, GlobalReal(g_surfaceScale));
+    if (gui.valid() && app.width && Measure(g_guiW, self, other) == app.width &&
+        Measure(g_guiH, self, other) == app.height)
+    {
+        auto output = fitted(frame.client, gui);
+        auto pixels = [&](Rect area)
+        {
+            Point origin = output.toPixels({ area.x, area.y });
+            return Rect{ origin.x, origin.y, area.width * output.pixels.width / gui.width,
+                         area.height * output.pixels.height / gui.height };
+        };
+        frame.viewport = pixels({ Measure(g_portX, self, other, 1), Measure(g_portY, self, other, 1),
+            Measure(g_portW, self, other, 1), Measure(g_getPortHeight, self, other, 1) });
+        auto menu = MenuLayout(GlobalReal(g_vw), GlobalReal(g_vh));
+        frame.menu = { menu.reference, pixels(menu.pixels) };
+        if (g_hud.installed)
+        {
+            Rect hud{ g_hud.inset, 0, gui.width - 2 * g_hud.inset, gui.height };
+            frame.hud = { { 0, 0, hud.width, hud.height }, pixels(hud) };
+        }
+        // mouse_x and mouse_y are world coordinates, including camera motion.
+        // Sample the actual client cursor for diagnostics, never a room offset.
+        POINT cursor{};
+        if (g_menuInput && readCursor(cursor))
+        {
+            frame.input = { double(cursor.x), double(cursor.y) };
+            frame.inputReference = frame.menu.toReference(frame.input, Outside::Allow);
+        }
+    }
+}
+
 static void ReportDisplay(void* self, void* other)
 {
     using namespace NativeDisplay;
@@ -1109,38 +1147,10 @@ static void ReportDisplay(void* self, void* other)
     double surface = GlobalReal(g_surface);
     if (Measure(g_exists, self, other, 1, surface) == 1)
         frame.render = { 0, 0, Measure(g_surfaceW, self, other, 1, surface), Measure(g_surfaceH, self, other, 1, surface) };
-    Rect gui{ 0, 0, GlobalReal(g_vw), GlobalReal(g_vh) };
-    // The runner reports the previous GUI for one frame after a resize.
-    // The viewport and panels use game pixels at either application scale.
-    GameSize app = ApplicationSize({ gui.width, gui.height }, GlobalReal(g_surfaceScale));
-    if (gui.valid() && app.width && Measure(g_guiW, self, other) == app.width &&
-        Measure(g_guiH, self, other) == app.height)
+    MeasureLayout(frame, self, other, [&](POINT& cursor)
     {
-        auto output = fitted(frame.client, gui);
-        auto pixels = [&](Rect area)
-        {
-            Point origin = output.toPixels({ area.x, area.y });
-            return Rect{ origin.x, origin.y, area.width * output.pixels.width / gui.width,
-                         area.height * output.pixels.height / gui.height };
-        };
-        frame.viewport = pixels({ Measure(g_portX, self, other, 1), Measure(g_portY, self, other, 1),
-            Measure(g_portW, self, other, 1), Measure(g_getPortHeight, self, other, 1) });
-        auto menu = MenuLayout(GlobalReal(g_vw), GlobalReal(g_vh));
-        frame.menu = { menu.reference, pixels(menu.pixels) };
-        if (g_hud.installed)
-        {
-            Rect hud{ g_hud.inset, 0, gui.width - 2 * g_hud.inset, gui.height };
-            frame.hud = { { 0, 0, hud.width, hud.height }, pixels(hud) };
-        }
-        // mouse_x and mouse_y are world coordinates, including camera motion.
-        // Sample the actual client cursor for diagnostics, never a room offset.
-        POINT cursor{};
-        if (g_menuInput && GetCursorPos(&cursor) && ScreenToClient(window, &cursor) && PtInRect(&r, cursor))
-        {
-            frame.input = { double(cursor.x), double(cursor.y) };
-            frame.inputReference = frame.menu.toReference(frame.input, Outside::Allow);
-        }
-    }
+        return GetCursorPos(&cursor) && ScreenToClient(window, &cursor) && PtInRect(&r, cursor);
+    });
     display.report(frame, Log);
 }
 
