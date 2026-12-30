@@ -1624,11 +1624,6 @@ static void MonitorSize(int* width, int* height)
     GetMonitorInfoA(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &info);
     *width = info.rcMonitor.right - info.rcMonitor.left;
     *height = info.rcMonitor.bottom - info.rcMonitor.top;
-#ifdef PROBE
-    // Pretends the monitor has a size its modes leave out.
-    *width = GetPrivateProfileIntA("Test", "MonitorWidth", *width, g_iniPath);
-    *height = GetPrivateProfileIntA("Test", "MonitorHeight", *height, g_iniPath);
-#endif
 }
 
 // One display mode as the engine keeps it.
@@ -2152,11 +2147,7 @@ static void Install(HMODULE self)
 
     GetModuleFileNameA(self, g_iniPath, MAX_PATH);
     strcpy_s(strrchr(g_iniPath, '.'), 5, ".ini");
-#ifdef PROBE
-    Log("Granblue Fantasy Versus: Rising ultrawide fix " FIX_VERSION ", test x64 build of " __DATE__);
-#else
     Log("Granblue Fantasy Versus: Rising ultrawide fix " FIX_VERSION ", release x64 build of " __DATE__);
-#endif
 
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     Log("Setting SkipIntro: %d", g_skipIntro);
