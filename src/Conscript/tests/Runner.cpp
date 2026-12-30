@@ -249,6 +249,17 @@ static void CheckLayouts()
     assert(!PaperStrips(600, invalid, { 100, 225 }, { 280, 481 }));
     MapStrips(NAN, invalid);
     MapStrips(0, invalid);
+    wide = MakeLayout(1920, 1080, 3200, 600, 0);
+    const Layout normal = MakeLayout(1920, 1080, 1920, 1080, 0);
+    assert(wide.menu == normal.menu && wide.view != normal.view);
+    assert(!HoldPage(wide, wide, true, false, false));
+    assert(HoldPage(wide, normal, true, false, false));
+    assert(HoldPage(wide, tall, true, true, false));
+    assert(HoldPage(wide, wide, true, true, false));
+    assert(!HoldPage(wide, normal, false, true, false));
+    assert(!HoldPage(wide, normal, false, false, true));
+    assert(HoldPage(wide, tall, false, false, true));
+    assert(!HoldPage({}, normal, true, false, true));
     for (double margin : { 0.25, 82.5, 201.5, 202.0, 202.25, 240.0, 480.0, 700.0 })
     {
         double x = 0, source = 77;

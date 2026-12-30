@@ -77,6 +77,15 @@ static Layout MakeLayout(double presetWidth, double presetHeight, double clientW
     return l;
 }
 
+// Offset slots must keep their coordinates across the entire resize, even
+// when the window returns to its original size before the page closes.
+static bool HoldPage(const Layout& current, const Layout& next, bool offsetSlots, bool fitting, bool cachedControls)
+{
+    if (current.height <= 0) return false;
+    if (offsetSlots && (fitting || !(current == next))) return true;
+    return cachedControls && (current.height != next.height || current.menu != next.menu);
+}
+
 // Where the menu pages sit in the window: pixels per unit, and the empty units each side.
 struct Placement
 {

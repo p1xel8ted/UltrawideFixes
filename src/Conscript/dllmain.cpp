@@ -49,8 +49,8 @@ static double g_clientWidth, g_clientHeight;
 static double g_screenWidth, g_screenHeight;
 static Layout g_layout;
 static Placement g_place;
-static bool g_fittingPage, g_pauseDrawn;
-static Section g_pauseCalls;
+static bool g_fittingPage, g_pauseDrawn, g_slotsDrawn;
+static Section g_pauseCalls, g_storageCalls, g_upgradeCalls, g_tradeCalls;
 static bool g_drawing;
 static bool g_inPicture, g_extendTitle, g_titleDrawn;
 static Target t_mainMenu;
@@ -419,12 +419,22 @@ struct PaperLayer
     }
 };
 
+// Sell uses the equipped bag until the player switches to selling from
+// storage. Keep the same pattern and trim on both appearances of each bag.
+static PaperLayer g_bags[] = {
+    { "spr_inv_bg_english" }, { "spr_inv_bg_french" }, { "spr_inv_bg_german" }, { "spr_inv_bg_khaki" },
+    { "spr_inv_bg_gold", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
+    { "spr_inv_bg_silver", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
+    { "spr_inv_bg_patriot", { 4, 44 }, { 404, 476 } }
+};
+
 struct PaperPage
 {
     const char* event;
     Target background;
-    PaperLayer layers[10];
-    bool notebook = false;
+    PaperLayer layers[5];
+    bool usesBag = false;
+    Section* track = nullptr;
     Section calls;
 };
 
@@ -449,20 +459,17 @@ static PaperPage g_pages[] = {
         { "spr_map_overlay", {}, {}, 270, 0 } } },
     { "gml_Object_obj_pause_control_Draw_64",
       { "Pause notebook", "F3 0F 11 64 24 20 F3 44 0F 10 25 ?? ?? ?? ?? 41 0F 28 D4 49 8B CF E8 ?? ?? ?? ??" },
-      { { "spr_pause_bg", { 60, 188 }, { 292, 420 } } }, true },
+      { { "spr_pause_bg", { 60, 188 }, { 292, 420 } } }, false, &g_pauseCalls },
     { "gml_Object_obj_costumeSelect_control_Draw_64",
       { "Costumes", "F3 0F 11 64 24 20 F3 44 0F 10 2D ?? ?? ?? ?? 41 0F 28 D5 49 8B CF E8 ?? ?? ?? ??" },
       { { "spr_costumeSelect_bg", { 48, 176 }, { 288, 416 } } } },
     { "gml_Object_obj_inv_control_Draw_64",
       { "Inventory cloth", "45 0F 57 ED F3 44 0F 11 6C 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D4 49 8B CF E8 ?? ?? ?? ??" },
-      { { "spr_inv_bg_english" }, { "spr_inv_bg_french" }, { "spr_inv_bg_german" }, { "spr_inv_bg_khaki" },
-        { "spr_inv_bg_gold", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
-        { "spr_inv_bg_silver", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
-        { "spr_inv_bg_patriot", { 4, 44 }, { 404, 476 } }, { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 },
-        { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+      { { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 },
+        { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_map_overlay", {}, {}, 270, 0 } }, true },
     { "gml_Object_obj_itembox_shadows_Draw_64",
       { "Storage shadow", "F3 0F 11 64 24 20 F3 44 0F 10 15 ?? ?? ?? ?? 41 0F 28 D2 48 8B CE E8 ?? ?? ?? ??" },
-      { { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 } } },
+      { { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 } }, false, &g_storageCalls },
     { "gml_Object_obj_notes_control_Draw_64",
       { "Files paper", "45 0F 57 E4 F3 44 0F 11 64 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D3 49 8B CF E8 ?? ?? ?? ??" },
       { { "spr_notes_bg", { 126, 326 } }, { "spr_map_overlay", {}, {}, 270, 0 } } },
@@ -472,11 +479,11 @@ static PaperPage g_pages[] = {
     { "gml_Object_obj_trade_control_Draw_64",
       { "Trade paper", "F3 0F 11 64 24 20 F2 0F 5A DE 41 0F 28 D3 F2 48 0F 2C D0 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ??" },
       { { "spr_trade_bg", { 72, 200 }, { 288, 416 } }, { "spr_sell_bg", { 60, 125 }, { 310, 400 } },
-        { "spr_map_overlay", {}, {}, 270, 0 } } },
+        { "spr_map_overlay", {}, {}, 270, 0 } }, true, &g_tradeCalls },
     { "gml_Object_obj_upgrade_control_Draw_64",
       { "Upgrade paper", "F3 0F 11 7C 24 20 0F 28 DE 41 0F 28 D5 4C 8B BD ?? ?? ?? ?? 49 8B CF E8 ?? ?? ?? ??" },
       { { "spr_upgrade_bg" }, { "spr_upgrade_bottom", { 48, 176 }, { 288, 416 }, 107, 107 },
-        { "spr_map_overlay", {}, {}, 270, 0 } } }
+        { "spr_map_overlay", {}, {}, 270, 0 } }, false, &g_upgradeCalls }
 };
 
 static PaperLayer* PageLayer(void* self, ULONG_PTR caller, int id)
@@ -489,6 +496,11 @@ static PaperLayer* PageLayer(void* self, ULONG_PTR caller, int id)
             if (!layer.name) break;
             if (layer.Matches(self, id)) return &layer;
         }
+        if (page.usesBag)
+        {
+            for (PaperLayer& bag : g_bags)
+                if (bag.Matches(self, id)) return &bag;
+        }
         break;
     }
     return nullptr;
@@ -500,24 +512,43 @@ static void PageSprite(void* self, int id, float frame, float x, float y, float 
 {
     ULONG_PTR caller = (ULONG_PTR)_ReturnAddress();
     if (g_pauseCalls.Contains(caller)) g_pauseDrawn = true;
-    if ((g_layout.changed || g_fittingPage) && g_place.side > 0 && angle == 0 && xs != 0 && ys != 0 &&
+    bool storage = g_storageCalls.Contains(caller);
+    if (storage || g_upgradeCalls.Contains(caller) || g_tradeCalls.Contains(caller)) g_slotsDrawn = true;
+    bool taller = g_fittingPage && g_place.top > 0;
+    if ((g_layout.changed || g_fittingPage) && (g_place.side > 0 || taller) && angle == 0 && xs != 0 && ys != 0 &&
         std::isfinite(xs) && std::isfinite(ys))
     {
         PaperLayer* layer = PageLayer(self, caller, id);
         double dx = x - g_layout.menu / 2;
         double shift = layer && std::fabs(dx) >= 1 ? layer->storageShift : 0;
-        if (layer && std::fabs(dx - shift * xs) < 1)
+        bool belt = layer && storage && layer->height == 26 && xs > 0 && std::fabs(dx - 231 * xs) < 1;
+        if (layer && (belt || std::fabs(dx - shift * xs) < 1))
         {
             double extra = (g_place.right + g_place.side - g_layout.menu) / g_layout.scale;
             // Categories turns the sheet over. Keep the spare pixel on the
             // correct side of the page when the client has an odd width.
             double margin = xs > 0 ? g_place.side : g_place.right - g_layout.menu;
             double origin = x - (240 + shift + margin / g_layout.scale) * xs;
+            // Storage starts its belt at the divider. Keep the buckle there
+            // and only extend the leather when the right tip is visible.
+            if (belt)
+            {
+                origin = x - 240.0 * xs;
+                extra = (g_place.right - x) / xs - 240;
+            }
             if (!layer->first.right)
             {
                 double span = (480 + extra) * xs;
                 x = (float)(origin + span / 2);
                 xs = (float)(span / 480);
+                // A 16:9 page fitted to a taller client reveals the top and
+                // bottom of the cloth. Fit its shadows to those edges too.
+                if (taller)
+                {
+                    double stretch = g_clientHeight / (g_place.pixels * g_layout.height);
+                    y = (float)(y * stretch - g_place.top / g_place.pixels);
+                    ys = (float)(ys * stretch);
+                }
             }
             else if (PaperStrips(extra, [&](double source, double width, double dest, int direction) {
                 RValue result{}, args[] = { layer->sprite, { 0 }, { source }, { 0 }, { width }, { (double)layer->height },
@@ -853,12 +884,14 @@ static void Step(void* self, void* other)
         g_clientHeight = height;
         ReadMonitor(g_screenWidth, g_screenHeight);
         Layout next = DisplayLayout(g_presetWidth, g_presetHeight, width, height, g_screenWidth, g_screenHeight, g_hudChoice);
-        // Pause rows, Examine, Assign and the inventory cursor cache positions when opened.
-        // Fit the whole page until it closes if a resize would move its controls.
-        if (g_layout.height > 0 && (next.height != g_layout.height || next.menu != g_layout.menu) &&
-            (g_pauseDrawn || (v_inventory && GlobalNumber(v_inventory) > 0)))
+        // Realigning rebuilds the slots at their ordinary inventory positions.
+        // Storage and Gunsmith offset them on entry and undo the offset on exit.
+        // Fit these pages until they close, even if only the world width changes.
+        bool cached = g_pauseDrawn || (v_inventory && (resized || g_fittingPage) && GlobalNumber(v_inventory) > 0);
+        if (HoldPage(g_layout, next, g_slotsDrawn, g_fittingPage, cached))
         {
-            if (!g_fittingPage) Log("Fitting the open %s until it closes.", g_pauseDrawn ? "notebook" : "inventory");
+            if (!g_fittingPage) Log("Fitting the open %s until it closes.",
+                g_slotsDrawn ? "shop or storage" : g_pauseDrawn ? "notebook" : "inventory");
             g_fittingPage = true;
         }
         else if (g_fittingPage || !(next == g_layout) || !(g_presetWidth > 0))
@@ -873,7 +906,7 @@ static void Step(void* self, void* other)
         if (resized) PlaceInterface(self, other);
         ReportDisplay();
     }
-    g_pauseDrawn = false;
+    g_pauseDrawn = g_slotsDrawn = false;
     o_step(self, other);
 }
 
@@ -961,7 +994,7 @@ static bool Install()
     for (PaperPage& page : g_pages)
     {
         page.calls = PageDraw(Gml(page.event), page.background, sprite);
-        if (page.notebook) g_pauseCalls = page.calls;
+        if (page.track) *page.track = page.calls;
         if (page.calls.size) paper = true;
         else Log("Skipping %s. Could not verify its background draw.", page.event);
     }
