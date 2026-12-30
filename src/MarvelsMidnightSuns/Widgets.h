@@ -14,10 +14,9 @@ static T& At(void* object, int offset)
     return *reinterpret_cast<T*>(static_cast<BYTE*>(object) + offset);
 }
 
-static const char* NameOf(BYTE* object, int& length)
+static const char* NameForId(unsigned id, int& length)
 {
     length = 0;
-    const unsigned id = At<unsigned>(object, 0x18);
     if ((id >> 16) >= 8192) return nullptr;
     BYTE* block = At<BYTE*>(names, 16 + (id >> 16) * 8);
     if (!block) return nullptr;
@@ -26,6 +25,11 @@ static const char* NameOf(BYTE* object, int& length)
     if (header & 1) return nullptr;
     length = header >> 6;
     return reinterpret_cast<const char*>(entry + 2);
+}
+
+static const char* NameOf(BYTE* object, int& length)
+{
+    return NameForId(At<unsigned>(object, 0x18), length);
 }
 
 static bool Named(BYTE* object, const char* text)

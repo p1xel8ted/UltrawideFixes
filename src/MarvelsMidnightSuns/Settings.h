@@ -18,7 +18,8 @@ struct Settings
 {
     std::atomic<int> hud, ui, fov{100};
     std::atomic<bool> bars{true}, skip{true};
-    std::atomic<bool> disableFringe{false}, disableVignette{false};
+    std::atomic<bool> disableFringe{true}, disableVignette{true};
+    bool enableConsole = true;  // Only read at startup.
 
     static int ReadAspect(const wchar_t* key)
     {
@@ -45,8 +46,9 @@ struct Settings
         const int h = ReadAspect(L"HUDAspect"), u = ReadAspect(L"UIAspect");
         const bool remove = GetPrivateProfileIntW(displaySection, L"RemoveCutsceneBars", 1, ini) != 0;
         const bool intro = GetPrivateProfileIntW(generalSection, L"SkipIntro", 1, ini) != 0;
-        const bool noFringe = GetPrivateProfileIntW(effectsSection, L"DisableChromaticAberration", 0, ini) != 0;
-        const bool noVignette = GetPrivateProfileIntW(effectsSection, L"DisableVignette", 0, ini) != 0;
+        if (first) enableConsole = GetPrivateProfileIntW(generalSection, L"EnableConsole", 1, ini) != 0;
+        const bool noFringe = GetPrivateProfileIntW(effectsSection, L"DisableChromaticAberration", 1, ini) != 0;
+        const bool noVignette = GetPrivateProfileIntW(effectsSection, L"DisableVignette", 1, ini) != 0;
         if (!first && h == hud && u == ui && percent == fov && remove == bars && intro == skip &&
             noFringe == disableFringe && noVignette == disableVignette) return;
         hud = h;

@@ -80,6 +80,19 @@ static void CheckLensSettings()
 
 int main()
 {
+    assert(settings.enableConsole && settings.disableFringe && settings.disableVignette);
+    alignas(8) BYTE function[0xE0]{};
+    At<unsigned>(function, 0xB0) = 0x2400;
+    At<BYTE>(function, 0xB4) = 3;
+    At<WORD>(function, 0xB6) = 24;
+    At<WORD>(function, 0xB8) = 16;
+    assert(SpawnSignature(function));
+    for (int offset : { 0xB1, 0xB4, 0xB6, 0xB8 })
+    {
+        function[offset] ^= 4;
+        assert(!SpawnSignature(function));
+        function[offset] ^= 4;
+    }
     Cycle(true, 3200, 600, { 2, 3, 0 });
     Cycle(true, 3200, 900, { 2, 3, 0 });
     Cycle(true, 3198, 900, { 1, 2, 0 });
@@ -102,5 +115,5 @@ int main()
         CheckCall(finishCall, FinishOperand, finishView, 320, 128, redirect);
     }
     CheckLensSettings();
-    puts("Midnight Suns aspect cycles, player calls and lens settings passed.");
+    puts("Midnight Suns aspect cycles, player calls, lens settings and console checks passed.");
 }

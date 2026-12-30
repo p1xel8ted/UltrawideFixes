@@ -29,20 +29,36 @@ static void SkipAsked(BYTE* object, BYTE* script, bool* result)
 
 static BYTE *askFunction, *legalFunction;
 
+struct ObjectList
+{
+    int* count = nullptr;
+    BYTE*** blocks = nullptr;
+
+    bool Init()
+    {
+        if (!count) count = reinterpret_cast<int*>(AddressIn(objects, 5, 4));
+        if (!blocks) blocks = reinterpret_cast<BYTE***>(AddressIn(objects, 39, 8));
+        return names && count && blocks;
+    }
+
+    BYTE* Get(int index) const
+    {
+        BYTE* block = (*blocks)[index >> 16];
+        return block ? At<BYTE*>(block, (index & 65535) * 24) : nullptr;
+    }
+};
+
 // The game adds these a few seconds after its object list, so this is tried again until they are there.
 static bool FindSkip()
 {
-    static int* count;
-    static BYTE*** blocks;
-    if (!count) count = reinterpret_cast<int*>(AddressIn(objects, 5, 4));
-    if (!blocks) blocks = reinterpret_cast<BYTE***>(AddressIn(objects, 39, 8));
-    if (!names || !count || !blocks || !*blocks) return false;
+    static ObjectList list;
+    if (!list.Init() || !*list.blocks) return false;
     static int next;
     __try
     {
-        for (const int end = *count; next < end && !(askFunction && legalFunction); ++next)
+        for (const int end = *list.count; next < end && !(askFunction && legalFunction); ++next)
         {
-            BYTE* object = At<BYTE*>((*blocks)[next >> 16], (next & 65535) * 24);
+            BYTE* object = list.Get(next);
             if (!object || !Named(ClassOf(object), "Function") || !Named(At<BYTE*>(object, 0x20), "CodaShellGameRuleset")) continue;
             if (Named(object, "IsSkippingBootFlow")) askFunction = object;
             else if (Named(object, "HasAcceptedLegalDocs")) legalFunction = object;
