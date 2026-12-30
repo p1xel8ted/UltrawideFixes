@@ -134,9 +134,19 @@ export async function connect(games, normalize, all, redraw) {
     $("screenshot").focus();
   };
   const name = form.elements.namedItem("name");
+  const resolution = form.elements.namedItem("resolution");
+  const custom = $("customResolution");
+  const details = form.elements.namedItem("problem");
+  function updateResolution() {
+    $("customField").hidden = custom.disabled = resolution.value !== "custom";
+  }
+  resolution.onchange = updateResolution;
+  $("issues").onchange = details.oninput = () => details.setCustomValidity("");
   const submit = $("sendRequest");
   function open(url, title) {
     form.reset();
+    updateResolution();
+    details.setCustomValidity("");
     $("removeImage").hidden = true;
     name.value = title.slice(0, name.maxLength);
     $("githubFallback").href = url;
@@ -164,9 +174,23 @@ export async function connect(games, normalize, all, redraw) {
       name.focus();
       return;
     }
+    // Keep the selections and the player's own words together in the moderation report.
+    const issues = Array.from($("issues").querySelectorAll(":checked"), (box) => "• " + box.labels[0].textContent.trim());
+    const report = [issues.join("\n"), details.value.trim()].filter(Boolean).join("\n\n");
+    // Multipart form data uses CRLF for each line break. The Worker counts both characters.
+    const length = report.replaceAll("\n", "\r\n").length;
+    if (!report || length > details.maxLength) {
+      details.setCustomValidity(report
+        ? "Shorten the details or select fewer issues to fit the 3,000 character limit."
+        : "Select an issue or describe what goes wrong.");
+      details.reportValidity();
+      return;
+    }
+    const data = new FormData(form);
+    data.set("problem", report);
+    if (!custom.disabled) data.set("resolution", custom.value.trim());
     submit.disabled = true;
     submit.textContent = "Verifying…";
-    const data = new FormData(form);
     try {
       const file = $("screenshot").files[0];
       if (uploads && file) data.set("screenshot", await screenshot(file), "screenshot.jpg");
