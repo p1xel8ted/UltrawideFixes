@@ -6,6 +6,9 @@
 #include "Emitters.h"
 #include "Particles.h"
 #include "Hud.h"
+#include "Console.h"
+#include "PostProcessing.h"
+#include "GpuParticles.h"
 
 alignas(16) static BYTE view[128];
 static BYTE gameView[sizeof view];
@@ -438,6 +441,9 @@ int main()
     CheckEmitters();
     CheckParticles();
     CheckHud();
+    TestConsole();
+    CheckPostProcessing();
+    CheckGpuParticles();
     g_viewPoint = GameCamera;
     Check(0, 0, 40, true, false, 40);
     Check(1920, 1080, 40, true, false, 40);
