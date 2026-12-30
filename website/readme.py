@@ -18,7 +18,7 @@ def _entry(game):
     title = re.sub(r"([\\|\[\]*_~`])", r"\\\1", title)
     tag = quote(game["tag"], safe="")
     url = f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
-    badge = f"https://img.shields.io/github/downloads/{REPOSITORY}/{tag}/total?label="
+    badge = f"https://p1xel8ted.github.io/UltrawideFixes/downloads/{tag}.svg"
     status = " (retired)" if game.get("retired") else ""
     return f"| [{title}]({url}){status} | ![Downloads]({badge}) |"
 
@@ -36,7 +36,8 @@ def _directory(games):
     headings = [key for key in ("Numbers", *ascii_uppercase, "Other") if key in groups]
     links = ["[0–9](#numbers)" if key == "Numbers" else f"[{key}](#{key.lower()})" for key in headings]
     count = f"{len(games)} game" + ("" if len(games) == 1 else "s")
-    lines = [f"## {count}", "", " · ".join(links)]
+    lines = [f"## {count}", "", "Download totals include previous versions. ≈ marks an estimate.",
+             "", " · ".join(links)]
     for key in headings:
         lines.extend(["", f"### {key}", "", "| Game | Downloads |", "| --- | ---: |"])
         lines.extend(groups[key])

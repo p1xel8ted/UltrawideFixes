@@ -41,8 +41,9 @@ python -m unittest discover -s website
 python website/generate.py build
 ```
 
-Open `website/_site/index.html` locally. Only the static files from `public/` and the
-generated `games.js` go to Pages. The browser makes no GitHub API requests.
+Open `website/_site/index.html` locally. Pages serves the static files from `public/`,
+the generated `games.js` and the README badges in `downloads/`. The browser makes
+no GitHub API requests.
 
 The [account homepage](https://github.com/p1xel8ted/p1xel8ted.github.io) loads the
 collection from this project's Pages deployment. It reads the body of
@@ -54,11 +55,25 @@ Links open in a new tab or window by default. Keep `target="_blank"` on
 the `<base>` element in both pages because the homepage loads only the body
 of the collection. Use `target="_self"` for jumps within the page, like Back to top.
 
-The build reads all pages of public releases. It counts archived downloads too, but
-takes the update date from the newest current `01.` file. It extracts up to four short
+The build reads all pages of public releases. It takes the update date from
+the newest current `01.` file. It extracts up to four short
 features and the public screenshots from release notes. Editing a release requests
 a fresh build from main. A refresh also runs every six hours and can be triggered
 with `gh workflow run collection.yml --ref main`.
+
+### Download history
+
+The README badges and the library use the same total for each release tag.
+[downloads.json](downloads.json) preserves downloads when GitHub files are removed.
+`prior` holds the count from earlier cleanups. Sea of Stars had only a rounded
+2.1k on record, so its total carries an `approximate` flag.
+
+For an approved cleanup, back up each archive and record its GitHub asset ID and
+download count in the tag's `assets` object. Keep earlier entries. The build uses
+GitHub's count while the ID is live and the saved count once it disappears.
+Renaming a file to `999.` leaves its ID live. A routine release needs no changes
+to this file. The release's Pre-Cleanup badge shows the sum for removed files
+only. The adjacent live badge counts the files still on GitHub.
 
 ### My other projects
 
