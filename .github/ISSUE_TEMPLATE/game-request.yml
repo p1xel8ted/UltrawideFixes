@@ -17,18 +17,66 @@ body:
       description: Paste the game's Steam page or another PC store link.
     validations:
       required: true
-  - type: input
+  - type: dropdown
     id: resolution
     attributes:
       label: Monitor resolution
-      placeholder: 3440 x 1440
+      options:
+        - "11520 × 2160"
+        - "10240 × 2880"
+        - "7680 × 2160"
+        - "7680 × 1440"
+        - "5760 × 1080"
+        - "5120 × 2160"
+        - "5120 × 1440"
+        - "5120 × 1080"
+        - "3840 × 2160"
+        - "3840 × 1600"
+        - "3840 × 1200"
+        - "3840 × 1080"
+        - "3440 × 1440"
+        - "2560 × 1440"
+        - "2560 × 1080"
+        - "1920 × 1080"
+        - "Other (include your resolution in the details below)"
     validations:
       required: true
+  - type: dropdown
+    id: anti-cheat
+    attributes:
+      label: Does anti-cheat run while you play?
+      options:
+        - "Yes"
+        - "Only in multiplayer"
+        - "No"
+        - "I'm not sure"
+    validations:
+      required: true
+  - type: checkboxes
+    id: issues
+    attributes:
+      label: What goes wrong on ultrawide?
+      description: Select all that apply or describe another issue below.
+      options:
+        - label: Resolution missing or resets
+        - label: Fullscreen or borderless issues
+        - label: Black bars on the sides
+        - label: Black bars at the top and bottom
+        - label: Camera too zoomed in (FOV)
+        - label: Picture stretched or squashed
+        - label: HUD too far apart or off-screen
+        - label: Menus too large or cut off
+        - label: Cutscenes or subtitles cropped
+        - label: Mouse clicks or aiming misaligned
+        - label: Backgrounds or effects stop short
+        - label: Objects pop in at the edges
+        - label: Movement or aiming restricted
+        - label: Frame rate capped or stuttering
   - type: textarea
     id: problem
     attributes:
-      label: What goes wrong on ultrawide?
-      description: Describe what you see and where it happens.
+      label: Details or other issues
+      description: Where does it happen? Include your resolution here if you selected Other.
       placeholder: Gameplay fills the screen, but the bottom of the inventory menu is cut off.
     validations:
       required: true

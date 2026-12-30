@@ -701,7 +701,13 @@ body:has(dialog[open]) {
   border-color: var(--sky);
 }
 #proposal {
-  width: min(680px, 94%);
+  scroll-padding-top: 76px;
+}
+#proposal .detailhead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--raised);
 }
 #voteCheck {
   width: min(392px, 94%);
@@ -714,7 +720,7 @@ body:has(dialog[open]) {
 }
 #gameForm {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   font-size: 14px;
 }
 #gameForm .pair,
@@ -723,10 +729,56 @@ body:has(dialog[open]) {
   flex-wrap: wrap;
   gap: 16px;
 }
-#gameForm label {
+#gameForm .pair {
+  align-items: end;
+}
+#gameForm label,
+#issues legend {
   font-weight: 600;
   flex: 1 1 220px;
   min-width: 0;
+}
+#issues {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+#issues legend {
+  padding: 0;
+}
+#issues > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  margin-top: 8px;
+}
+#issues label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-weight: 400;
+  cursor: pointer;
+}
+#issues label:hover {
+  color: var(--sky);
+}
+#issues input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--sky);
+  cursor: pointer;
+}
+@media (max-width: 680px) {
+  #issues > div {
+    grid-template-columns: 1fr;
+  }
+  #issues label {
+    min-height: 40px;
+  }
 }
 #uploadField {
   min-width: 0;
@@ -735,7 +787,8 @@ body:has(dialog[open]) {
   padding-top: 8px;
   color: var(--sky);
 }
-#gameForm input,
+#gameForm input:not([type="checkbox"]),
+#gameForm select,
 #gameForm textarea {
   display: block;
   width: 100%;
@@ -746,6 +799,8 @@ body:has(dialog[open]) {
   padding: 10px 12px;
   margin-top: 6px;
   font: 400 16px/1.5 DM, Arial, sans-serif;
+}
+#gameForm textarea {
   resize: vertical;
 }
 #gameForm ::placeholder,

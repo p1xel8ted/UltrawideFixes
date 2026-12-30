@@ -237,18 +237,73 @@
             <input name="name" required maxlength="120" autocomplete="off" autofocus />
           </label>
           <label>Monitor resolution
-            <input name="resolution" required maxlength="64" placeholder="3440 × 1440" />
+            <select name="resolution" required>
+              <option value="">Select resolution</option>
+              <option>11520 × 2160</option>
+              <option>10240 × 2880</option>
+              <option>7680 × 2160</option>
+              <option>7680 × 1440</option>
+              <option>5760 × 1080</option>
+              <option>5120 × 2160</option>
+              <option>5120 × 1440</option>
+              <option>5120 × 1080</option>
+              <option>3840 × 2160</option>
+              <option>3840 × 1600</option>
+              <option>3840 × 1200</option>
+              <option>3840 × 1080</option>
+              <option>3440 × 1440</option>
+              <option>2560 × 1440</option>
+              <option>2560 × 1080</option>
+              <option>1920 × 1080</option>
+              <option value="custom">Other resolution…</option>
+            </select>
           </label>
         </div>
-        <label>Store link
-          <input name="store" type="url" required maxlength="512" pattern="https://.+" placeholder="https://store.steampowered.com/app/…" />
+        <label id="customField" hidden>Custom resolution
+          <input id="customResolution" disabled required pattern=".*\S.*" maxlength="64" placeholder="Width × height" />
         </label>
-        <label>What goes wrong on ultrawide?
-          <textarea name="problem" required maxlength="3000" rows="3" placeholder="For example, the bottom of my inventory is cut off at 21:9."></textarea>
-        </label>
-        <label>Any existing fixes? (optional)
-          <textarea name="fixes" maxlength="2000" rows="2" placeholder="Link any fixes, even broken ones. What still works?"></textarea>
-        </label>
+        <div class="pair">
+          <label>Store link
+            <input name="store" type="url" required maxlength="512" pattern="https://.+" placeholder="https://store.steampowered.com/app/…" />
+          </label>
+          <label>Does anti-cheat run while you play?
+            <select name="antiCheat" required>
+              <option value="">Select an answer</option>
+              <option>Yes</option>
+              <option>Only in multiplayer</option>
+              <option>No</option>
+              <option value="Not sure">I'm not sure</option>
+            </select>
+          </label>
+        </div>
+        <fieldset id="issues">
+          <legend>What goes wrong on ultrawide?</legend>
+          <p>Select all that apply or describe another issue below.</p>
+          <div>
+            <label><input type="checkbox" />Resolution missing or resets</label>
+            <label><input type="checkbox" />Fullscreen or borderless issues</label>
+            <label><input type="checkbox" />Black bars on the sides</label>
+            <label><input type="checkbox" />Black bars at the top and bottom</label>
+            <label><input type="checkbox" />Camera too zoomed in (FOV)</label>
+            <label><input type="checkbox" />Picture stretched or squashed</label>
+            <label><input type="checkbox" />HUD too far apart or off-screen</label>
+            <label><input type="checkbox" />Menus too large or cut off</label>
+            <label><input type="checkbox" />Cutscenes or subtitles cropped</label>
+            <label><input type="checkbox" />Mouse clicks or aiming misaligned</label>
+            <label><input type="checkbox" />Backgrounds or effects stop short</label>
+            <label><input type="checkbox" />Objects pop in at the edges</label>
+            <label><input type="checkbox" />Movement or aiming restricted</label>
+            <label><input type="checkbox" />Frame rate capped or stuttering</label>
+          </div>
+        </fieldset>
+        <div class="pair">
+          <label>Details or other issues
+            <textarea name="problem" maxlength="3000" rows="3" placeholder="Where does it happen? For example, only in battles or during dialogue."></textarea>
+          </label>
+          <label>Any existing fixes? (optional)
+            <textarea name="fixes" maxlength="2000" rows="3" placeholder="Link any fixes, even broken ones. What still works?"></textarea>
+          </label>
+        </div>
         <div id="uploadField" hidden>
           <label for="screenshot">Screenshot (optional)</label>
           <input id="screenshot" type="file" accept="image/jpeg,image/png,image/webp" />

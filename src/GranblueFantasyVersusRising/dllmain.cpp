@@ -5,6 +5,7 @@
 #include <MinHook.h>
 #include <NativeFix.h>
 #include <NativeDisplay.h>
+#include "WalkArea.h"
 
 #define FIX_VERSION "0.1.0"
 
@@ -61,6 +62,10 @@ static DWORD SavedVSync;
 // it is only asked for while they have nothing to do. Other kinds of save share this code, so the
 // low byte of the settings' own switch stays in the pattern.
 static Target SaveSettings = { "save settings", "48 89 5C 24 10 57 48 83 EC 20 0F B6 B9 C9 ? ? ? 48 8B D9 40 84 FF 74 ? 48 89 74 24 30 48 8D 35 ? ? ? ? 48 39 B1 ? ? ? ?" };
+// The settings save step tests the result before it finishes or opens an error prompt.
+static Target SaveResult = { "settings save result", "8B 87 ? ? ? ? 85 C0 0F 84 ? ? ? ? 48 89 74 24 50 33 F6 C7 87 ? ? ? ? FF FF FF FF C7 87 ? ? ? ? 09 00 00 00" };
+static BYTE* SaveCallback;
+static DWORD SaveStatus;
 static Target SettingsUse = { "settings", "48 8B 0D ? ? ? ? E8 ? ? ? ? B9 48 00 00 00 E8 ? ? ? ?" };
 static BYTE* Settings;
 static DWORD SaveStep;
@@ -93,6 +98,8 @@ static const char ClassGetter[] =
 static Target BattleStateClass = { "fight class", ClassGetter, false, nullptr, 0, L"REDGameState_Battle", 0x40 };
 static Target WidgetPartClass = { "HUD panel class", ClassGetter, false, nullptr, 0, L"WidgetComponent", 0x40 };
 static Target SetDrawSize = { "HUD panel size", "48 89 54 24 08 F3 0F 2C 54 24 08 F3 0F 2C 44 24 0C 3B 91 98 04 00 00" };
+// The game stores CustomDrawScale here and multiplies both panel dimensions by it.
+static Target DrawScale = { "HUD panel draw scale", "F3 0F 11 83 ? ? ? ? F3 0F 10 83 ? ? ? ? 48 8B CB F3 0F 10 54 24 78 F3 0F 10 4C 24 7C F3 0F 59 D0 F3 0F 59 C8" };
 static Target WorldUse = { "world", "48 8B 1D ? ? ? ? 48 85 DB 74 ? 41 B0 01 33 D2 48 8B CB" };
 static BYTE* World;
 static const DWORD WorldGameState = 0x120;
@@ -109,9 +116,20 @@ static const DWORD ClassParent = 0x40;
 // further than two more. Both pairs are worked out for a 16:9 picture.
 static Target KeepInView = { "fighter limits", "40 57 41 55 48 83 EC 68 48 8B 05 ? ? ? ? 4C 8B E9 48 85 C0 74 2F 48 8B B8 20 01 00 00" };
 static Target FollowFighters = { "camera follow", "88 54 24 10 4C 8B DC 55 53 57 41 54 49 8D 6B A1 48 81 EC 88 00 00 00 45 33 E4 0F B6 DA" };
-static const DWORD FollowLeft = 0x90;
-static const DWORD FollowRight = 0x94;
+static Target FollowEdges = { "camera limits", "8B 87 ? ? ? ? 3B F0 0F 4C F0 8B 87 ? ? ? ? 44 3B F0 89 75 7F" };
+static Target BattleNetwork = { "battle network flag", "E8 ? ? ? ? 80 A3 ? ? ? ? FE 08 83 ? ? ? ? F6 83 ? ? ? ? 01 74 ? E8 ? ? ? ? 84 C0" };
+static Target NetworkMode = { "online battle check", "48 83 EC 28 E8 ? ? ? ? 48 8B C8 E8 ? ? ? ? 83 F8 12 0F 94 C0 48 83 C4 28 C3" };
+static Target Assist = { "assist entry", "40 57 48 83 EC 20 80 79 20 00 48 8B F9 0F 84 ? ? ? ? 8B 89 B0 01 00 00 44 8B 87 C4 03 00 00" };
+static Target AssistEdges = { "assist entry edges", "E8 ? ? ? ? 8B 8F 6C 42 00 00 8B 57 4C 69 B0 ? ? ? ? E8 03 00 00 69 A8 ? ? ? ? E8 03 00 00" };
+static Target BattleObjects = { "active battle objects", "49 8B DC 45 3B BD ? ? ? ? 0F 8D ? ? ? ? 49 8B 9C DD ? ? ? ? 41 FF C7 49 FF C4 48 85 DB" };
+static Target ShotTimer = { "action timer event 13", "8B 83 ? ? ? ? 3B 83 ? ? ? ? 75 0E 48 8B 03 BA 0D 00 00 00 48 8B CB FF 50 68 8B 83 ? ? ? ? 39 83 ? ? ? ?" };
+static DWORD NetworkFlags;
+static DWORD FollowLeft;
+static DWORD FollowRight;
+static DWORD StageLeft;
+static DWORD StageRight;
 static DWORD FightView;
+static const DWORD BattleSimulation = 0xA60;
 static DWORD WalkLeft;
 static DWORD WalkRight;
 
@@ -119,9 +137,6 @@ static DWORD WalkRight;
 static Target GameMode = { "game mode", "48 85 DB 74 0D 0F B6 83 ? ? ? ? 48 83 C4 20 5B C3 B8 1C 00 00 00" };
 static const DWORD GameModeStart = 0x6B;
 
-// The modes with nobody else online: Arcade, its two other kinds of match, Versus, Training, the
-// surprise match, Survival and back-to-back Versus. Online is 18 and replays are 19.
-static const BYTE OfflineModes[] = { 2, 3, 4, 5, 6, 7, 24, 25 };
 
 static Target SetWidgetOffset = { "widget offset", "48 89 91 90 00 00 00 E9 ? ? ? ? CC CC CC CC 89 91 24 01 00 00" };
 static const DWORD WidgetOffset = 0x90;
@@ -261,6 +276,8 @@ static const DWORD BeingDestroyed = 0x30000000;
 static Target AppendName = { "name text", "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 20 8B 01 48 8B DA" };
 
 static Target* const Targets[] = {
+    &SaveResult, &DrawScale,
+    &FollowEdges, &BattleNetwork, &NetworkMode, &Assist, &AssistEdges, &BattleObjects, &ShotTimer,
     &BattleStateClass, &WidgetPartClass, &SetDrawSize, &WorldUse, &SetWidgetOffset, &AddToScreen,
     &UserWidgetClass, &CanvasClass, &CanvasSlotClass, &BlurClass, &ImageClass, &SetWidgetScale, &SetImageColour,
     &SetClipping, &MenuEdge, &ObjectLookup, &AppendName, &WidgetTreeClass, &PanelClass, &MakeObject, &AddChild,
@@ -315,7 +332,9 @@ static bool g_fillBehind;
 static constexpr float MenuAspect = 16.0f / 9.0f;
 static char g_iniPath[MAX_PATH];
 static bool g_skipIntro;
-static bool g_wideWalkArea;
+static volatile LONG g_walkPercent;
+static bool g_extendShots;
+static void (*g_assist)(BYTE*, int);
 static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
@@ -353,6 +372,7 @@ static float Wider()
 static void SaveNativeResolution();
 
 static bool g_fitHud;
+static bool g_resizeHud;
 
 static bool IsA(BYTE* object, const Target& getClass)
 {
@@ -369,7 +389,7 @@ static bool IsA(BYTE* object, const Target& getClass)
 
 static void FitBattleHud()
 {
-    if (!g_fitHud || g_windowWidth <= 0) return;
+    if (!g_fitHud || g_windowWidth <= 0 || g_windowHeight <= 0) return;
 
     BYTE* world = *(BYTE**)World;
     BYTE* state = world != nullptr ? *(BYTE**)(world + WorldGameState) : nullptr;
@@ -380,11 +400,37 @@ static void FitBattleHud()
     if (root == nullptr) return;
 
     // The game's own size for each panel, and the size it was last given here.
-    struct Panel { BYTE* part; int game[2]; int set[2]; };
+    struct Panel
+    {
+        BYTE* part;
+        int index;
+        int game[2];
+        int set[2];
+        float scale;
+        float setScale;
+    };
     static Panel panels[8];
     float wider = Wider();
     BYTE** parts = *(BYTE***)(root + PartChildren);
     int count = min(*(int*)(root + PartChildren + 8), (int)_countof(panels));
+    if (parts == nullptr || count <= 0) return;
+
+    // Match by component when the game inserts another child ahead of it.
+    for (int i = 0; i < count; i++)
+    {
+        if (parts[i] == nullptr || panels[i].part == parts[i]) continue;
+
+        for (Panel& saved : panels)
+        {
+            if (saved.part != parts[i]) continue;
+
+            Panel previous = panels[i];
+            panels[i] = saved;
+            saved = previous;
+            break;
+        }
+    }
+
     for (int i = 0; i < count; i++)
     {
         BYTE* part = parts[i];
@@ -392,16 +438,45 @@ static void FitBattleHud()
 
         int* now = (int*)(part + PartDrawSize);
         BYTE* hud = *(BYTE**)(part + PartWidget);
-        if (now[0] <= 0 || now[1] <= 0 || hud == nullptr) continue;
+        float& scale = *(float*)(part + PartScale);
+        if (now[0] <= 0 || now[1] <= 0 || now[0] > 16384 || now[1] > 16384 || hud == nullptr ||
+            !std::isfinite(scale) || scale <= 0) continue;
 
+        int index = *(int*)(part + ObjectIndex);
+        if (index < 0) continue;
         Panel& panel = panels[i];
-        if (panel.part != part || now[0] != panel.set[0] || now[1] != panel.set[1])
+        if (panel.part != part || panel.index != index)
         {
-            panel = { part, { now[0], now[1] }, { now[0], now[1] } };
+            panel = { part, index, { now[0], now[1] }, { now[0], now[1] }, scale, scale };
+        }
+        for (int axis = 0; axis < 2; axis++)
+        {
+            if (now[axis] != panel.set[axis]) panel.game[axis] = panel.set[axis] = now[axis];
+        }
+        if (scale != panel.setScale) panel.scale = panel.setScale = scale;
+
+        // The game sets its drawing resolution when the fight starts. Redraw at the
+        // new pixel density when the 16:9 area grows, keeping the original layout.
+        float fitted = min((float)g_windowWidth, g_windowHeight * MenuAspect);
+        float across = (float)panel.game[0];
+        float wanted = panel.scale;
+        if (g_resizeHud && fitted > panel.game[0] + 1 && fabsf(panel.scale * LayoutWidth - panel.game[0]) <= 1)
+        {
+            across = fitted;
+            wanted = fitted / LayoutWidth;
         }
 
-        int width = (int)(panel.game[0] * max(wider, 1.0f) + 0.5f);
-        int height = (int)(panel.game[1] / min(wider, 1.0f) + 0.5f);
+        float wide = across * max(wider, 1.0f);
+        float tall = panel.game[1] * (wanted / panel.scale) / min(wider, 1.0f);
+        if (wide > 16384 || tall > 16384) continue;
+
+        int width = (int)(wide + 0.5f);
+        int height = (int)(tall + 0.5f);
+        if (scale != wanted)
+        {
+            Log("Fight HUD panel %d draw scale %.5f to %.5f for a %ldx%ld window", i, scale, wanted, g_windowWidth, g_windowHeight);
+            scale = panel.setScale = wanted;
+        }
         if (now[0] != width || now[1] != height)
         {
             Log("Fight HUD panel %d drawn at %dx%d instead of the game's %dx%d for a %ldx%ld window", i, width, height,
@@ -413,11 +488,8 @@ static void FitBattleHud()
         }
 
         // The HUD hangs from the left of its panel and is drawn there at the panel's own scale.
-        float scale = *(float*)(part + PartScale);
-        if (scale <= 0) continue;
-
         float* offset = (float*)(hud + WidgetOffset);
-        float moved[2] = { (width - panel.game[0]) / 2.0f / scale, offset[1] };
+        float moved[2] = { (width - across) / 2.0f / scale, offset[1] };
         if (fabsf(offset[0] - moved[0]) < 0.5f) continue;
 
         Log("Fight HUD panel %d moved across by %.0f instead of %.0f", i, moved[0], offset[0]);
@@ -1464,10 +1536,16 @@ static char ProjectionHook(BYTE* player, void* viewport, int stereo, BYTE* out)
     int* rect = (int*)(out + MenuRect);
     int width = rect[2] - rect[0];
     int height = rect[3] - rect[1];
-    if (width <= 0 || height <= 0 || Wider() == 1.0f) return result;
+    if (width <= 0 || height <= 0) return result;
 
-    int menuWidth = min(width, (int)(height * MenuAspect + 0.5f));
-    int menuHeight = min(height, (int)(width / MenuAspect + 0.5f));
+    static NativeDisplay::Diagnostics display;
+    NativeDisplay::Frame frame{};
+    frame.client = { 0, 0, (double)g_windowWidth, (double)g_windowHeight };
+    frame.viewport = { (double)rect[0], (double)rect[1], (double)width, (double)height };
+
+    bool fit = Wider() != 1.0f;
+    int menuWidth = fit ? min(width, (int)(height * MenuAspect + 0.5f)) : width;
+    int menuHeight = fit ? min(height, (int)(width / MenuAspect + 0.5f)) : height;
     static int loggedWidth, loggedHeight;
     if (loggedWidth != width || loggedHeight != height)
     {
@@ -1480,6 +1558,8 @@ static char ProjectionHook(BYTE* player, void* viewport, int stereo, BYTE* out)
     rect[1] += (height - menuHeight) / 2;
     rect[2] = rect[0] + menuWidth;
     rect[3] = rect[1] + menuHeight;
+    frame.menu = { { 0, 0, LayoutWidth, LayoutHeight }, { (double)rect[0], (double)rect[1], (double)menuWidth, (double)menuHeight } };
+    display.report(frame, Log);
     return result;
 }
 
@@ -1544,11 +1624,6 @@ static void MonitorSize(int* width, int* height)
     GetMonitorInfoA(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &info);
     *width = info.rcMonitor.right - info.rcMonitor.left;
     *height = info.rcMonitor.bottom - info.rcMonitor.top;
-#ifdef PROBE
-    // Pretends the monitor has a size its modes leave out.
-    *width = GetPrivateProfileIntA("Test", "MonitorWidth", *width, g_iniPath);
-    *height = GetPrivateProfileIntA("Test", "MonitorHeight", *height, g_iniPath);
-#endif
 }
 
 // One display mode as the engine keeps it.
@@ -1673,12 +1748,41 @@ static void SaveNativeResolution()
 {
     if (!g_saveNative) return;
 
+    static BYTE* pending;
     BYTE* settings = *(BYTE**)Settings;
+    if (pending != nullptr)
+    {
+        if (settings == pending && *(BYTE**)(settings + SaveStep) == SaveCallback) return;
+
+        g_saveNative = false;
+        bool saved = settings == pending && *(BYTE**)(settings + SaveStep) == nullptr && *(int*)(settings + SaveStatus) == 0;
+        pending = nullptr;
+        if (!saved)
+        {
+            Log("The first-launch resolution save failed or changed steps. It will be tried again next launch.");
+            return;
+        }
+
+        if (WritePrivateProfileStringA("Internal", "NativeResolutionSet", "1", g_iniPath))
+        {
+            Log("The game saved the first-launch resolution. NativeResolutionSet is now 1.");
+        }
+        else
+        {
+            Log("The game saved the first-launch resolution but writing NativeResolutionSet failed with error %lu.", GetLastError());
+        }
+        return;
+    }
+
     if (settings == nullptr || *(void**)(settings + SaveStep) != nullptr || settings[SavingAllowed] == 0) return;
 
-    g_saveNative = false;
-    ((BYTE (*)(BYTE*))SaveSettings.at)(settings);
-    WritePrivateProfileStringA("Internal", "NativeResolutionSet", "1", g_iniPath);
+    if (!((BYTE (*)(BYTE*))SaveSettings.at)(settings) || *(BYTE**)(settings + SaveStep) != SaveCallback)
+    {
+        g_saveNative = false;
+        Log("The game did not accept the first-launch resolution save. It will be tried again next launch.");
+        return;
+    }
+    pending = settings;
     Log("Asked the game to save the first-launch resolution");
 }
 
@@ -1721,73 +1825,137 @@ static __int64 TitleStartHook(BYTE* state)
     return g_titleStart(state);
 }
 
-// How far each of a pair of edges moves out, or 0 where the 16:9 edges have to stay.
-static int WalkRoom(BYTE* view, DWORD left, DWORD right)
+static void ReadWalkSettings()
 {
-    int mode = ((BYTE (*)())(GameMode.at - GameModeStart))();
-    float wider = Wider();
-    bool offline = memchr(OfflineModes, mode, sizeof(OfflineModes)) != nullptr;
-    int from = *(int*)(view + left);
-    int to = *(int*)(view + right);
-    int room = offline && wider > 1.0f && to > from ? (int)((to - from) * (wider - 1.0f) / 2) : 0;
+    char enabled[16], value[16];
+    GetPrivateProfileStringA("General", "WideWalkArea", "0", enabled, sizeof(enabled), g_iniPath);
+    GetPrivateProfileStringA("General", "WalkAreaPercent", "100", value, sizeof(value), g_iniPath);
+    int percent = WalkArea::Percent(enabled, value);
+    static bool first = true;
+    if (!first && percent == g_walkPercent) return;
 
-    static int lastMode = -1;
-    static LONG lastWidth;
-    static LONG lastHeight;
-    if (left == WalkLeft && (mode != lastMode || g_windowWidth != lastWidth || g_windowHeight != lastHeight))
+    first = false;
+    InterlockedExchange(&g_walkPercent, percent);
+    Log("WideWalkArea %s, using %d%% of the extra width in offline fights. Online and replay limits stay at 16:9.",
+        percent ? "on" : "off or invalid", percent);
+}
+
+static int WalkRoom(BYTE*& view, BYTE* fight, DWORD left, DWORD right)
+{
+    int percent = g_walkPercent;
+    if (!percent) return 0;
+    BYTE* world = *(BYTE**)World;
+    BYTE* state = world != nullptr ? *(BYTE**)(world + WorldGameState) : nullptr;
+    if (!IsA(state, BattleStateClass)) return 0;
+
+    BYTE* current = *(BYTE**)(state + FightView);
+    if (!current || (view && current != view) || (fight && fight != *(BYTE**)(state + BattleSimulation))) return 0;
+    view = current;
+
+    int mode = ((int (*)())(GameMode.at - GameModeStart))();
+    bool network = (state[NetworkFlags] & 1) != 0;
+    bool allowed = WalkArea::Offline(mode, network);
+    WalkArea::Bounds edges{ *(int*)(view + left), *(int*)(view + right) };
+    WalkArea::Bounds stage{ *(int*)(view + StageLeft), *(int*)(view + StageRight) };
+    int room = allowed ? WalkArea::Extra(edges, stage, Wider(), percent) : 0;
+    static int lastMode = -1, lastPercent, lastWidth, lastHeight;
+    static bool lastNetwork;
+    if (fight && (mode != lastMode || network != lastNetwork || percent != lastPercent ||
+        g_windowWidth != lastWidth || g_windowHeight != lastHeight))
     {
         lastMode = mode;
+        lastNetwork = network;
+        lastPercent = percent;
         lastWidth = g_windowWidth;
         lastHeight = g_windowHeight;
-        if (room > 0)
+        if (room)
         {
-            Log("Walk area in mode %d: %d to %d instead of the game's %d to %d for a %ldx%ld window", mode,
-                from - room, to + room, from, to, lastWidth, lastHeight);
+            Log("Walk area in mode %d: %d to %d instead of %d to %d at %dx%d. Stage walls stay at %d and %d.",
+                mode, edges.left - room, edges.right + room, edges.left, edges.right, lastWidth, lastHeight, stage.left, stage.right);
         }
         else
         {
-            Log("Walk area in mode %d left at the game's %d to %d: %s", mode, from, to,
-                !offline ? "this mode always keeps the 16:9 edges" : "the window is no wider than 16:9");
+            Log("Walk area in mode %d left at %d to %d: %s.", mode, edges.left, edges.right,
+                network ? "network battle" : !allowed ? "protected mode" : "no extra space");
         }
     }
-
     return room;
 }
 
-// The game's own edges go back straight after, so nothing else sees the wider ones.
+// KeepInView iterates this same live list. An action's event 13 can do anything,
+// so require the straight shot's own removal command before changing its deadline.
+static void ExtendShots(BYTE* fight, int room)
+{
+    constexpr DWORD countOffset = 0x1018, objectList = 0x14C0;
+    constexpr DWORD fighter = 0x20, age = 0x1C8, speedX = 0x548, speedY = 0x54C;
+    constexpr DWORD event13 = 0x1530, deadline = 0x1558, actionName = 0x4050, removed = 0x4210;
+    int count = *(int*)(fight + countOffset);
+    if (count <= 0 || count > 256) return;
+    BYTE** objects = (BYTE**)(fight + objectList);
+    for (int i = 0; i < count; i++)
+    {
+        BYTE* object = objects[i];
+        if (!object) break;
+        if (object[fighter]) continue;
+
+        int& timer = *(int*)(object + deadline);
+        int speed = *(int*)(object + speedX);
+        int ticks = WalkArea::Expiry(*(int*)(object + age), timer, speed, *(int*)(object + speedY), room);
+        if (timer == ticks || memcmp(object + actionName, "SpecialShot", sizeof("SpecialShot")) != 0) continue;
+
+        // Event 13: remove self, end handler. Don't extend a different script
+        // with the same action name, or a shot already hit or dispelled.
+        constexpr int removeSelf[] = { 21, 13, 2203, 23, 22 };
+        const int* handler = *(const int**)(object + event13);
+        int commands[_countof(removeSelf)];
+        if (object[removed] || !handler ||
+            !ReadProcessMemory(GetCurrentProcess(), handler, commands, sizeof(commands), nullptr) ||
+            memcmp(commands, removeSelf, sizeof(commands)) != 0) continue;
+
+        Log("SpecialShot expiry %d to %d ticks for %d extra units. Speed stays at %d.", timer, ticks, room * 2, speed);
+        timer = ticks;
+    }
+}
+
 static __int64 KeepInViewHook(BYTE* fight)
 {
-    BYTE* world = *(BYTE**)World;
-    BYTE* state = world != nullptr ? *(BYTE**)(world + WorldGameState) : nullptr;
-    BYTE* view = IsA(state, BattleStateClass) ? *(BYTE**)(state + FightView) : nullptr;
-    int room = view != nullptr ? WalkRoom(view, WalkLeft, WalkRight) : 0;
-    if (room == 0) return g_keepInView(fight);
+    BYTE* view = nullptr;
+    int room = fight ? WalkRoom(view, fight, WalkLeft, WalkRight) : 0;
+    if (!room) return g_keepInView(fight);
 
-    int* left = (int*)(view + WalkLeft);
-    int* right = (int*)(view + WalkRight);
-    int game[2] = { *left, *right };
-    *left -= room;
-    *right += room;
-    __int64 result = g_keepInView(fight);
-    *left = game[0];
-    *right = game[1];
-    return result;
+    if (g_extendShots)
+    {
+        int visible = *(int*)(view + WalkRight) - *(int*)(view + WalkLeft);
+        int stage = *(int*)(view + StageRight) - *(int*)(view + StageLeft);
+        ExtendShots(fight, WalkArea::ShotRoom(room, visible, stage));
+    }
+    WalkArea::Expanded edges{ (int*)(view + WalkLeft), (int*)(view + WalkRight), room };
+    return g_keepInView(fight);
 }
 
 static __int64 FollowFightersHook(BYTE* view, char restart)
 {
-    int room = WalkRoom(view, FollowLeft, FollowRight);
-    if (room == 0) return g_followFighters(view, restart);
+    int room = view && !restart ? WalkRoom(view, nullptr, FollowLeft, FollowRight) : 0;
+    if (!room) return g_followFighters(view, restart);
 
-    int* left = (int*)(view + FollowLeft);
-    int* right = (int*)(view + FollowRight);
-    int game[2] = { *left, *right };
-    *left -= room;
-    *right += room;
-    __int64 result = g_followFighters(view, restart);
-    *left = game[0];
-    *right = game[1];
-    return result;
+    WalkArea::Expanded edges{ (int*)(view + FollowLeft), (int*)(view + FollowRight), room };
+    return g_followFighters(view, restart);
+}
+
+static void AssistHook(BYTE* actor, int kind)
+{
+    BYTE* view = nullptr;
+    int room = actor && kind == 2 && actor[0x20] && !memcmp(actor + 0x4050, "AssistAttack", sizeof("AssistAttack"))
+        ? WalkRoom(view, nullptr, WalkLeft, WalkRight) : 0;
+    if (!room)
+    {
+        g_assist(actor, kind);
+        return;
+    }
+
+    WalkArea::Expanded edges{ (int*)(view + WalkLeft), (int*)(view + WalkRight), room };
+    g_assist(actor, kind);
+    Log("AssistAttack entered at %d with %d extra units per side.", *(int*)(actor + 0x3D8), room);
 }
 
 // Finds the game window and logs which monitor it is on.
@@ -1805,6 +1973,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
         }
 
         monitor.report(window, Log, L"UnrealWindow");
+        ReadWalkSettings();
         Sleep(250);
     }
 }
@@ -1825,26 +1994,69 @@ static bool ResolveSavedFields()
 static bool ResolveSaving()
 {
     Settings = AddressIn(SettingsUse, 3, sizeof(void*));
-    if (Settings == nullptr || !Found(SaveSettings)) return false;
+    if (Settings == nullptr || !Found(SaveSettings) || !Found(SaveResult)) return false;
 
+    // The callback starts with the write request. Its second pass checks the result.
+    constexpr int check = 0xB4;
+    SaveCallback = AddressIn(SaveSettings, 33, check + 40);
+    if (SaveCallback == nullptr || SaveCallback + check != SaveResult.at) return false;
+
+    SaveStatus = *(DWORD*)(SaveResult.at + 2);
     SavingAllowed = *(DWORD*)(SaveSettings.at + 13);
     SaveStep = *(DWORD*)(SaveSettings.at + 40);
-    Log("Saving allowed at %X, save step at %X", SavingAllowed, SaveStep);
-    return SaveStep % 8 == 0 && SavingAllowed > SaveStep && SavingAllowed - SaveStep < 0x1000;
+    Log("Saving allowed at %X, save step at %X, result at %X", SavingAllowed, SaveStep, SaveStatus);
+    return SaveStep % 8 == 0 && SavingAllowed > SaveStep && SavingAllowed - SaveStep < 0x1000 &&
+        SaveStatus % 4 == 0 && SaveStatus > SavedVSync && SaveStatus < SaveStep && SaveStep - SaveStatus < 0x40000 &&
+        *(DWORD*)(SaveResult.at + 23) == SaveStep + 0x808;
 }
 
 static bool ResolveWalkArea()
 {
-    if (!Found(KeepInView) || !Found(GameMode)) return false;
+    if (!Found(KeepInView) || !Found(FollowFighters) || !Found(FollowEdges) || !Found(GameMode) ||
+        !CallsTarget(BattleNetwork, 1, NetworkMode)) return false;
 
     BYTE* code = KeepInView.at;
+    if (!ReadableImageRange(code - g_base, 0xC3) || FollowEdges.at != FollowFighters.at + 0xEE ||
+        GameMode.at < g_base + GameModeStart || !ReadableImageRange(GameMode.at - g_base - GameModeStart, GameModeStart) ||
+        memcmp(GameMode.at - GameModeStart, "\x40\x53\x48\x83\xEC\x20", 6) ||
+        memcmp(code + 0x4F, "\x48\x8B\xBF", 3) || memcmp(code + 0x9B, "\x8B\xB7", 2) ||
+        memcmp(code + 0xA5, "\x8B\x8F", 2) || memcmp(code + 0x61, "\x69\x87", 2) ||
+        memcmp(code + 0x83, "\x69\x87", 2)) return false;
+
+    NetworkFlags = *(DWORD*)(BattleNetwork.at + 7);
     FightView = *(DWORD*)(code + 0x52);
     WalkLeft = *(DWORD*)(code + 0x9D);
     WalkRight = *(DWORD*)(code + 0xA7);
-    Log("Fight view at %X, its walk edges at %X and %X", FightView, WalkLeft, WalkRight);
-    return memcmp(code + 0x4F, "\x48\x8B\xBF", 3) == 0 && memcmp(code + 0x9B, "\x8B\xB7", 2) == 0 &&
-        memcmp(code + 0xA5, "\x8B\x8F", 2) == 0 && WalkRight == WalkLeft + 4 && WalkRight < 0x1000 && FightView % 8 == 0 &&
-        memcmp(GameMode.at - GameModeStart, "\x40\x53\x48\x83\xEC\x20", 6) == 0;
+    FollowLeft = *(DWORD*)(FollowEdges.at + 2);
+    FollowRight = *(DWORD*)(FollowEdges.at + 13);
+    StageLeft = *(DWORD*)(code + 0x63);
+    StageRight = *(DWORD*)(code + 0x85);
+    Log("Battle network flag at %X, fight view at %X, follow %X/%X, walk %X/%X and stage %X/%X.",
+        NetworkFlags, FightView, FollowLeft, FollowRight, WalkLeft, WalkRight, StageLeft, StageRight);
+
+    return NetworkFlags == *(DWORD*)(BattleNetwork.at + 14) && NetworkFlags == *(DWORD*)(BattleNetwork.at + 20) &&
+        NetworkFlags > FightView && NetworkFlags < 0x2580 && FightView == 0xA68 &&
+        FollowLeft == 0x90 && FollowRight == FollowLeft + 4 && WalkLeft == 0x114 && WalkRight == WalkLeft + 4 &&
+        StageLeft == 0x130 && StageRight == StageLeft + 4;
+}
+
+static bool ResolveShotTimer()
+{
+    return Found(BattleObjects) && BattleObjects.at == KeepInView.at + 0x120 &&
+        *(DWORD*)(BattleObjects.at + 6) == 0x1018 && *(DWORD*)(BattleObjects.at + 20) == 0x14C0 &&
+        Found(ShotTimer) && *(DWORD*)(ShotTimer.at + 2) == 0x1C8 && *(DWORD*)(ShotTimer.at + 8) == 0x1558 &&
+        *(DWORD*)(ShotTimer.at + 36) == 0x54C;
+}
+
+static bool ResolveAssist()
+{
+    if (!Found(Assist) || !Found(AssistEdges) || AssistEdges.at != Assist.at + 0xD3 ||
+        !ReadableImageRange(Assist.at - g_base, 0xF5)) return false;
+
+    BYTE* name = NativeReference(Assist.at, 0x9D, sizeof("AssistAttack"));
+    return !memcmp(Assist.at + 0x9A, "\x48\x8D\x15", 3) &&
+        name && !memcmp(name, "AssistAttack", sizeof("AssistAttack")) &&
+        *(DWORD*)(AssistEdges.at + 16) == WalkLeft && *(DWORD*)(AssistEdges.at + 26) == WalkRight;
 }
 
 static bool SetMenuEdge(void* at, BYTE from, BYTE to)
@@ -1876,7 +2088,7 @@ static bool FindGameCode()
 
     LogTargets(Targets, _countof(Targets));
 
-    InstallFeature("Wide picture with centred menus", { Detour(Projection, &ProjectionHook, &g_projection),
+    bool wide = InstallFeature("Wide picture with centred menus", { Detour(Projection, &ProjectionHook, &g_projection),
         Detour(MenuLayout, &MenuLayoutHook, &g_menuLayout), Detour(SideBars, &SideBarsHook, &g_sideBars),
         Detour(ViewPoint, &ViewPointHook, &g_viewPoint) });
     InstallFeature("Full-screen fades", { Require(ViewPoint), Detour(ColourFill, &FillRectHook, &g_fillRect) });
@@ -1886,16 +2098,15 @@ static bool FindGameCode()
     World = AddressIn(WorldUse, 3, sizeof(void*));
     g_fitHud = InstallFeature("Fight HUD in the window's shape", { Require(ViewPoint), Require(BattleStateClass), Require(WidgetPartClass),
         Require(SetDrawSize), Require(SetWidgetOffset), Require("world address", World != nullptr) });
-    if (g_wideWalkArea)
-    {
-        InstallFeature("Wider walk area", { Require(ViewPoint), Require(BattleStateClass), Require("world address", World != nullptr),
-            Require(GameMode), Require("walk edges", ResolveWalkArea()), Detour(KeepInView, &KeepInViewHook, &g_keepInView),
-            Detour(FollowFighters, &FollowFightersHook, &g_followFighters) });
-    }
-    else
-    {
-        Log("Wider walk area is off in the settings, fighters stop at the game's 16:9 edges");
-    }
+    g_resizeHud = InstallFeature("Fight HUD detail on resize", { Require("fight HUD fitted", g_fitHud), Require(DrawScale),
+        Require("draw scale field", Found(DrawScale) && *(DWORD*)(DrawScale.at + 4) == PartScale && *(DWORD*)(DrawScale.at + 12) == PartScale) });
+    bool walk = InstallFeature("Wider walk area", { Require("wide picture installed", wide), Require(BattleStateClass),
+        Require("world address", World != nullptr), Require(GameMode), Require("walk and network fields", ResolveWalkArea()),
+        Detour(KeepInView, &KeepInViewHook, &g_keepInView), Detour(FollowFighters, &FollowFightersHook, &g_followFighters) });
+    g_extendShots = InstallFeature("Extra travel for timed shots", { Require("walk area installed", walk),
+        Require("battle object list and timer", walk && ResolveShotTimer()) });
+    InstallFeature("Wider assist entry", { Require("walk area installed", walk),
+        Require("AssistAttack edges", walk && ResolveAssist()), Detour(Assist, &AssistHook, &g_assist) });
 
     ObjectTable = AddressIn(ObjectLookup, 3, ObjectCount + sizeof(int));
     bool covers = InstallFeature("Full-screen blur and dimming behind panels", { Require(ViewPoint), Require("object table", ObjectTable != nullptr),
@@ -1936,16 +2147,11 @@ static void Install(HMODULE self)
 
     GetModuleFileNameA(self, g_iniPath, MAX_PATH);
     strcpy_s(strrchr(g_iniPath, '.'), 5, ".ini");
-#ifdef PROBE
-    Log("Granblue Fantasy Versus: Rising ultrawide fix " FIX_VERSION ", test x64 build of " __DATE__);
-#else
     Log("Granblue Fantasy Versus: Rising ultrawide fix " FIX_VERSION ", release x64 build of " __DATE__);
-#endif
 
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     Log("Setting SkipIntro: %d", g_skipIntro);
-    g_wideWalkArea = GetPrivateProfileIntA("General", "WideWalkArea", 0, g_iniPath) != 0;
-    Log("Setting WideWalkArea: %d", g_wideWalkArea);
+    ReadWalkSettings();
     Log("Setting NativeResolutionSet: %d", GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath));
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
@@ -1967,6 +2173,15 @@ static void Install(HMODULE self)
     WaitForGameCode(&FindGameCode, Targets, _countof(Targets));
 }
 
+// Ultimate ASI Loader calls this after LoadLibrary returns, before the game
+// reaches the initial resolution request and the auto save notice.
+static HMODULE g_self;
+extern "C" __declspec(dllexport) void InitializeASI()
+{
+    static LONG started;
+    if (g_self && !InterlockedExchange(&started, 1)) Install(g_self);
+}
+
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
@@ -1977,7 +2192,7 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
         if (_stricmp(FileName(exe), "GBVSR-Win64-Shipping.exe") != 0) return FALSE;
 
         DisableThreadLibraryCalls(module);
-        Install(module);
+        g_self = module;
     }
 
     return TRUE;

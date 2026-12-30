@@ -1,7 +1,6 @@
 #pragma once
 
-// Namkiat's arena ends on the left. Zooming out can also expose the front and back.
-// Add scenery to the existing actors so it unloads with the streamed battle level.
+// Scenery belongs to the original actors and unloads with the streamed level.
 namespace Arena
 {
     struct alignas(16) Transform
@@ -18,6 +17,14 @@ namespace Arena
     };
     struct Material { int slot; BYTE* value; };
     struct Mesh { BYTE* value; bool set; };
+    struct Point
+    {
+        float x, y, z;
+        Point Along(Point v, float t) const { return { x + t*v.x, y + t*v.y, z + t*v.z }; }
+        bool Near(Point p) const { return fabsf(x-p.x) < .1f && fabsf(y-p.y) < .1f && fabsf(z-p.z) < .1f; }
+    };
+    struct Segment { Point start, in, end, out; bool update; };
+    static_assert(sizeof(Segment) == 52 && offsetof(Segment, update) == 48);
     static_assert(sizeof(Transform) == 48 && offsetof(Add, deferred) == 64 &&
         offsetof(Add, result) == 72 && sizeof(Add) == 80 && sizeof(Material) == 16 && offsetof(Mesh, set) == 8);
 
@@ -48,17 +55,10 @@ namespace Arena
         return Object(index) == obj ? obj : nullptr;
     }
 
-    static bool InArena(BYTE* actor, BYTE* context)
-    {
-        BYTE* level = Outer(actor);
-        return Named(Type(level), "Level") && Named(level, "PersistentLevel") &&
-            Named(Outer(level), "05Gendai_070NamCat00_Battle_Env") &&
-            *reinterpret_cast<BYTE**>(level + 0xb8) == context;
-    }
-
     struct Functions
     {
         BYTE *add, *finish, *destroy, *transform, *mesh, *getMaterial, *setMaterial, *collision, *getCollision, *shadow;
+        BYTE *start, *end, *startTangent, *endTangent, *axis, *setAxis, *setCurve;
         bool ambiguous;
 
         void Find(BYTE* fn)
@@ -83,6 +83,17 @@ namespace Arena
             else if (size == sizeof(Transform) && Named(owner, "SceneComponent") &&
                 Named(fn, "K2_GetComponentToWorld")) bind(transform);
             else if (size == 9 && Named(owner, "StaticMeshComponent") && Named(fn, "SetStaticMesh")) bind(mesh);
+            else if (Named(owner, "SplineMeshComponent"))
+            {
+                if (size == sizeof(Point) && Named(fn, "GetStartPosition")) bind(start);
+                if (size == sizeof(Point) && Named(fn, "GetEndPosition")) bind(end);
+                if (size == sizeof(Point) && Named(fn, "GetStartTangent")) bind(startTangent);
+                if (size == sizeof(Point) && Named(fn, "GetEndTangent")) bind(endTangent);
+                if (size == 1 && Named(fn, "GetForwardAxis")) bind(axis);
+                if (size == 2 && Named(fn, "SetForwardAxis")) bind(setAxis);
+                if ((size == offsetof(Segment, update) + sizeof(bool) || size == sizeof(Segment)) &&
+                    Named(fn, "SetStartAndEnd")) bind(setCurve);
+            }
         }
 
         bool Ready() const
@@ -98,11 +109,13 @@ namespace Arena
         BYTE* root;
         Mesh mesh;
         Material material;
+        int slots;
+        Segment* water;
         Transform pose;
 
         template<size_t N, size_t M>
         bool Read(const Functions& fn, const char (&model)[N], const char (&finish)[M],
-            float x, float y, float z, float sx, float sy)
+            float x, float y, float z, float sx, float sy, float sz)
         {
             if (!actor) return false;
             root = Reference(actor, 0x130);
@@ -111,59 +124,156 @@ namespace Arena
             mesh.value = Reference(root, 0x488);
             if (!Named(Type(mesh.value), "StaticMesh") || !Named(mesh.value, model)) return false;
             processEvent(root, fn.getMaterial, &material);
-            if (!Named(Type(material.value), "MaterialInstanceConstant") || !Named(material.value, finish)) return false;
+            if (!Named(Type(material.value), "MaterialInstanceConstant") || !Named(material.value, finish))
+            {
+                Log("Expected scenery material %s was not available.", finish);
+                return false;
+            }
             processEvent(root, fn.transform, &pose);
             return fabsf(pose.x - x) < .1f && fabsf(pose.y - y) < .1f && fabsf(pose.z - z) < .1f &&
-                fabsf(pose.sx - sx) < .001f && fabsf(pose.sy - sy) < .001f && fabsf(pose.sz - 1) < .001f;
+                fabsf(pose.sx - sx) < .001f && fabsf(pose.sy - sy) < .001f && fabsf(pose.sz - sz) < .001f;
         }
     };
 
-    static void Extend(BYTE* context)
+    struct Objects
     {
-        if (!chunks || !*chunks || !objectCount || *objectCount < 1 || *objectCount > 0x1000000 || !processEvent) return;
-        // The main camera returns after every attack. Check the live slot before reusing it.
-        static thread_local int index = -1;
-        static thread_local BYTE* first;
-        if (first && Object(index) == first && Named(Type(first), "StaticMeshComponent") &&
-            Named(Outer(first), "SM_PlaneHrCl3x3a57") && InArena(Outer(first), context)) return;
+        BYTE** data;
+        int count, capacity;
 
-        Functions fn{};
-        Surface floor{}, stage{}, trim{}, face{}, stairs{};
-        int matches = 0;
-        for (int i = 0; i < *objectCount; ++i)
+        bool Valid(int limit) const
         {
-            BYTE* obj = Object(i);
-            BYTE* type = Type(obj);
-            if (Named(type, "Function")) fn.Find(obj);
-            else if (Named(type, "StaticMeshActor") && InArena(obj, context))
+            return data && count > 0 && count <= capacity && capacity <= limit;
+        }
+    };
+
+    struct Shape { float x, y, z, sx, sy, sz; };
+    struct Set
+    {
+        static constexpr int maxPieces = 160;
+        BYTE* level;
+        Objects actors;
+        Functions fn;
+        Surface parts[maxPieces];
+        Segment river[10];
+        bool shadows[maxPieces];
+        int size;
+        bool failed;
+        BYTE* made[maxPieces];
+        int count;
+
+        // Read and validate the original actor once for every group of matching surfaces.
+        template<size_t A, size_t N, size_t M>
+        void AddTiles(const char (&actor)[A], const char (&mesh)[N], const char (&material)[M],
+            Shape original, std::initializer_list<Shape> tiles, bool shadow = false, int slots = 1)
+        {
+            if (failed) return;
+            if (!size)
             {
-                if (Named(obj, "SM_PlaneHrCl3x3a57")) floor.actor = obj;
-                else if (Named(obj, "SM_PlaneHrCl3x3a60")) stage.actor = obj;
-                else if (Named(obj, "Plane125")) trim.actor = obj;
-                else if (Named(obj, "SM_PlaneHrCl3x3a107")) face.actor = obj;
-                else if (Named(obj, "Plane131")) stairs.actor = obj;
-                else continue;
-                ++matches;
+                if (!actors.Valid(100000)) { failed = true; return; }
+                for (int i = 0; i < *objectCount; ++i)
+                {
+                    BYTE* obj = Object(i);
+                    if (Named(Type(obj), "Function")) fn.Find(obj);
+                }
+                if (!fn.Ready()) { failed = true; return; }
+            }
+            Surface source{};
+            for (int i = 0; i < actors.count; ++i)
+            {
+                BYTE* obj = actors.data[i];
+                if (!Named(obj, actor) || !Named(Type(obj), "StaticMeshActor") || Outer(obj) != level ||
+                    Object(*reinterpret_cast<int*>(obj + 12)) != obj) continue;
+                if (source.actor) { failed = true; return; }
+                source.actor = obj;
+            }
+            if (!source.Read(fn, mesh, material, original.x, original.y, original.z, original.sx, original.sy, original.sz) ||
+                tiles.size() > static_cast<size_t>(maxPieces - size))
+            {
+                Log("Scenery source unavailable or changed: %s.", actor);
+                failed = true;
+                return;
+            }
+            source.slots = slots;
+            for (auto tile : tiles)
+            {
+                auto& p = source.pose;
+                p.x = tile.x;
+                p.y = tile.y;
+                p.z = tile.z;
+                p.sx = tile.sx;
+                p.sy = tile.sy;
+                p.sz = tile.sz;
+                shadows[size] = shadow;
+                parts[size++] = source;
             }
         }
-        if (!floor.actor) return;
-        if (matches != 5 || !fn.Ready() ||
-            !floor.Read(fn, "SM_PlaneHrCl3x3a", "MI_Gendai_NamCat_Groundtile_Opt", -650, 1050, -900, 10, 12) ||
-            !stage.Read(fn, "SM_PlaneHrCl3x3a", "MI_Gendai_NamCat_Stage_Opt", -2010, 2360, -800, 5, 3) ||
-            !trim.Read(fn, "Plane", "MI_Gendai_NamCat_Brick_worldAlignAa_Opt", -2760, 2370, -749, 1, 9) ||
-            !face.Read(fn, "SM_PlaneHrCl3x3a", "MI_Gendai_NamCat_Stairside_worldAlignAb_Opt", -2711, 2370, -805.25f, .375f, 3) ||
-            !stairs.Read(fn, "Plane", "MI_Gendai_NamCat_StairRightAa_Opt", -4060, 2946.3f, -449.8f, 20, 20))
+
+        // Reflect Wong village's ridge across the path. Reflect the rotation
+        // about Y as well as the mesh so the terraces still meet at each join.
+        template<size_t A>
+        void MirrorCliff(const char (&actor)[A], Shape original)
         {
-            Log("Namkiat arena unchanged. Expected functions or scenery missing.");
-            return;
+            Shape other = original;
+            other.y = -other.y;
+            other.sy = -other.sy;
+            AddTiles(actor, "SM_LucretiaForest_CliffA", "MI_Kunfu_WongTown_CliffA", original, { other });
+            if (failed) return;
+            auto& rotation = parts[size-1].pose.rotation;
+            rotation[0] = -rotation[0];
+            rotation[2] = -rotation[2];
         }
 
-        constexpr int left = 5, upper = 6;
-        BYTE* made[5 + left + upper]{};
-        int count = 0;
-        auto place = [&](Surface& source)
+        // Riverside's animated water runs along four spline meshes. Continue the
+        // first and last segments with the same flow direction and material.
+        bool River()
         {
-            // Manual attachment keeps world coordinates. The raised platform casts a shadow onto the paving.
+            if (!fn.start || !fn.end || !fn.startTangent || !fn.endTangent || !fn.axis ||
+                !fn.setAxis || !fn.setCurve || size + 10 > maxPieces) return false;
+            bool found[2]{};
+            for (int i = 0; i < *objectCount; ++i)
+            {
+                BYTE* component = Object(i);
+                if (!Named(Type(component), "SplineMeshComponent") || !Named(component, "NODE_AddSplineMeshComponent-0")) continue;
+                BYTE* owner = Outer(component);
+                if (Outer(owner) != level || !Named(Type(owner), "master_river_spline_C") ||
+                    !Named(owner, "master_river_spline2")) continue;
+                Point a{}, b{}, tangent{};
+                processEvent(component, fn.start, &a);
+                processEvent(component, fn.end, &b);
+                const bool last = b.Near({ 153.016f, -1467.796f, 44 });
+                if (!last && !a.Near({ -59.957f, 646.421f, 41.631f })) continue;
+                if (found[last]) return false;
+                found[last] = true;
+                Surface source{};
+                source.actor = owner;
+                source.root = component;
+                source.slots = 1;
+                source.mesh.value = Reference(component, 0x488);
+                if (!Named(Type(source.mesh.value), "StaticMesh") || !Named(source.mesh.value, "river-plane-a")) return false;
+                BYTE axis = 0;
+                processEvent(component, fn.axis, &axis);
+                processEvent(component, fn.transform, &source.pose);
+                processEvent(component, fn.getMaterial, &source.material);
+                processEvent(component, last ? fn.endTangent : fn.startTangent, &tangent);
+                if (axis != 1 || !Named(Type(source.material.value), "MaterialInstanceDynamic") ||
+                    !tangent.Near(last ? Point{ 43.83f, -167.205f, 0 } : Point{ 2.244f, -234.281f, 0 })) return false;
+                const Point join = last ? b : a;
+                const Point step = tangent.Along(tangent, 1);
+                for (int j = 0; j < 5; ++j)
+                {
+                    Segment& curve = river[(last ? 5 : 0) + j];
+                    const float from = static_cast<float>(last ? j : -j-1);
+                    curve = { join.Along(step, from), step, join.Along(step, from+1), step, true };
+                    source.water = &curve;
+                    parts[size++] = source;
+                }
+            }
+            return found[0] && found[1];
+        }
+
+        bool Place(Surface& source, bool cast)
+        {
+            // Manual attachment keeps world coordinates.
             Add args{ Type(source.root), true, source.pose, true, nullptr };
             processEvent(source.actor, fn.add, &args);
             BYTE* part = args.result;
@@ -172,14 +282,38 @@ namespace Arena
             if (Type(part) != Type(source.root)) return false;
             BYTE off = 0;
             processEvent(part, fn.collision, &off);
-            bool cast = &source == &stage || &source == &trim;
             processEvent(part, fn.shadow, &cast);
             Mesh mesh{ source.mesh.value, false };
             processEvent(part, fn.mesh, &mesh);
             if (!mesh.set) return false;
+            if (source.water)
+            {
+                BYTE axis[2] = { 1, 0 };
+                processEvent(part, fn.setAxis, axis);
+                processEvent(part, fn.setCurve, source.water);
+            }
             processEvent(part, fn.setMaterial, &source.material);
+            // Trees and houses use separate materials for their bark, walls and roofs.
+            for (int i = 1; i < source.slots; ++i)
+            {
+                Material from{ i, nullptr }, to{ i, nullptr };
+                processEvent(source.root, fn.getMaterial, &from);
+                if (!from.value) continue;
+                processEvent(part, fn.setMaterial, &from);
+                processEvent(part, fn.getMaterial, &to);
+                if (to.value != from.value) return false;
+            }
             args.componentClass = part;
             processEvent(source.actor, fn.finish, &args);
+            if (source.water)
+            {
+                Point a{}, b{};
+                BYTE axis = 0;
+                processEvent(part, fn.start, &a);
+                processEvent(part, fn.end, &b);
+                processEvent(part, fn.axis, &axis);
+                if (axis != 1 || !source.water->start.Near(a) || !source.water->end.Near(b)) return false;
+            }
             Transform actual{};
             processEvent(part, fn.transform, &actual);
             Material material{};
@@ -190,48 +324,9 @@ namespace Arena
             return !collision && material.value == source.material.value &&
                 fabsf(actual.x - pose.x) < .1f && fabsf(actual.y - pose.y) < .1f && fabsf(actual.z - pose.z) < .1f &&
                 fabsf(actual.sx - pose.sx) < .001f && fabsf(actual.sy - pose.sy) < .001f && fabsf(actual.sz - pose.sz) < .001f;
-        };
+        }
 
-        // The painted paving ends at Y 2850. Start under the stairs and lift the
-        // overlap half a unit so its world-aligned tiles cover the painted edge.
-        floor.pose.x = -950;
-        floor.pose.sx = 20;
-        floor.pose.y = 7350;
-        floor.pose.z += .5f;
-        // The platform ends at 2810 and the brickwork at 2820. Keep the join under the hedge.
-        stage.pose.y = 8210;
-        face.pose.y = 8220;
-        trim.pose.y = 7760;
-        trim.pose.z += .5f;
-        floor.pose.sy = stage.pose.sy = face.pose.sy = 36;
-        trim.pose.sy = 108;
-        bool ok = place(floor) && place(stage) && place(trim) && place(face);
-        const Transform top = stairs.pose;
-        for (int i = 0; ok && i < left; ++i)
-        {
-            stairs.pose.y += 2000;
-            ok = place(stairs);
-        }
-        // The front paving ends at different depths on the right. Tuck a course
-        // underneath the existing tiles so their painted finish remains visible.
-        floor.pose.x = 1300;
-        floor.pose.y = -2700;
-        floor.pose.z = -900.5f;
-        floor.pose.sx = 10;
-        floor.pose.sy = 32;
-        if (ok) ok = place(floor);
-        // Taller windows can look over the rear steps. Continue their 40 degree slope
-        // by one 2000-unit flight, keeping each tile at its original scale.
-        stairs.pose = top;
-        stairs.pose.x -= 1532.089f;
-        stairs.pose.z += 1285.575f;
-        stairs.pose.y += 2000;
-        for (int i = 0; ok && i < upper; ++i)
-        {
-            ok = place(stairs);
-            stairs.pose.y -= 2000;
-        }
-        if (!ok)
+        bool RollBack()
         {
             bool removed = true;
             while (count)
@@ -241,11 +336,67 @@ namespace Arena
                 processEvent(Outer(part), fn.destroy, &part);
                 if (Object(slot) == made[count]) removed = false;
             }
-            Log("Namkiat arena extension failed. %s", removed ? "Removed partial scenery." : "Cleanup incomplete.");
-            return;
+            return removed;
         }
-        first = made[0];
-        index = *reinterpret_cast<int*>(first + 12);
-        Log("Namkiat arena extended with %d scenery components. Collision off.", count);
+    };
+
+#include "Scenery.h"
+
+    // Check for new streamed levels, including when the camera stays in the same world.
+    // No object search or engine calls are needed while the set stays loaded.
+    static void Extend(BYTE* context)
+    {
+        if (!context || !chunks || !*chunks || !objectCount || *objectCount < 1 || *objectCount > 0x1000000 ||
+            !processEvent) return;
+        const auto levels = *reinterpret_cast<const Objects*>(context + 0x138);
+        if (!levels.Valid(512)) return;
+        struct Seen { BYTE* level; BYTE* owner; int slot; BYTE* part; int partSlot; };
+        static thread_local Seen seen[512];
+        static thread_local int used;
+        // A hidden level can return with its original actors intact. Keep a
+        // reference to one owned component so we don't build it twice.
+        for (int i = used - 1; i >= 0; --i)
+        {
+            auto& s = seen[i];
+            if (Object(s.slot) != s.level || Outer(s.level) != s.owner ||
+                (s.part ? Object(s.partSlot) != s.part : *reinterpret_cast<BYTE**>(s.level + 0xb8) != context))
+                s = seen[--used];
+        }
+        for (int i = 0; i < levels.count; ++i)
+        {
+            BYTE* level = levels.data[i];
+            if (!level) continue;
+            bool known = false;
+            for (int j = 0; j < used; ++j)
+                if (seen[j].level == level) { known = true; break; }
+            // Streaming can add a level before the engine has registered its actors.
+            if (known || used == 512 || !Named(level, "PersistentLevel") || !Named(Type(level), "Level") ||
+                *reinterpret_cast<BYTE**>(level + 0xb8) != context || !(level[0x1f4] & 0x20)) continue;
+            const int slot = *reinterpret_cast<int*>(level + 12);
+            if (Object(slot) != level) continue;
+            BYTE* owner = Outer(level);
+            Seen& record = seen[used++];
+            record = { level, owner, slot, nullptr, -1 };
+            Set set{};
+            set.level = level;
+            set.actors = *reinterpret_cast<Objects*>(level + 0x98);
+            const char* label = Plan(set, owner);
+            if (!label) continue;
+            if (set.failed || !set.size)
+            {
+                Log("%s scenery unchanged. Expected functions or surfaces missing.", label);
+                continue;
+            }
+            for (int j = 0; j < set.size; ++j)
+                if (!set.Place(set.parts[j], set.shadows[j])) { set.failed = true; break; }
+            if (set.failed)
+                Log("%s scenery extension failed. %s", label, set.RollBack() ? "Removed partial scenery." : "Cleanup incomplete.");
+            else
+            {
+                record.part = set.made[0];
+                record.partSlot = *reinterpret_cast<int*>(record.part + 12);
+                Log("%s extended with %d scenery component%s. Collision off.", label, set.count, set.count == 1 ? "" : "s");
+            }
+        }
     }
 }

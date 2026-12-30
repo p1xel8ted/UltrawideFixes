@@ -9,7 +9,7 @@ Select a game below for its ultrawide fix, installation instructions and downloa
 <!-- The game index comes from website/games.json. Keep manual edits outside the game markers. -->
 <!-- games:start -->
 
-## 146 games
+## 147 games
 
 Download totals include previous versions. ≈ marks an estimate.
 
@@ -100,6 +100,7 @@ Download totals include previous versions. ≈ marks an estimate.
 | [G.I. Joe: Wrath of Cobra](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GIJoeWoC) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/GIJoeWoC.svg) |
 | [Gestalt: Steam &amp; Cinder](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GestaltSteamCinder) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/GestaltSteamCinder.svg) |
 | [Gift](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/gift) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/gift.svg) |
+| [Granblue Fantasy Versus: Rising](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GranblueFantasyVersusRising) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/GranblueFantasyVersusRising.svg) |
 | [Graveyard Keeper](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GraveyardKeeper) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/GraveyardKeeper.svg) |
 | [GUILTY GEAR -STRIVE-](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/GuiltyGearStrive) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/GuiltyGearStrive.svg) |
 

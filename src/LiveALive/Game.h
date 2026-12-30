@@ -392,7 +392,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         BYTE* actor = manager ? *reinterpret_cast<BYTE**>(manager + 0xe90) : nullptr;
         bool stable = manager && !*reinterpret_cast<BYTE**>(manager + 0x14a0);
         bool active = stable && Named(actor,"BP_BattleMainCamera");
-        if (active && !battle && Named(context, "InGame05Gendai_P")) Arena::Extend(context);
+        if (context && NameStarts(context, "InGame")) Arena::Extend(context);
         bool selecting = Named(actor,"CharacterSelect_MainCamera");
         bool main = Named(actor,"BP_MainMenuCamera");
         if (main) SpreadPlane(actor, side, rise);

@@ -45,6 +45,7 @@
   {"name": "G.I. Joe: Wrath of Cobra", "tag": "GIJoeWoC", "engine": "Unity", "loader": "BepInEx 5", "steam": 2516170, "packages": [195283642]},
   {"name": "Gestalt: Steam & Cinder", "tag": "GestaltSteamCinder", "engine": "Unity", "loader": "BepInEx 6", "steam": 1231990, "hero": true, "packages": [826476954]},
   {"name": "Gift", "tag": "gift", "engine": "Unity", "loader": "BepInEx 6", "steam": 2322900, "packages": [167828538, 877730891, 877731283]},
+  {"name": "Granblue Fantasy Versus: Rising", "tag": "GranblueFantasyVersusRising", "engine": "Unreal Engine", "loader": "ASI", "steam": 2157560, "hero": true, "packages": [971268318]},
   {"name": "Graveyard Keeper", "tag": "GraveyardKeeper", "engine": "Unity", "loader": "BepInEx", "steam": 599140, "hero": true, "packages": []},
   {"name": "GUILTY GEAR -STRIVE-", "tag": "GuiltyGearStrive", "engine": "Unreal Engine", "loader": "ASI", "steam": 1384160, "packages": [888521764]},
   {"name": "HASTE", "tag": "Haste", "engine": "Unity", "loader": "BepInEx 6", "steam": 1796470, "hero": true, "packages": [826635050, 877728814, 877728970]},
