@@ -1,4 +1,6 @@
 #include <windows.h>
+#include <shlobj.h>
+#pragma comment(lib, "shell32.lib")
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -21,7 +23,16 @@ static Builtin b_guiSize{ "display_set_gui_size" }, b_guiMaximise{ "display_set_
     b_surfaceStretched{ "draw_surface_stretched" }, b_surfaceStretchedExt{ "draw_surface_stretched_ext" },
     b_matrixBuild{ "matrix_build" }, b_matrixSet{ "matrix_set" }, b_rectangleColour{ "draw_rectangle_color" },
     b_borderless{ "window_enable_borderless_fullscreen" }, b_string{ "string" }, b_replace{ "string_replace" },
-    b_keyDown{ "keyboard_check" };
+    b_keyDown{ "keyboard_check" }, b_getBorderless{ "window_get_borderless_fullscreen" };
+
+static Target t_release{ "GameMaker temporary value cleanup",
+    "48 83 EC 28 4C 8B C1 8B 49 0C 83 E1 1F BA 01 00 00 00 D3 E2 F6 C2 46 74 09 49 8B C8 E8 ?? ?? ?? ?? 90 48 83 C4 28 C3" };
+
+static void ReleaseValue(RValue& value)
+{
+    using ReleaseFn = void (*)(RValue*);
+    reinterpret_cast<ReleaseFn>(t_release.at)(&value);
+}
 
 static int *v_gameWidth, *v_gameHeight, *v_renderW, *v_renderH, *v_zoom, *v_guiScale, *v_mapScale, *v_inventory, *v_optionName, *v_resolution, *v_savedResolution,
     *v_splashCount, *v_roomLock;
@@ -31,8 +42,10 @@ static int g_hudChoice;
 static bool g_skipIntro;
 static double g_presetWidth, g_presetHeight;
 static double g_clientWidth, g_clientHeight;
+static double g_screenWidth, g_screenHeight;
 static Layout g_layout;
 static Placement g_place;
+static bool g_fittingPage;
 static bool g_drawing;
 
 static BOOL CALLBACK FindGameWindow(HWND window, LPARAM)
@@ -73,11 +86,12 @@ static void ReadMonitor(double& width, double& height)
 // Put the interface layer in the middle of the window. The pointer follows the same offset.
 static void PlaceInterface(void* self, void* other)
 {
-    if (!g_layout.changed) return;
-    g_place = Place(g_layout, g_clientWidth, g_clientHeight);
+    if ((!g_layout.changed && !g_fittingPage) || !(g_clientHeight > 0)) return;
+    g_place = Place(g_layout, g_clientWidth, g_clientHeight, g_fittingPage);
     RValue result{}, args[4]{};
     args[0].real = args[1].real = g_place.pixels;
     args[2].real = g_place.left;
+    args[3].real = g_place.top;
     b_guiMaximise.Fn()(&result, self, other, 4, args);
 }
 
@@ -92,10 +106,15 @@ static void GuiSize(RValue* result, void* self, void* other, int argc, RValue* a
 static BuiltinFn o_windowSize;
 static void WindowSize(RValue* result, void* self, void* other, int argc, RValue* args)
 {
-    if (g_layout.changed && argc == 2 && Number(&args[0]) == g_layout.menu && Number(&args[1]) == g_layout.height)
+    if (argc == 2 && Number(&args[0]) == g_layout.menu && Number(&args[1]) == g_layout.height)
     {
-        double width = g_layout.view, height = g_layout.height, screenWidth = width, screenHeight = height;
+        // A menu selection requests the advertised window. A subsequent manual
+        // resize changes the view without changing the saved preset.
+        double screenWidth = 0, screenHeight = 0;
         ReadMonitor(screenWidth, screenHeight);
+        if (!(screenWidth > 0 && screenHeight > 0)) return o_windowSize(result, self, other, argc, args);
+        Layout selected = DisplayLayout(g_presetWidth, g_presetHeight, screenWidth, screenHeight, screenWidth, screenHeight, 0);
+        double width = selected.view, height = selected.height;
         if (width > screenWidth || height > screenHeight)
         {
             width = screenWidth;
@@ -115,9 +134,13 @@ static RValue* SetRes(void* self, void* other, RValue* result, int argc, RValue*
     if (argc != 2 || !args) return o_setRes(self, other, result, argc, args);
     g_presetWidth = Number(args[0]);
     g_presetHeight = Number(args[1]);
-    double width = g_clientWidth, height = g_clientHeight;
-    if (!(width > 0)) ReadMonitor(width, height);
-    Layout next = MakeLayout(g_presetWidth, g_presetHeight, width, height, g_hudChoice);
+    ReadMonitor(g_screenWidth, g_screenHeight);
+    double width = g_clientWidth > 0 ? g_clientWidth : g_screenWidth;
+    double height = g_clientHeight > 0 ? g_clientHeight : g_screenHeight;
+    if (!(width > 0 && height > 0 && g_presetWidth > 0 && g_presetHeight > 0))
+        return o_setRes(self, other, result, argc, args);
+    Layout next = DisplayLayout(g_presetWidth, g_presetHeight, width, height, g_screenWidth, g_screenHeight, g_hudChoice);
+    g_fittingPage = false;
     g_layout = next;
     if (!next.changed)
     {
@@ -168,7 +191,7 @@ struct CloseUp
         if (!g_layout.changed || width != g_layout.view || width == g_layout.menu) return original(self, other, result, argc, args);
         SetGlobal(v_renderW, g_layout.menu);
         RValue* value = original(self, other, result, argc, args);
-        SetGlobal(v_renderW, width);
+        if (GlobalNumber(v_renderW) == g_layout.menu) SetGlobal(v_renderW, width);
         return value;
     }
 };
@@ -179,8 +202,8 @@ static bool Cover(double& x, double& width)
 {
     if (!g_drawing || !g_layout.changed || g_place.side <= 0 || std::fabs(x) > 1 || width < g_layout.menu - 1) return false;
     if (std::fabs(width - g_layout.menu) > 2) return false;
-    x -= g_place.side + 1;
-    width += 2 * g_place.side + 2;
+    x = -g_place.side - 1;
+    width = g_place.right + 1 - x;
     return true;
 }
 
@@ -229,16 +252,18 @@ static void MoveDrawing(void* self, void* other, double x)
     b_matrixBuild.Fn()(&matrix, self, other, 9, args);
     RValue result{}, world[2]{ { 2 }, matrix };
     b_matrixSet.Fn()(&result, self, other, 2, world);
+    ReleaseValue(matrix);
 }
 
 // Runs an event with a wider screen width, drawing from that width's left edge.
 static void RunWith(double width, bool draws, EventFn event, void* self, void* other)
 {
-    SetGlobal(v_gameWidth, width);
+    double previous = GlobalNumber(v_gameWidth);
+    if (!std::isfinite(previous) || !SetGlobal(v_gameWidth, width)) return event(self, other);
     if (draws) MoveDrawing(self, other, (g_layout.menu - width) / 2);
     event(self, other);
     if (draws) MoveDrawing(self, other, 0);
-    SetGlobal(v_gameWidth, g_layout.menu);
+    if (GlobalNumber(v_gameWidth) == width) SetGlobal(v_gameWidth, previous);
 }
 
 // HUD pieces read the screen width when they appear and when they draw. Give them the HUD's own width.
@@ -281,7 +306,7 @@ static void BlackBorders(void* self, void* other)
 static void DrawSides(void* self, void* other)
 {
     if (!g_layout.changed || g_place.side <= 0) return;
-    double right = g_layout.menu + g_place.side + 1;
+    double right = g_place.right + 1;
     const double sides[2][2] = { { -g_place.side - 1, -1 }, { g_layout.menu, right } };
     for (auto& side : sides)
     {
@@ -330,7 +355,7 @@ static void CameraStep(void* self, void* other)
     g_cameraStep = g_layout.changed;
     g_limitAdded = g_cameraStep && limited <= 0 && SetField(self, v_roomLock, 1);
     o_cameraStep(self, other);
-    if (g_limitAdded) SetField(self, v_roomLock, limited);
+    if (g_limitAdded && Number(Field(self, v_roomLock)) == 1) SetField(self, v_roomLock, limited);
     g_cameraStep = g_limitAdded = false;
 }
 
@@ -401,7 +426,7 @@ static void Controls(void* self, void* other)
     for (int* id : v_bindings)
     {
         double bound = Number(Field(self, id));
-        alt = alt || bound == VK_MENU || bound == VK_LMENU;
+        alt = alt || bound == VK_MENU || bound == VK_LMENU || bound == VK_RMENU;
         for (int i = 0; i < _countof(HudKeys); i++) taken[i] = taken[i] || bound == HudKeys[i].key;
     }
     int choice = 0;
@@ -417,11 +442,12 @@ static void Controls(void* self, void* other)
 
     static bool held;
     // Right Alt counts as Ctrl and Alt on some keyboards.
-    bool down = KeyDown(self, other, HudKeys[choice].key) && KeyDown(self, other, VK_MENU) == HudKeys[choice].alt &&
-        !KeyDown(self, other, VK_CONTROL);
+    bool down = KeyDown(self, other, HudKeys[choice].key);
     bool pressed = down && !held;
     held = down;
-    if (!pressed || !(g_clientHeight > 0)) return;
+    if (!pressed || !g_window || GetForegroundWindow() != g_window || !(g_clientHeight > 0) ||
+        KeyDown(self, other, VK_MENU) != HudKeys[choice].alt || KeyDown(self, other, VK_CONTROL) ||
+        KeyDown(self, other, VK_SHIFT)) return;
     double window = g_clientWidth / g_clientHeight;
     int next = NextAspect(g_hudChoice, window);
     if (next == g_hudChoice)
@@ -442,23 +468,32 @@ static void OptionName(void* self, void* other)
     RValue* name = Field(self, v_optionName);
     if (!name || (name->kind & 0xFFFFFF) != 1 || !name->pointer) return;
     const char* text = *(const char**)name->pointer;
-    int width = 0, height = 0, used = 0;
-    if (!text || sscanf_s(text, "%d%*[ xX]%d%n", &width, &height, &used) != 2) return;
+    int width = 0, height = 0;
+    if (!text || sscanf_s(text, "%d%*[ xX]%d", &width, &height) != 2) return;
     for (const Preset& p : Presets)
     {
         if (p.width != width || p.height != height) continue;
         double screenWidth = g_clientWidth, screenHeight = g_clientHeight;
         ReadMonitor(screenWidth, screenHeight);
-        Layout l = MakeLayout(width, height, screenWidth, screenHeight, 0);
+        Layout l = DisplayLayout(width, height, screenWidth, screenHeight, screenWidth, screenHeight, 0);
         if (!l.changed) return;
         const double values[4] = { (double)width, l.view, (double)height, l.height };
         for (int i = 0; i < 4; i += 2)
         {
+            if (values[i] == values[i + 1]) continue;
             RValue args[3]{ *name }, from{ values[i] }, to{ values[i + 1] };
             b_string.Fn()(&args[1], self, other, 1, &from);
             b_string.Fn()(&args[2], self, other, 1, &to);
             RValue result{};
             b_replace.Fn()(&result, self, other, 3, args);
+            ReleaseValue(args[1]);
+            ReleaseValue(args[2]);
+            if ((result.kind & 0xFFFFFF) != 1 || !result.pointer)
+            {
+                ReleaseValue(result);
+                return;
+            }
+            ReleaseValue(*name);
             *name = result;
         }
         Log("Resolution list: %dx%d shown as %s.", width, height, *(const char**)name->pointer);
@@ -471,8 +506,27 @@ static BuiltinFn o_borderless;
 static void Borderless(RValue* result, void* self, void* other, int argc, RValue* args)
 {
     RValue on{ 1 };
-    if (argc == 1 && !(Number(args) > 0)) args = &on;
+    bool overrideMode = argc == 1 && Number(args) == 0;
+    if (overrideMode) args = &on;
     o_borderless(result, self, other, argc, args);
+    if (b_getBorderless.Fn())
+    {
+        RValue readback{};
+        b_getBorderless.Fn()(&readback, self, other, 0, nullptr);
+        Log("Borderless preference %s. GameMaker reports %.0f.", overrideMode ? "changed from off to on" : "left as requested", Number(&readback));
+    }
+}
+
+static bool SavedPreset(int preset)
+{
+    wchar_t folder[MAX_PATH], file[MAX_PATH], text[64];
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, folder)) ||
+        wcslen(folder) + _countof(L"\\CONSCRIPT\\config.ini") > MAX_PATH) return false;
+    swprintf_s(file, L"%s\\CONSCRIPT\\config.ini", folder);
+    if (!GetPrivateProfileStringW(L"Options", L"Resolution", L"", text, _countof(text), file)) return false;
+    wchar_t* end = nullptr;
+    double saved = wcstod(text, &end);
+    return end != text && !*end && saved == preset;
 }
 
 // Straight after the settings file is read, once: use the resolution as tall as the monitor.
@@ -491,17 +545,18 @@ static RValue* ReadOptions(void* self, void* other, RValue* result, int argc, RV
         return value;
     }
     const Preset& preset = PresetFor(height);
-    if (before != preset.id)
+    if (before != preset.id || !SavedPreset(preset.id))
     {
-        SetField(self, v_resolution, preset.id);
+        if (!SetField(self, v_resolution, preset.id)) return value;
         RValue saved{};
         ((ScriptFn)t_saveOptions.at)(self, other, &saved, 0, nullptr);
     }
     double stored = Number(Field(self, v_savedResolution));
-    bool done = before == preset.id || stored == preset.id;
-    if (done) WritePrivateProfileStringA("99. Internal", "First Launch Done", "1", g_ini);
-    Log("First launch: resolution number %.0f changed to %d (%d high) for a %.0fx%.0f monitor, %s.", before, preset.id, preset.height,
-        width, height, done ? "saved" : "but the game did not save it");
+    bool done = stored == preset.id && SavedPreset(preset.id);
+    Log("First launch: resolution number %.0f to %d for a %.0fx%.0f monitor, %s.", before, preset.id,
+        width, height, done ? "verified on disk" : "save not confirmed");
+    if (done && !WritePrivateProfileStringA("99. Internal", "First Launch Done", "1", g_ini))
+        Log("Could not save First Launch Done. The next launch will retry.");
     return value;
 }
 
@@ -522,6 +577,31 @@ static void SplashStep(void* self, void* other)
     o_splashStep(self, other);
 }
 
+static void ReportDisplay()
+{
+    static NativeDisplay::Diagnostics display;
+    NativeDisplay::Frame frame{};
+    frame.client = { 0, 0, g_clientWidth, g_clientHeight };
+    double renderW = GlobalNumber(v_renderW), renderH = GlobalNumber(v_renderH);
+    double menuW = GlobalNumber(v_gameWidth), menuH = GlobalNumber(v_gameHeight);
+    if (renderW > 0 && renderH > 0) frame.render = { 0, 0, renderW, renderH };
+    if (menuW > 0 && menuH > 0)
+    {
+        if (g_layout.changed || g_fittingPage)
+        {
+            double scale = g_place.pixels;
+            double hudLeft = g_place.left + (menuW - g_layout.hud) * scale / 2;
+            frame.menu = { { 0, 0, menuW, menuH }, { g_place.left, g_place.top, menuW * scale, menuH * scale } };
+            frame.hud = { { 0, 0, g_layout.hud, menuH }, { hudLeft, g_place.top, g_layout.hud * scale, menuH * scale } };
+        }
+        else
+        {
+            frame.hud = frame.menu = NativeDisplay::fitted(frame.client, { 0, 0, menuW, menuH });
+        }
+    }
+    display.report(frame, Log);
+}
+
 // Once a frame: follow the window and the settings.
 static EventFn o_step;
 static void Step(void* self, void* other)
@@ -534,9 +614,17 @@ static void Step(void* self, void* other)
         bool resized = width != g_clientWidth || height != g_clientHeight;
         g_clientWidth = width;
         g_clientHeight = height;
-        Layout next = MakeLayout(g_presetWidth, g_presetHeight, width, height, g_hudChoice);
-        // No resolution yet means the game set its size before the fix was ready.
-        if (!(next == g_layout) || !(g_presetWidth > 0))
+        ReadMonitor(g_screenWidth, g_screenHeight);
+        Layout next = DisplayLayout(g_presetWidth, g_presetHeight, width, height, g_screenWidth, g_screenHeight, g_hudChoice);
+        // Examine, Assign and the inventory cursor cache positions when opened.
+        // Fit the whole page until it closes if a resize would move its controls.
+        if (g_layout.height > 0 && (next.height != g_layout.height || next.menu != g_layout.menu) &&
+            v_inventory && GlobalNumber(v_inventory) > 0)
+        {
+            if (!g_fittingPage) Log("Fitting the open inventory until it closes.");
+            g_fittingPage = true;
+        }
+        else if (g_fittingPage || !(next == g_layout) || !(g_presetWidth > 0))
         {
             bool was = g_layout.changed;
             RValue result{};
@@ -545,7 +633,8 @@ static void Step(void* self, void* other)
             ((ScriptFn)t_realign.at)(self, other, &result, 0, nullptr);
             if (was && !g_layout.changed) Log("Back to the game's own layout.");
         }
-        else if (resized) PlaceInterface(self, other);
+        if (resized) PlaceInterface(self, other);
+        ReportDisplay();
     }
     o_step(self, other);
 }
@@ -558,15 +647,22 @@ static NativeChange HudChange(const char* name)
 
 static bool Install()
 {
-    if (!ReadSections() || !FindGlobals())
+    if (!ReadSections())
     {
         Log("This does not look like the game this fix was made for. Nothing was changed.");
         return false;
     }
     Builtin* builtins[] = { &b_guiSize, &b_guiMaximise, &b_windowSize, &b_stretched, &b_stretchedExt, &b_surfaceStretched,
         &b_surfaceStretchedExt, &b_matrixBuild, &b_matrixSet, &b_rectangleColour,
-        &b_borderless, &b_string, &b_replace, &b_keyDown };
+        &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless };
     FindBuiltins(builtins, _countof(builtins));
+    InstallFeature("Borderless fullscreen", { Detour(b_borderless.AsTarget(), &Borderless, &o_borderless) });
+    v_splashCount = FindVariable("splashScreenCount");
+    t_splashNext = Gml("gml_Object_obj_splashScreen_control_Other_10");
+    InstallFeature("Skip intro", {
+        Require("start-up screen counter", v_splashCount != nullptr), Require(t_splashNext),
+        Detour(Gml("gml_Object_obj_splashScreen_control_Step_0"), &SplashStep, &o_splashStep) });
+    if (!FindGlobals()) return false;
     v_gameWidth = FindVariable("GAME_WIDTH");
     v_gameHeight = FindVariable("GAME_HEIGHT");
     v_renderW = FindVariable("renderW");
@@ -579,17 +675,15 @@ static bool Install()
     v_resolution = FindVariable("gameResolution");
     v_savedResolution = FindVariable("ini_read_resolution");
     v_roomLock = FindVariable("camRoomLock");
-    v_splashCount = FindVariable("splashScreenCount");
     for (int i = 0; i < _countof(BindingNames); i++) v_bindings[i] = FindVariable(BindingNames[i]);
     t_saveOptions = Gml("gml_Script_ini_file_write_all");
-    t_splashNext = Gml("gml_Object_obj_splashScreen_control_Other_10");
     t_resolutionSet = Gml("gml_Script_resolution_set");
     t_refresh = Gml("gml_Script_resolution_refresh_render");
     t_realign = Gml("gml_Script_resolution_realign_assets");
 
     static Target rectangle{ "Filled rectangle", "48 83 EC 58 0F B6 84 24 80 00 00 00 88 44 24 40 8B 05 ?? ?? ?? ?? 89 44 24 38 89 44 24 30 89 44 24 28 89 44 24 20 E8" };
     static Target clamp{ "Clamp", "F2 0F 5F C8 F2 0F 5D D1 0F 28 C2 C3 CC CC CC CC" };
-    Target* targets[] = { &rectangle, &clamp };
+    Target* targets[] = { &rectangle, &clamp, &t_release };
     FindTargets(targets, _countof(targets));
     LogTargets(targets, _countof(targets));
 
@@ -624,11 +718,8 @@ static bool Install()
     InstallFeature("First launch resolution", {
         Require("resolution setting", v_resolution && v_savedResolution), Require(t_saveOptions),
         Detour(Gml("gml_Script_ini_file_read_options"), &ReadOptions, &o_readOptions) });
-    InstallFeature("Borderless fullscreen", { Detour(b_borderless.AsTarget(), &Borderless, &o_borderless) });
-    InstallFeature("Skip intro", {
-        Require("start-up screen counter", v_splashCount != nullptr), Require(t_splashNext),
-        Detour(Gml("gml_Object_obj_splashScreen_control_Step_0"), &SplashStep, &o_splashStep) });
     InstallFeature("Resolution names", {
+        Require(t_release),
         Require("option name", v_optionName != nullptr), Require(b_string.AsTarget()), Require(b_replace.AsTarget()),
         Detour(Gml("gml_Object_obj_options_option_Other_10"), &OptionName, &o_optionName) });
     bool bindings = true;
@@ -637,10 +728,12 @@ static bool Install()
         Require("key bindings", bindings), Require(b_keyDown.AsTarget()),
         Detour(Gml("gml_Object_Controls_Step_1"), &Controls, &o_controls) });
     InstallFeature("Hit blood", {
+        Require(t_release),
         Require(b_matrixBuild.AsTarget()), Require(b_matrixSet.AsTarget()),
         Detour(Gml("gml_Object_obj_screenBlood_Other_10"), &BloodPlace, &o_bloodPlace),
         Detour(Gml("gml_Object_obj_screenBlood_Draw_64"), &BloodDraw, &o_bloodDraw) });
     InstallFeature("HUD", {
+        Require(t_release),
         Require("inventory page", v_inventory != nullptr), Require(b_matrixBuild.AsTarget()), Require(b_matrixSet.AsTarget()),
         HudChange<0, true>("gml_Object_obj_healthbar_Draw_64"),
         HudChange<1, true>("gml_Object_obj_staminabar_Draw_64"),

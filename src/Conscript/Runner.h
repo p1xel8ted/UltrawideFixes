@@ -22,7 +22,10 @@ struct Section
     BYTE* start;
     size_t size;
 
-    bool Contains(ULONG_PTR address) const { return address >= (ULONG_PTR)start && address < (ULONG_PTR)start + size; }
+    bool Contains(ULONG_PTR address, size_t length = 1) const
+    {
+        return length <= size && address - (ULONG_PTR)start <= size - length;
+    }
 };
 
 static Section g_text, g_rdata, g_data;
@@ -30,66 +33,73 @@ static Section g_text, g_rdata, g_data;
 static bool ReadSections()
 {
     auto nt = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64) return false;
+    g_imageSize = nt->OptionalHeader.SizeOfImage;
+    g_text = g_rdata = g_data = {};
     auto section = IMAGE_FIRST_SECTION(nt);
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, section++)
     {
-        Section s = { g_base + section->VirtualAddress, section->Misc.VirtualSize };
-        if (!strncmp((char*)section->Name, ".text", 8)) g_text = s;
-        if (!strncmp((char*)section->Name, ".rdata", 8)) g_rdata = s;
-        if (!strncmp((char*)section->Name, ".data", 8)) g_data = s;
+        Section* dest;
+        if (!strncmp((char*)section->Name, ".text", 8)) dest = &g_text;
+        else if (!strncmp((char*)section->Name, ".rdata", 8)) dest = &g_rdata;
+        else if (!strncmp((char*)section->Name, ".data", 8)) dest = &g_data;
+        else continue;
+        bool executable = (section->Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0;
+        if (dest->start || executable != (dest == &g_text) ||
+            (dest == &g_data && !(section->Characteristics & IMAGE_SCN_MEM_WRITE)) ||
+            !ReadableImageRange(section->VirtualAddress, section->Misc.VirtualSize)) return false;
+        *dest = { g_base + section->VirtualAddress, section->Misc.VirtualSize };
     }
-    return g_text.start && g_rdata.start && g_data.start;
+    return g_text.size >= 25 && g_rdata.start && g_data.start && (ULONG_PTR)g_data.start % 8 == 0;
 }
 
-static LONG Relative(const BYTE* p) { LONG value; memcpy(&value, p, 4); return value; }
-
-static int FindStrings(const char* text, ULONG_PTR* found, int max)
+static ULONG_PTR Relative(const BYTE* operand)
 {
-    size_t length = strlen(text) + 1;
-    int count = 0;
-    BYTE* end = g_rdata.start + g_rdata.size - length;
-    for (BYTE* p = g_rdata.start + 1; p < end && count < max; p++)
-    {
-        p = (BYTE*)memchr(p, text[0], end - p);
-        if (!p) break;
-        if (p[-1] == 0 && !memcmp(p, text, length)) found[count++] = (ULONG_PTR)p;
-    }
-    return count;
+    LONG value;
+    memcpy(&value, operand, sizeof(value));
+    return (ULONG_PTR)operand + sizeof(value) + value;
+}
+
+static void ReportTarget(Target& target)
+{
+    Target* list[] = { &target };
+    LogTargets(list, 1);
 }
 
 // The game keeps {name, value} pairs in its data. Only a single match counts.
 template <typename Test>
-static ULONG_PTR* FindPair(const char* name, Test test)
+static ULONG_PTR* FindPair(const char* name, Test test, int& matches)
 {
-    ULONG_PTR strings[8];
-    int count = FindStrings(name, strings, 8);
+    size_t length = strlen(name) + 1;
     ULONG_PTR* match = nullptr;
-    for (size_t off = 0; count && off + 16 <= g_data.size; off += 8)
+    for (size_t off = 0; off + 16 <= g_data.size; off += 8)
     {
         auto p = (ULONG_PTR*)(g_data.start + off);
-        for (int i = 0; i < count; i++)
-        {
-            if (*p != strings[i] || !test(p[1])) continue;
-            if (match) return nullptr;
-            match = p;
-        }
+        if (!g_rdata.Contains(*p, length) || memcmp((const void*)*p, name, length) || !test(p[1])) continue;
+        match = p;
+        matches++;
     }
-    return match;
+    return matches == 1 ? match : nullptr;
 }
 
 // The compiled code of a script or event, such as "gml_Object_Game_Create_0".
 static Target Gml(const char* name)
 {
-    auto pair = FindPair(name, [](ULONG_PTR value) { return g_text.Contains(value); });
-    return { name, nullptr, false, pair ? (BYTE*)pair[1] : nullptr, pair ? 1 : 0 };
+    Target target{ name };
+    auto pair = FindPair(name, [](ULONG_PTR value) { return g_text.Contains(value); }, target.matches);
+    if (pair) target.at = (BYTE*)pair[1];
+    ReportTarget(target);
+    return target;
 }
 
 // Where the game keeps the number of a variable. The numbers are filled in as the game starts.
 static int* FindVariable(const char* name)
 {
-    auto pair = FindPair(name, [](ULONG_PTR value) { return (value >> 32) == 0; });
-    if (!pair) Log("Variable \"%s\" not found.", name);
-    return pair ? (int*)&pair[1] : nullptr;
+    Target target{ name, nullptr, true };
+    auto pair = FindPair(name, [](ULONG_PTR value) { return (value >> 32) == 0; }, target.matches);
+    if (pair) target.at = (BYTE*)&pair[1];
+    ReportTarget(target);
+    return (int*)target.at;
 }
 
 struct Builtin
@@ -97,88 +107,127 @@ struct Builtin
     const char* name;
     BYTE* at;
     int matches;
+    ULONG_PTR registrar;
 
     BuiltinFn Fn() const { return matches == 1 ? (BuiltinFn)at : nullptr; }
     Target AsTarget() const { return { name, nullptr, false, matches == 1 ? at : nullptr, matches }; }
 };
 
-// GameMaker hands its functions over by name: lea rdx, <function>; ... lea rcx, "<name>"; call.
-static void FindBuiltins(Builtin* const* wanted, int count)
+// The registration calls and global variable reads each share one destination across thousands
+// of sites. Reject a split vote or a small sample instead of relying on the first occurrence.
+struct References
 {
-    ULONG_PTR strings[24][4];
-    int found[24];
-    for (int i = 0; i < count; i++) found[i] = FindStrings(wanted[i]->name, strings[i], 4);
-    BYTE* end = g_text.start + g_text.size - 16;
-    for (BYTE* p = g_text.start + 24; p < end; p++)
+    struct Entry { ULONG_PTR address; int count; };
+    Entry seen[32] = {};
+    int kinds = 0, total = 0;
+
+    void Add(ULONG_PTR address)
     {
-        p = (BYTE*)memchr(p, 0x48, end - p);
-        if (!p) break;
-        if (p[1] != 0x8D || p[2] != 0x0D) continue;
-        ULONG_PTR text = (ULONG_PTR)p + 7 + Relative(p + 3);
-        if (!g_rdata.Contains(text)) continue;
-        for (int i = 0; i < count; i++)
+        if (kinds > _countof(seen)) return;
+        int i = 0;
+        while (i < kinds && seen[i].address != address) i++;
+        if (i == kinds) kinds++;
+        if (i == _countof(seen)) return;
+        seen[i].address = address;
+        seen[i].count++;
+        total++;
+    }
+
+    ULONG_PTR Common(const char* name) const
+    {
+        if (kinds <= _countof(seen))
         {
-            for (int k = 0; k < found[i]; k++)
+            for (int i = 0; i < kinds; i++)
             {
-                if (text != strings[i][k]) continue;
-                for (BYTE* q = p - 7; q > p - 24; q--)
-                {
-                    if (q[0] != 0x48 || q[1] != 0x8D || q[2] != 0x15) continue;
-                    ULONG_PTR function = (ULONG_PTR)q + 7 + Relative(q + 3);
-                    if (g_text.Contains(function))
-                    {
-                        wanted[i]->at = (BYTE*)function;
-                        wanted[i]->matches++;
-                    }
-                    break;
-                }
+                if (seen[i].count < 100 || seen[i].count * 10 < total * 9) continue;
+                Log("%s found at +0x%llX, used by %d of %d matching places.", name,
+                    (unsigned long long)(seen[i].address - (ULONG_PTR)g_base), seen[i].count, total);
+                return seen[i].address;
             }
         }
+        Log("%s not found: %d matching places, %d addresses, no clear result.", name, total, kinds);
+        return 0;
+    }
+};
+
+// The compiler loads the function into RDX, the name into RCX and the argument count into R8D.
+// Match the whole registration through its call. An unrelated LEA nearby is not enough.
+static void FindBuiltins(Builtin* const* wanted, int count)
+{
+    References calls;
+    for (int i = 0; i < count; i++) *wanted[i] = { wanted[i]->name };
+    BYTE* end = g_text.start + g_text.size;
+    for (BYTE* p = g_text.start; end - p >= 22; p++)
+    {
+        p = (BYTE*)memchr(p, 0x48, end - p - 21);
+        if (!p) break;
+        if (p[1] != 0x8D || p[2] != 0x15) continue;
+        BYTE* name = p + 7;
+        if (!memcmp(name, "\x45\x33\xC0", 3)) name += 3; // xor r8d, r8d
+        else if (!memcmp(name, "\x41\xB8", 2)) name += 6; // mov r8d, count
+        else if (memcmp(p + 14, "\x45\x8D\x41", 3)) continue; // lea r8d, [r9 + count]
+        BYTE* call = name == p + 7 ? p + 18 : name + 7;
+        if (end - call < 5 || memcmp(name, "\x48\x8D\x0D", 3) || *call != 0xE8) continue;
+        ULONG_PTR function = Relative(p + 3), text = Relative(name + 3), registrar = Relative(call + 1);
+        if (!g_text.Contains(function) || !g_rdata.Contains(text) || !g_text.Contains(registrar)) continue;
+        calls.Add(registrar);
+        for (int i = 0; i < count; i++)
+        {
+            Builtin& target = *wanted[i];
+            size_t length = strlen(target.name) + 1;
+            if (!g_rdata.Contains(text, length) || memcmp((const void*)text, target.name, length)) continue;
+            target.at = (BYTE*)function;
+            target.registrar = registrar;
+            target.matches++;
+        }
+    }
+    ULONG_PTR expected = calls.Common("GameMaker function registration");
+    for (int i = 0; i < count; i++)
+    {
+        Builtin& entry = *wanted[i];
+        Target target = entry.AsTarget();
+        if (entry.matches == 1 && entry.registrar != expected)
+        {
+            entry.at = nullptr;
+            target.error = "unexpected registration call destination";
+        }
+        ReportTarget(target);
     }
 }
 
 // The object holding the global variables. Compiled code reaches it the same way everywhere:
 // mov rcx, [globals]; mov rax, [rcx]; mov edx, [id]; call [rax+8].
-// A few single objects are read the same way, so nearly all of the matches have to agree.
 static void** g_globals;
 
 static bool FindGlobals()
 {
-    struct { ULONG_PTR address; int count; } seen[32] = {};
-    int kinds = 0, total = 0;
-    BYTE* end = g_text.start + g_text.size - 20;
+    References reads;
+    BYTE* end = g_text.start + g_text.size - 18;
     for (BYTE* p = g_text.start; p < end; p++)
     {
         p = (BYTE*)memchr(p, 0x48, end - p);
         if (!p) break;
         if (p[1] != 0x8B || p[2] != 0x0D || p[7] != 0x48 || p[8] != 0x8B || p[9] != 0x01 || p[10] != 0x8B || p[11] != 0x15 ||
             p[16] != 0xFF || p[17] != 0x50 || p[18] != 0x08) continue;
-        ULONG_PTR address = (ULONG_PTR)p + 7 + Relative(p + 3);
-        if (address % 8 || !g_data.Contains(address) || !g_data.Contains(address + 7)) continue;
-        int i = 0;
-        while (i < kinds && seen[i].address != address) i++;
-        if (i == _countof(seen)) return false;
-        if (i == kinds) seen[kinds++].address = address;
-        seen[i].count++;
-        total++;
+        ULONG_PTR address = Relative(p + 3), id = Relative(p + 12);
+        if (address % 8 || !g_data.Contains(address, sizeof(void*)) || id % 4 || !g_data.Contains(id, sizeof(int))) continue;
+        reads.Add(address);
     }
-    for (int i = 0; i < kinds; i++)
-    {
-        if (seen[i].count < 100 || seen[i].count * 10 < total * 9) continue;
-        g_globals = (void**)seen[i].address;
-        Log("Global variables found at +0x%llX, used by %d of %d matching places.",
-            (unsigned long long)(seen[i].address - (ULONG_PTR)g_base), seen[i].count, total);
-        return true;
-    }
-    Log("Global variables not found: %d matching places, %d addresses, none used by nearly all of them.", total, kinds);
-    return false;
+    g_globals = (void**)reads.Common("Global variables");
+    return g_globals != nullptr;
 }
 
 static RValue* Field(void* owner, int* id)
 {
-    if (!owner || !id) return nullptr;
+    // Variable indices start at -1. Only call the accessor on a live object passed by the
+    // runner, once its index is assigned and the second virtual function belongs to the game.
+    if (!owner || (ULONG_PTR)owner % alignof(void*) || !id || *id < 0) return nullptr;
     typedef RValue* (*GetFn)(void* self, int id);
-    return (*(GetFn**)owner)[1](owner, *id);
+    auto table = *(GetFn**)owner;
+    if ((ULONG_PTR)table % alignof(GetFn) || !g_rdata.Contains((ULONG_PTR)table, 2 * sizeof(GetFn)) ||
+        !g_text.Contains((ULONG_PTR)table[1])) return nullptr;
+    RValue* value = table[1](owner, *id);
+    return (ULONG_PTR)value % alignof(RValue) == 0 ? value : nullptr;
 }
 
 static RValue* Global(int* id) { return Field(g_globals ? *g_globals : nullptr, id); }
@@ -200,7 +249,7 @@ static double GlobalNumber(int* id) { return Number(Global(id)); }
 static bool SetField(void* owner, int* id, double number)
 {
     RValue* value = Field(owner, id);
-    if (!value || std::isnan(Number(value))) return false;
+    if (!value || !std::isfinite(Number(value)) || !std::isfinite(number)) return false;
     value->real = number;
     value->kind = 0;
     return true;

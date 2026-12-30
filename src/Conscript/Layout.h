@@ -79,15 +79,21 @@ static Layout MakeLayout(double presetWidth, double presetHeight, double clientW
 // Where the menu pages sit in the window: pixels per unit, and the empty units each side.
 struct Placement
 {
-    double pixels = 1, left = 0, side = 0;
+    double pixels = 1, left = 0, top = 0, side = 0, right = 0;
 };
 
-static Placement Place(const Layout& l, double clientWidth, double clientHeight)
+static Placement Place(const Layout& l, double clientWidth, double clientHeight, bool fitPage = false)
 {
     Placement p;
     p.pixels = clientHeight / l.height;
+    if (fitPage && l.menu * p.pixels > clientWidth)
+    {
+        p.pixels = clientWidth / l.menu;
+        p.top = std::floor((clientHeight - l.height * p.pixels) / 2);
+    }
     p.left = std::floor((clientWidth - l.menu * p.pixels) / 2);
     p.side = p.left / p.pixels;
+    p.right = (clientWidth - p.left) / p.pixels;
     return p;
 }
 
@@ -106,4 +112,42 @@ static const Preset& PresetFor(double screenHeight)
         if (p.height <= screenHeight) best = &p;
     }
     return *best;
+}
+
+// The menu saves one of fifteen IDs. Use its highest fitting row for native
+// resolution, including displays whose height falls between two presets.
+static Layout DisplayLayout(double width, double height, double clientWidth, double clientHeight,
+    double screenWidth, double screenHeight, int hud)
+{
+    const Preset& native = PresetFor(screenHeight);
+    const double originalWidth = width, originalHeight = height;
+    if (width == native.width && height == native.height && screenHeight >= Presets[0].height &&
+        screenWidth >= Tall * screenHeight)
+    {
+        height = screenHeight;
+        if (screenWidth <= Wide * screenHeight && clientWidth * screenHeight == screenWidth * clientHeight)
+        {
+            width = screenWidth;
+        }
+        else
+        {
+            width = EvenWidth(height, Wide);
+        }
+    }
+    // On a 16:10 monitor keep a distinct height for each menu entry.
+    if (screenWidth == Tall * screenHeight && clientWidth == Tall * clientHeight)
+    {
+        // The 768p row needs an integer 8:5 size for the game's exact aspect test.
+        height = 5 * std::round(height / 5);
+        width = height * Tall;
+    }
+    Layout l = MakeLayout(width, height, clientWidth, clientHeight, hud);
+    if (width != originalWidth || height != originalHeight) l.changed = true;
+    if (height == screenHeight && clientWidth == screenWidth && clientHeight == screenHeight &&
+        screenWidth >= Tall * screenHeight && l.view != screenWidth)
+    {
+        if (l.hud == l.view) l.hud = screenWidth;
+        l.view = screenWidth;
+    }
+    return l;
 }

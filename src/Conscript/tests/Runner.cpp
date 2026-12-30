@@ -1,0 +1,170 @@
+// Offline test of the production lookups. No game process or game code is loaded.
+#include <cassert>
+#include <cmath>
+#include "../../MVCI/minhook/include/MinHook.h"
+#include "../../Native/NativeFix.h"
+#include "../Runner.h"
+#include "../Layout.h"
+
+alignas(16) static BYTE image[8192];
+
+static void Point(BYTE* operand, const BYTE* destination)
+{
+    LONG delta = (LONG)(destination - operand - sizeof(LONG));
+    memcpy(operand, &delta, sizeof(delta));
+}
+
+static void CheckRegistrations(int shift)
+{
+    g_base = image;
+    g_text = { image + shift, 4096 };
+    g_rdata = { image + shift + 4096, 256 };
+    g_data = { image + shift + 4352, 256 };
+    memset(image, 0, sizeof(image));
+    BYTE* name = g_rdata.start;
+    memcpy(name, "first\0second\0third\0other", 25);
+    BYTE* code = g_text.start;
+    BYTE* registerFn = code + 3904;
+    for (int index = 0; index < 110; index++)
+    {
+        BYTE* p = code + 32 * index;
+        memcpy(p, "\x48\x8D\x15", 3);
+        Point(p + 3, code + 3744 + index);
+        BYTE* label = p + 7;
+        if (index == 0)
+        {
+            memcpy(label, "\x45\x33\xC0", 3);
+            label += 3;
+        }
+        else if (index == 1)
+        {
+            memcpy(label, "\x41\xB8\x09\0\0\0", 6);
+            label += 6;
+        }
+        else memcpy(p + 14, "\x45\x8D\x41\x02", 4);
+        memcpy(label, "\x48\x8D\x0D", 3);
+        Point(label + 3, name + (index == 0 ? 0 : index == 1 ? 6 : index == 2 ? 13 : 19));
+        BYTE* call = index < 2 ? label + 7 : p + 18;
+        *call = 0xE8;
+        Point(call + 1, registerFn);
+    }
+    Builtin first{ "first" }, second{ "second" }, third{ "third" }, duplicate{ "other" }, missing{ "no" };
+    Builtin* targets[] = { &first, &second, &third, &duplicate, &missing };
+    FindBuiltins(targets, _countof(targets));
+    assert(first.Fn() && first.at == code + 3744 && second.Fn() && third.Fn());
+    assert(!duplicate.Fn() && duplicate.matches == 107 && !missing.Fn());
+    Point(code + 18, registerFn + 16);
+    FindBuiltins(targets, _countof(targets));
+    assert(!first.Fn() && !Found(first.AsTarget()) && second.Fn() && third.Fn());
+
+    auto pairs = (ULONG_PTR*)g_data.start;
+    pairs[0] = (ULONG_PTR)name;
+    pairs[1] = (ULONG_PTR)code;
+    pairs[2] = (ULONG_PTR)(name + 6);
+    pairs[3] = 0xFFFFFFFF;
+    assert(Gml("first").at == code && !Found(Gml("missing")));
+    assert(FindVariable("second") == (int*)&pairs[3]);
+    memcpy(pairs + 4, pairs, 4 * sizeof(*pairs));
+    assert(!Found(Gml("first")) && Gml("first").matches == 2 && !FindVariable("second"));
+    assert(!g_rdata.Contains((ULONG_PTR)name + 255, 2));
+}
+
+static void CheckGlobals()
+{
+    memset(g_text.start, 0, g_text.size);
+    for (int index = 0; index < 120; index++)
+    {
+        BYTE* p = g_text.start + 32 * index;
+        memcpy(p, "\x48\x8B\x0D....\x48\x8B\x01\x8B\x15....\xFF\x50\x08", 19);
+        Point(p + 3, g_data.start);
+        Point(p + 12, g_data.start + 16);
+    }
+    assert(FindGlobals() && g_globals == (void**)g_data.start);
+    for (int index = 0; index < 20; index++) Point(g_text.start + 32 * index + 3, g_data.start + 8);
+    assert(!FindGlobals() && !g_globals);
+    // Ignore the competing object's sites if the supposed index is not in the data section.
+    for (int index = 0; index < 20; index++) Point(g_text.start + 32 * index + 12, g_rdata.start);
+    assert(FindGlobals() && g_globals == (void**)g_data.start);
+}
+
+static RValue field{ 10 };
+static int calls;
+static RValue* Get(void*, int id)
+{
+    calls++;
+    return id == 1 ? (RValue*)((BYTE*)&field + 1) : &field;
+}
+
+static void CheckFields()
+{
+    void* table[] = { nullptr, (void*)Get };
+    void** owner = table;
+    g_rdata = { (BYTE*)table, sizeof(table) };
+    g_text = { (BYTE*)Get, 1 };
+    int key = -1;
+    assert(!SetField(&owner, &key, 20) && !calls);
+    key = 1;
+    assert(!SetField(&owner, &key, 20) && calls == 1);
+    key = 2;
+    assert(!SetField(&owner, &key, NAN) && field.real == 10);
+    field.kind = 1;
+    assert(!SetField(&owner, &key, 20) && field.real == 10);
+    field.kind = 0;
+    assert(SetField(&owner, &key, 20) && field.real == 20);
+    table[1] = nullptr;
+    assert(!Field(&owner, &key));
+    owner++;
+    assert(!Field(&owner, &key));
+}
+
+static void CheckLayouts()
+{
+    const int monitors[][2] = {
+        { 3440, 1440 }, { 3840, 1620 }, { 1920, 1200 }, { 1920, 1080 },
+        { 2560, 1080 }, { 3441, 1440 }, { 3200, 900 }, { 3200, 600 }, { 5120, 2880 }
+    };
+    for (const auto& monitor : monitors)
+    {
+        const int w = monitor[0], h = monitor[1];
+        int matches = 0;
+        for (const auto& p : Presets)
+        {
+            Layout l = DisplayLayout(p.width, p.height, w, h, w, h, 0);
+            if (l.view <= w && l.height <= h)
+            {
+                Layout resized = DisplayLayout(p.width, p.height, l.view, l.height, w, h, 0);
+                assert(resized.view == l.view && resized.height == l.height);
+            }
+            if (l.view == w && l.height == h)
+            {
+                assert(PresetFor(h).id == p.id && l.hud == w);
+                matches++;
+            }
+        }
+        assert(matches == 1);
+    }
+    assert(PresetFor(1440).id == 10);
+    Layout wide = DisplayLayout(2560, 1440, 3200, 600, 3440, 1440, 0);
+    Placement placement = Place(wide, 3200, 600);
+    assert(std::fabs(placement.left + placement.right * placement.pixels - 3200) < 0.001);
+    Placement page = Place(wide, 1920, 1200, true);
+    assert(page.top == 60 && page.left == 0 && page.pixels == 0.75);
+    Layout tall = DisplayLayout(1920, 1080, 1920, 1200, 3440, 1440, 0);
+    page = Place(tall, 3200, 600, true);
+    assert(page.top == 0 && page.left == 1120 && page.pixels == 0.5);
+    Layout l = DisplayLayout(2560, 1600, 3200, 600, 3840, 1620, 1);
+    assert(l.view == 8640 && l.menu == 2880 && l.hud == l.menu && l.height == 1620);
+    assert(!DisplayLayout(2560, 1440, 1920, 1080, 3440, 1440, 0).changed);
+    assert(NextAspect(0, Wide) == 0 && NextAspect(1, 21.0 / 9) == 0);
+    assert(NextAspect(2, 32.0 / 9) == 0 && NextAspect(2, 48.0 / 9) == 3);
+}
+
+int main()
+{
+    CheckRegistrations(0);
+    CheckRegistrations(512);
+    CheckGlobals();
+    CheckFields();
+    CheckLayouts();
+    puts("PASS: Conscript registrations, relocation, redirection, duplicates, globals, fields, native presets and HUD widths.");
+}
