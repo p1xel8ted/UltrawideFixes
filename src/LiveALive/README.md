@@ -28,7 +28,9 @@ On Auto, the HUD uses the available width. Fighter selection and tutorial prompt
 
 The same FOV setting applies while the field camera follows the player and during normal battle turns. The game keeps its own field of view for event cameras, scripted attacks and the main menu. The multiplier resumes when the gameplay camera returns.
 
-In Present Day, the paving, platform and steps continue beyond the edges of Namkiat's arena. The extra scenery has no collision and leaves the battle grid unchanged.
+Several battlefields now show more of their surroundings, including Namkiat's steps, the riverbank, the snow around Tula Han's ring and the Near Future skyline. The scenery also continues beyond the original view in Public Park and the Imperial China opening. These additions have no collision and leave the battle grid and walking routes unchanged.
+
+Some sets still have visible edges at extreme fields of view. Indoor stages and deliberately dark backgrounds keep their original framing.
 
 Requests for exclusive fullscreen through the game's mode setter use borderless. Windowed requests stay windowed.
 
