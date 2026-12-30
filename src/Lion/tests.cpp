@@ -1,5 +1,6 @@
 #include "Projection.h"
 #include "Hud.h"
+#include "Movement.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -209,6 +210,62 @@ static void CheckHud()
     CHECK(Same(current, wide));
 }
 
+static void CheckMovement()
+{
+    constexpr auto stock = 1000 * Unit, frame = 1200 * Unit, arena = 2500 * Unit;
+    CHECK(MovementLimit(stock, frame, arena, 1920, 1080) == stock);
+    CHECK(MovementLimit(stock, frame, arena, 1920, 1200) == stock);
+    CHECK(MovementLimit(stock, frame, arena, 0, 0) == stock);
+    CHECK(MovementLimit(stock, 0, arena, 3440, 1440) == stock);
+    CHECK(MovementLimit(stock, frame, stock - Unit, 3440, 1440) == stock);
+    CHECK(MovementLimit(stock, frame, 0, 3440, 1440) == stock);
+    CHECK(MovementLimit(stock, -frame, arena, 3440, 1440) == stock);
+    CHECK(MovementLimit(stock, frame, arena, 3440, 1440) == stock + frame * 11 / 32);
+    CHECK(MovementLimit(stock, frame, arena, 3200, 900) == stock + frame);
+    CHECK(MovementLimit(stock, frame, arena, 3200, 600) == arena);
+    CHECK(MovementLimit(stock, frame, arena, 32768, 180) == arena);
+    CHECK(MovementLimit(stock, frame, arena, 32769, 180) == stock);
+    MovementBounds state;
+    state = state.next(stock, frame, arena, 3440, 1440);
+    const auto first = state.applied;
+    CHECK(first > stock);
+    for (int i = 0; i < 90; ++i)
+    {
+        state = state.next(state.applied, frame, arena, 3440, 1440);
+        CHECK(state.stock == stock && state.applied == first);
+    }
+    state = state.next(first, frame, arena, 3200, 600);
+    CHECK(state.applied == arena && state.stock == stock);
+    state = state.next(arena, frame, arena, 1920, 1080);
+    CHECK(state.applied == stock);
+    state = state.next(stock, frame, arena, 3440, 1440);
+    CHECK(state.next(first, frame, arena, 0, 0).applied == stock);
+    CHECK(state.next(1100 * Unit, frame, arena, 0, 0).applied == 1100 * Unit);
+    // Match values from Training. The game can write a different spacing
+    // during a tag and reset it again before the next resize.
+    auto training = [](MovementBounds before, int64_t gap, int width = 3440) {
+        return before.next(gap, 704 * Unit, 1750 * Unit, width, 1440);
+    };
+    state = training({}, 585 * Unit);
+    CHECK(state.applied == 827 * Unit);
+    state = training(state, 625 * Unit);
+    CHECK(state.applied == 867 * Unit && state.stock == 625 * Unit);
+    state = training(state, 750 * Unit);
+    CHECK(state.applied == 750 * Unit && state.stock == state.applied);
+    state = training(state, 585 * Unit);
+    CHECK(state.applied == 827 * Unit);
+    CHECK(training(state, state.applied, 0).applied == 585 * Unit);
+    CHECK(training(state, state.applied, 2560).applied == 585 * Unit);
+    CHECK(state.next(state.applied, 0, 0, 3440, 1440).applied == 585 * Unit);
+    // Preserve both edge clearances while the arena is wider than the viewport.
+    for (int width = 1920; width <= 5760; ++width)
+    {
+        const auto gap = MovementLimit(stock, frame, arena, width, 1080);
+        CHECK(gap >= stock && gap <= arena);
+        if (gap < arena) CHECK(frame * width / 1920 - gap == frame - stock);
+    }
+}
+
 int main()
 {
     CheckUnchanged(Stock(1920, 1080, { 0, 0, 1920, 1080 }));
@@ -238,5 +295,6 @@ int main()
     CheckHud();
     CheckSelectionArt();
     CheckPause();
-    std::puts("Lion projection and HUD tests passed.");
+    CheckMovement();
+    std::puts("Lion projection, HUD and movement tests passed.");
 }

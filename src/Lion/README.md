@@ -10,6 +10,12 @@ Lion blends perspective and orthographic projections for its fighters. Widening 
 
 Only the scene renderer gets the expanded rectangle. The camera-mounted health bars use a separate projection query to choose their render target. Returning the full window there makes that target too wide and moves the bars down and left.
 
+## Fighter movement bounds
+
+The default keeps the game's original 16:9 movement limit. Press **F7** in the game to let both fighters move farther apart on a wider display. Press it again to restore the original limit. The stage walls stay in place.
+
+F7 saves the choice in `Lion.Ultrawide.ini` beside the ASI. You can also change `FullScreenMovement` under `[Gameplay]` while the game is running. Use `0` for the original limit or `1` for full screen movement. A missing or invalid setting uses the original limit. At 16:9 or narrower, both settings use the original limit.
+
 ## Champion and stage selection
 
 In `PregameContent`, two world-space widgets draw the background and the controls. Each has a 1920×1080 size box. The game chooses the render target size separately, so a 1920×1200 window starts with 2133×1200 targets.
@@ -32,6 +38,8 @@ The two super meters and champion indicators share a scale box in `MainGameplayH
 
 ## Updating the fix
 
-The stock executable exposes individual code pages as it runs. The fix checks the on-disk build, unwind data, unique callback pointer, live function bytes and neighboring virtual functions before using a private callback table for the active local player. It leaves the executable and shared class table untouched.
+The stock executable exposes individual code pages as it runs. The fix checks the on-disk build, unwind data, unique callback pointer, live function bytes and neighboring virtual functions before using a private callback table for the active local player. It leaves the executable and shared virtual function table untouched.
+
+For wider movement, verify the game manager's fixed-point separation, the level walls and the gameplay camera's far frame width. The fix adds the extra visible width to the original separation, capped at the arena width. While the limit is extended, it redirects the reflected `GetMaxCharacterHorizontalSeparation` function so only the camera's `ComputeFarFrameWidth` and `GetFarthestChampDistanceHorizontal` calculations see the original limit. This keeps the zoom steady while the camera tracks the actual midpoint. Check both functions, fighter size and wall contact when toggling and resizing.
 
 For a new game build, verify the local player layout and table length, the scene view call site, and both matrices and rectangles in `FSceneViewProjectionData` before updating the build check. Verify the capture, widget hierarchy, name pool and `UCanvasPanelSlot::SetAnchors` signature before refreshing the SDK manifest. Compare a fresh wide launch with the same match resized to 16:9 and back. Check fighter proportions, framing, the top HUD, both meters and champion indicators.
