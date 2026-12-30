@@ -41,7 +41,8 @@ static bool ShouldUseDepthOfField(const void* view)
 static BYTE* currentWorld;
 static BYTE* names;
 static void (*processEvent)(BYTE*, BYTE*, void*);
-static thread_local bool watchingTitle, titleVisible, selection = true;
+static thread_local bool watchingTitle, titleVisible, selection = true, skyWide;
+static thread_local ULONGLONG worldStart;
 
 template<size_t N>
 static bool Named(const BYTE* obj, const char (&text)[N])
@@ -204,6 +205,7 @@ static void MoveFieldIcons(BYTE* field, int width)
 
 static void Event(BYTE* obj, BYTE* fn, void* args)
 {
+    bool redraw = false;
     if (Named(obj, "WB_BattleMain_C")) { battleIndex = *reinterpret_cast<int*>(obj + 12); }
     else if (Named(obj, "WB_FieldMainWidget_C")) { fieldIndex = *reinterpret_cast<int*>(obj + 12); }
     else if (Named(obj, "WB_Menu_Root_C")) pauseIndex = *reinterpret_cast<int*>(obj + 12);
@@ -219,7 +221,7 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     else if (Named(obj, "WB_CircleWipe_C"))
     {
         circleIndex = *reinterpret_cast<int*>(obj + 12);
-        if (Named(fn, "Tick")) FitCircle(obj);
+        if (Named(fn, "Tick")) redraw = FitCircle(obj);
     }
     else if (Named(obj, "WB_Fade_C")) fadeIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EventSkipFade_C")) skipFadeIndex = *reinterpret_cast<int*>(obj + 12);
@@ -233,6 +235,9 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     else if (Named(obj, "WB_SavingDialogMenu_C")) savingIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_MigratingDialogMenu_C")) migratingIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_Loading_C")) loadScreenIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "BP_ScenarioSelect_3DBackground")) skyIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_Scenario_Select_C")) selectIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_ScenarioSelect_OptionMenu_C")) selectSettingsIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EnterName_PC_C")) nameIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Normal_C")) normalIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Shout_C")) shoutIndex = *reinterpret_cast<int*>(obj + 12);
@@ -289,12 +294,20 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
             Log("Title transition. Keeping the camera inside the animation.");
         }
     }
+    const bool loading = Named(obj, "WB_Loading_C");
+    // The scene was already told that this circle finished, so hide its listeners from the repeated step.
+    int* listeners = redraw ? reinterpret_cast<int*>(obj + 0x290) : nullptr;
+    const int waiting = listeners ? *listeners : 0;
+    if (listeners) *listeners = 0;
     processEvent(obj, fn, args);
+    if (listeners) *listeners = waiting;
+    // Some loading screens open while no scene is drawn, which is when menus are normally widened.
+    if (loading) SpreadMenus(lastSide, lastRise);
     // These appear after the frame's layout. Waiting for the next one shows a 16:9 black box first.
     if (fittedUI && (Named(obj, "WB_EventSkipFade_C") || Named(obj, "WB_Fade_C")) && OnScreen(obj)) OpenLayer(true);
 }
 
-// Chapter selection shows the edges of its set on wide screens.
+// Chapter selection shows the edges of its set on wide screens unless its sky was widened too.
 static bool KeepBounds(bool wider)
 {
     uintptr_t object{};
@@ -310,9 +323,10 @@ static bool KeepBounds(bool wider)
         watchingTitle = Named(level, "Title_P");
         titleVisible = false;
         previous = id;
+        worldStart = GetTickCount64();
         Log("World changed. Chapter selection framing %s.", selection ? "on" : "off");
     }
-    return (wider && selection) || (watchingTitle && !titleVisible);
+    return (wider && selection && !skyWide) || (watchingTitle && !titleVisible);
 }
 
 static void (*setMode)(void*, BYTE);
@@ -378,6 +392,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         bool selecting = Named(actor,"CharacterSelect_MainCamera");
         bool main = Named(actor,"BP_MainMenuCamera");
         if (main) SpreadPlane(actor, side, rise);
+        skyWide = selection && WidenSky(side, rise);
         bool roaming = stable && FollowingPlayer(actor);
         // Name entry is preloaded even on a direct load. Bubbles use coordinates
         // relative to the original camera rectangle while they are on screen.
@@ -454,11 +469,12 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         CoverScreen(LivePanel(encounterIndex, "WB_Encount_C"), 0x290, 0xa8, side, rise, "Battle wipe");
         CoverScreen(LivePanel(circleIndex, "WB_CircleWipe_C"), 0x280, 0xe8, side, rise, "Circle wipe");
         BYTE* circle = LivePanel(circleIndex, "WB_CircleWipe_C");
-        const bool covering = OnScreen(LivePanel(encounterIndex, "WB_Encount_C")) ||
+        // A new scene starts behind a loading screen or a fade.
+        const bool covering = skyWide || GetTickCount64() - worldStart < 3000 || OnScreen(LivePanel(encounterIndex, "WB_Encount_C")) ||
             OnScreen(LivePanel(nameIndex, "WB_EnterName_PC_C")) || OnScreen(LivePanel(fadeIndex, "WB_Fade_C")) ||
-            OnScreen(LivePanel(skipFadeIndex, "WB_EventSkipFade_C")) || (OnScreen(circle) &&
+            OnScreen(LivePanel(skipFadeIndex, "WB_EventSkipFade_C")) || OnScreen(LivePanel(loadScreenIndex, "WB_Loading_C")) || (OnScreen(circle) &&
             (circle[0x298] || *reinterpret_cast<float*>(circle + 0x2a8) < 1));
-        OpenLayer(covering && !EqualRect(&data->fitted, &full));
+        if (!covering || !EqualRect(&data->fitted, &full)) OpenLayer(covering);
         SpreadMenus(side, rise);
         const bool centred = watchingTitle && titleVisible && !fittedUI && !movie;
         CentreTitle(centred ? side : 0, centred ? rise : 0);
