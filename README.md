@@ -219,7 +219,7 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 
 </details>
 <div id="F"/>
-<details><summary>F (3)</summary>
+<details><summary>F (4)</summary>
 
 ## [FANTASIAN Neo Dimension](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FANTASIANNeoDimension)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/FANTASIANNeoDimension/total?label=downloads&style=for-the-badge)
@@ -228,6 +228,9 @@ Expand a section, and click on the game title to access the specific fix.<br/><b
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/Farlands/total?label=downloads&style=for-the-badge)
 
 ![main_menu](https://github.com/user-attachments/assets/4c1d719e-0bda-41fd-9ff7-9f9f437f946f) ![main_game](https://github.com/user-attachments/assets/dd22830b-f489-445a-881a-4e9566ede82e)
+
+## [F.I.S.T.: Forged In Shadow Torch](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FIST)  
+![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/FIST/total?label=downloads&style=for-the-badge)
 
 ## [FlipWitch - Forbidden Sex Hex](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FlipWitch)  
 ![GitHub release (by tag)](https://img.shields.io/github/downloads/p1xel8ted/UltrawideFixes/FlipWitch/total?label=downloads&style=for-the-badge)
