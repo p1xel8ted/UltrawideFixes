@@ -102,6 +102,36 @@ static int* FindVariable(const char* name)
     return (int*)target.at;
 }
 
+// The compiled page events pass sprite arguments directly to the native
+// renderer. Identify a draw by its stack arguments and verify the call.
+static BYTE* SpriteCall(Target site, BYTE* begin, BYTE* end, const Target& renderer)
+{
+    CountMatches(site, begin, end);
+    ReportTarget(site);
+    NativePattern pattern;
+    if (!Found(site) || ParsePattern(site, pattern) || !CallsTarget(site, pattern.length - 4, renderer)) return nullptr;
+    return site.at + pattern.length;
+}
+
+// Verify a known draw in the named event. Include layers on either side of
+// it: the storage box draws its belt before its shadow, the inventory after.
+static Section PageRange(Target site, BYTE* begin, BYTE* end, const Target& renderer)
+{
+    if (!SpriteCall(site, begin, end, renderer)) return {};
+    return { begin, (size_t)(end - begin) };
+}
+
+static Section PageDraw(const Target& event, Target site, const Target& renderer)
+{
+    if (!Found(event) || !Found(renderer)) return {};
+    DWORD64 base = 0;
+    auto fn = RtlLookupFunctionEntry((DWORD64)event.at, &base, nullptr);
+    if (!fn || base != (DWORD64)g_base || g_base + fn->BeginAddress != event.at ||
+        fn->EndAddress <= fn->BeginAddress || !g_text.Contains((ULONG_PTR)event.at, fn->EndAddress - fn->BeginAddress))
+        return {};
+    return PageRange(site, event.at, g_base + fn->EndAddress, renderer);
+}
+
 struct Builtin
 {
     const char* name;

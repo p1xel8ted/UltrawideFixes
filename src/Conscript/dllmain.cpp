@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <utility>
+#include <intrin.h>
 #include <MinHook.h>
 #include <NativeFix.h>
 #include <NativeDisplay.h>
@@ -24,7 +25,9 @@ static Builtin b_guiSize{ "display_set_gui_size" }, b_guiMaximise{ "display_set_
     b_matrixBuild{ "matrix_build" }, b_matrixSet{ "matrix_set" }, b_rectangleColour{ "draw_rectangle_color" },
     b_borderless{ "window_enable_borderless_fullscreen" }, b_string{ "string" }, b_replace{ "string_replace" },
     b_keyDown{ "keyboard_check" }, b_getBorderless{ "window_get_borderless_fullscreen" },
-    b_drawPart{ "draw_surface_part_ext" };
+    b_drawPart{ "draw_surface_part_ext" }, b_assetIndex{ "asset_get_index" },
+    b_spriteWidth{ "sprite_get_width" }, b_spriteHeight{ "sprite_get_height" }, b_drawSprite{ "draw_sprite_ext" },
+    b_spritePart{ "draw_sprite_part_ext" };
 
 static Target t_release{ "GameMaker temporary value cleanup",
     "48 83 EC 28 4C 8B C1 8B 49 0C 83 E1 1F BA 01 00 00 00 D3 E2 F6 C2 46 74 09 49 8B C8 E8 ?? ?? ?? ?? 90 48 83 C4 28 C3" };
@@ -46,7 +49,8 @@ static double g_clientWidth, g_clientHeight;
 static double g_screenWidth, g_screenHeight;
 static Layout g_layout;
 static Placement g_place;
-static bool g_fittingPage;
+static bool g_fittingPage, g_pauseDrawn, g_slotsDrawn;
+static Section g_pauseCalls, g_storageCalls, g_upgradeCalls, g_tradeCalls;
 static bool g_drawing;
 static bool g_inPicture, g_extendTitle, g_titleDrawn;
 static Target t_mainMenu;
@@ -238,37 +242,58 @@ static void ExtendTitle(void* self, void* other, const RValue* picture)
     double width = Number(picture + 3), height = Number(picture + 4);
     if (!(w == g_layout.view && h == g_layout.height && width > 0 && height > 0 &&
         std::isfinite(x) && std::isfinite(y))) return;
-    double edge = w * g_scenery.margin, band = w * g_scenery.quarter;
-    double scale = width / w, offset = band / 160;
-    if (!(edge > 0 && band > 0 && h > 4 * offset)) return;
+    double span = width * g_scenery.width;
+    RepeatSides(x + width / 2, span, x, x + width, [&](double centre, int direction) {
+        double start = centre - direction * span / 2;
+        RValue result{}, args[] = { picture[0], { w * g_scenery.margin }, { 0 },
+            { w * g_scenery.width }, { h }, { start }, { y }, { direction * width / w },
+            { height / h }, { 0xFFFFFF }, { 1 } };
+        b_drawPart.Fn()(&result, self, other, _countof(args), args);
+        g_titleDrawn = true;
+    });
+}
 
-    // Scale each reflected quarter uniformly to cover the gap. The trench
-    // railing crosses the edge about two thirds of the way down the picture.
-    double strip = band - 4 * offset;
-    double span = std::fmax(edge * scale + 2, strip * height / (h - 4 * offset));
-    double zoom = span / strip;
-    double crop = height / zoom;
-    double top = 2 * offset + (h - 4 * offset - crop) * (2.0 / 3);
-    for (int side : { -1, 1 })
+static bool FindSprite(void* self, void* other, const char* name, double w, double h, RValue& sprite)
+{
+    // asset_get_index reads the character pointer from a borrowed GameMaker string.
+    RValue arg{};
+    arg.kind = 1;
+    arg.pointer = &name;
+    b_assetIndex.Fn()(&sprite, self, other, 1, &arg);
+    if (sprite.kind != 15 && !(Number(&sprite) >= 0))
     {
-        double seam = x + (side < 0 ? edge : w - edge) * scale - side;
-        double start = side < 0 ? seam : seam + span;
-        int sample = 0;
-        for (int dy = -1; dy <= 1; ++dy)
+        Log("Sprite %s not found. Keeping the original drawing.", name);
+        return false;
+    }
+    RValue width{}, height{};
+    b_spriteWidth.Fn()(&width, self, other, 1, &sprite);
+    b_spriteHeight.Fn()(&height, self, other, 1, &sprite);
+    bool match = Number(&width) == w && Number(&height) == h;
+    Log("Sprite %s %.0fx%.0f. %s", name, Number(&width), Number(&height),
+        match ? "Size verified." : "Unexpected size, keeping the original drawing.");
+    return match;
+}
+
+// The main menu draws a separate black fade under its controls. Its sprite
+// has a bottom-centre origin and extends 70 art pixels below the screen.
+static EventFn o_titleMenu;
+static void TitleMenu(void* self, void* other)
+{
+    if (g_layout.changed && g_place.side > 0)
+    {
+        static RValue sprite{};
+        static const bool found = FindSprite(self, other, "spr_executionRoom_gradient", 556, 160, sprite);
+        double scale = GlobalNumber(v_guiScale);
+        if (found && scale > 0)
         {
-            for (int dx = -1; dx <= 1; ++dx)
-            {
-                // Average a small neighbourhood of the live image to soften the reflection.
-                double inset = (2 + dx) * offset;
-                double source = side < 0 ? edge + inset : w - edge - inset - strip;
-                RValue result{}, args[] = { picture[0], { source }, { top + dy * offset },
-                    { strip }, { crop }, { start }, { y }, { -zoom },
-                    { zoom }, { 0xBBBBBB }, { 1.0 / ++sample } };
-                b_drawPart.Fn()(&result, self, other, _countof(args), args);
-            }
+            RepeatSides(g_layout.menu / 2, 556 * scale, -g_place.side, g_place.right, [&](double centre, int direction) {
+                RValue result{}, args[] = { sprite, { 0 }, { centre }, { g_layout.height + 70 * scale },
+                    { direction * scale }, { scale }, { 0 }, { 0 }, { 1 } };
+                b_drawSprite.Fn()(&result, self, other, _countof(args), args);
+            });
         }
     }
-    g_titleDrawn = true;
+    o_titleMenu(self, other);
 }
 
 template <int First, int Index>
@@ -353,7 +378,7 @@ static void BloodDraw(void* self, void* other)
 static EventFn o_blackBorders;
 static void BlackBorders(void* self, void* other)
 {
-    if (!g_layout.changed) o_blackBorders(self, other);
+    if (!g_layout.changed && !g_fittingPage) o_blackBorders(self, other);
 }
 
 // Cover overflow from the paper pages when there is no title scene behind them.
@@ -372,6 +397,169 @@ static void DrawSides(void* self, void* other)
     }
 }
 
+// Match the artwork as well as the compiled page event. Other sprites in
+// the same event include the text, selection boxes and photographs.
+struct PaperLayer
+{
+    const char* name;
+    Sample first = { 160, 320 }, second = {};
+    int height = 300, originY = 150, storageShift = 0;
+    RValue sprite{};
+    bool checked = false, valid = false;
+
+    bool Matches(void* self, int id)
+    {
+        if (!checked)
+        {
+            valid = FindSprite(self, self, name, 480, height, sprite);
+            checked = true;
+        }
+        if (!valid) return false;
+        return (sprite.kind == 15 ? *(const int*)&sprite : Number(&sprite)) == id;
+    }
+};
+
+// Sell uses the equipped bag until the player switches to selling from
+// storage. Keep the same pattern and trim on both appearances of each bag.
+static PaperLayer g_bags[] = {
+    { "spr_inv_bg_english" }, { "spr_inv_bg_french" }, { "spr_inv_bg_german" }, { "spr_inv_bg_khaki" },
+    { "spr_inv_bg_gold", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
+    { "spr_inv_bg_silver", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
+    { "spr_inv_bg_patriot", { 4, 44 }, { 404, 476 } }
+};
+
+struct PaperPage
+{
+    const char* event;
+    Target background;
+    PaperLayer layers[5];
+    bool usesBag = false;
+    Section* track = nullptr;
+    Section calls;
+};
+
+// The two empty samples on a shadow mean its opacity varies vertically,
+// so it can scale across.
+static PaperPage g_pages[] = {
+    { "gml_Object_obj_save_file_control_Draw_64",
+      { "Load paper", "F3 0F 11 54 24 28 F3 0F 11 64 24 20 0F 57 D2 49 8B CD E8 ?? ?? ?? ??" },
+      { { "spr_load_bg" }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_options_control_Draw_64",
+      { "Options paper", "F3 0F 11 64 24 20 F3 44 0F 10 15 ?? ?? ?? ?? 41 0F 28 D2 49 8B CC E8 ?? ?? ?? ??" },
+      { { "spr_options_background" }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_results_control_Draw_64",
+      { "Records paper", "F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D3 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_ranking_bg" } } },
+    { "gml_Object_obj_challenge_control_Draw_64",
+      { "Challenges board", "F3 0F 11 64 24 20 F3 44 0F 10 2D ?? ?? ?? ?? 41 0F 28 D5 49 8B CE E8 ?? ?? ?? ??" },
+      { { "spr_challenge_screen" } } },
+    { "gml_Object_obj_param_control_Draw_64",
+      { "New game paper", "F3 44 0F 11 5C 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D6 49 8B CD E8 ?? ?? ?? ??" },
+      { { "spr_gameDifficulty" }, { "spr_gameDifficulty_DLC" }, { "spr_gameParameters" }, { "spr_gameParameters_DLC" },
+        { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_pause_control_Draw_64",
+      { "Pause notebook", "F3 0F 11 64 24 20 F3 44 0F 10 25 ?? ?? ?? ?? 41 0F 28 D4 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_pause_bg", { 60, 188 }, { 292, 420 } } }, false, &g_pauseCalls },
+    { "gml_Object_obj_costumeSelect_control_Draw_64",
+      { "Costumes", "F3 0F 11 64 24 20 F3 44 0F 10 2D ?? ?? ?? ?? 41 0F 28 D5 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_costumeSelect_bg", { 48, 176 }, { 288, 416 } } } },
+    { "gml_Object_obj_inv_control_Draw_64",
+      { "Inventory cloth", "45 0F 57 ED F3 44 0F 11 6C 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D4 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 },
+        { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_map_overlay", {}, {}, 270, 0 } }, true },
+    { "gml_Object_obj_itembox_shadows_Draw_64",
+      { "Storage shadow", "F3 0F 11 64 24 20 F3 44 0F 10 15 ?? ?? ?? ?? 41 0F 28 D2 48 8B CE E8 ?? ?? ?? ??" },
+      { { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 } }, false, &g_storageCalls },
+    { "gml_Object_obj_notes_control_Draw_64",
+      { "Files paper", "45 0F 57 E4 F3 44 0F 11 64 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D3 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_notes_bg", { 126, 326 } }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_notes_viewControl_Draw_64",
+      { "Document paper", "F3 0F 11 64 24 28 F3 0F 11 6C 24 20 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ??" },
+      { { "spr_notes_view" } } },
+    { "gml_Object_obj_trade_control_Draw_64",
+      { "Trade paper", "F3 0F 11 64 24 20 F2 0F 5A DE 41 0F 28 D3 F2 48 0F 2C D0 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ??" },
+      { { "spr_trade_bg", { 72, 200 }, { 288, 416 } }, { "spr_sell_bg", { 60, 125 }, { 310, 400 } },
+        { "spr_map_overlay", {}, {}, 270, 0 } }, true, &g_tradeCalls },
+    { "gml_Object_obj_upgrade_control_Draw_64",
+      { "Upgrade paper", "F3 0F 11 7C 24 20 0F 28 DE 41 0F 28 D5 4C 8B BD ?? ?? ?? ?? 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_upgrade_bg" }, { "spr_upgrade_bottom", { 48, 176 }, { 288, 416 }, 107, 107 },
+        { "spr_map_overlay", {}, {}, 270, 0 } }, false, &g_upgradeCalls }
+};
+
+static PaperLayer* PageLayer(void* self, ULONG_PTR caller, int id)
+{
+    for (PaperPage& page : g_pages)
+    {
+        if (!page.calls.Contains(caller)) continue;
+        for (PaperLayer& layer : page.layers)
+        {
+            if (!layer.name) break;
+            if (layer.Matches(self, id)) return &layer;
+        }
+        if (page.usesBag)
+        {
+            for (PaperLayer& bag : g_bags)
+                if (bag.Matches(self, id)) return &bag;
+        }
+        break;
+    }
+    return nullptr;
+}
+
+using SpriteFn = void (*)(void*, int, float, float, float, float, float, float, int, float);
+static SpriteFn o_sprite;
+static void PageSprite(void* self, int id, float frame, float x, float y, float xs, float ys, float angle, int tint, float alpha)
+{
+    ULONG_PTR caller = (ULONG_PTR)_ReturnAddress();
+    if (g_pauseCalls.Contains(caller)) g_pauseDrawn = true;
+    bool storage = g_storageCalls.Contains(caller);
+    if (storage || g_upgradeCalls.Contains(caller) || g_tradeCalls.Contains(caller)) g_slotsDrawn = true;
+    bool taller = g_fittingPage && g_place.top > 0;
+    if ((g_layout.changed || g_fittingPage) && (g_place.side > 0 || taller) && angle == 0 && xs != 0 && ys != 0 &&
+        std::isfinite(xs) && std::isfinite(ys))
+    {
+        PaperLayer* layer = PageLayer(self, caller, id);
+        double dx = x - g_layout.menu / 2;
+        double shift = layer && std::fabs(dx) >= 1 ? layer->storageShift : 0;
+        bool belt = layer && storage && layer->height == 26 && xs > 0 && std::fabs(dx - 231 * xs) < 1;
+        if (layer && (belt || std::fabs(dx - shift * xs) < 1))
+        {
+            double extra = (g_place.right + g_place.side - g_layout.menu) / g_layout.scale;
+            // Categories turns the sheet over. Keep the spare pixel on the
+            // correct side of the page when the client has an odd width.
+            double margin = xs > 0 ? g_place.side : g_place.right - g_layout.menu;
+            double origin = x - (240 + shift + margin / g_layout.scale) * xs;
+            // Storage starts its belt at the divider. Keep the buckle there
+            // and only extend the leather when the right tip is visible.
+            if (belt)
+            {
+                origin = x - 240.0 * xs;
+                extra = (g_place.right - x) / xs - 240;
+            }
+            if (!layer->first.right)
+            {
+                double span = (480 + extra) * xs;
+                x = (float)(origin + span / 2);
+                xs = (float)(span / 480);
+                // A 16:9 page fitted to a taller client reveals the top and
+                // bottom of the cloth. Fit its shadows to those edges too.
+                if (taller)
+                {
+                    double stretch = g_clientHeight / (g_place.pixels * g_layout.height);
+                    y = (float)(y * stretch - g_place.top / g_place.pixels);
+                    ys = (float)(ys * stretch);
+                }
+            }
+            else if (PaperStrips(extra, [&](double source, double width, double dest, int direction) {
+                RValue result{}, args[] = { layer->sprite, { 0 }, { source }, { 0 }, { width }, { (double)layer->height },
+                    { origin + dest * xs }, { y - layer->originY * ys }, { direction * xs }, { ys }, { (double)(tint & 0xFFFFFF) }, { alpha } };
+                b_spritePart.Fn()(&result, self, self, _countof(args), args);
+            }, layer->first, layer->second, shift)) return;
+        }
+    }
+    o_sprite(self, id, frame, x, y, xs, ys, angle, tint, alpha);
+}
+
 static EventFn o_optionsPage, o_savePage, o_mapEnd;
 static void OptionsPage(void* self, void* other)
 {
@@ -385,10 +573,31 @@ static void SavePage(void* self, void* other)
     o_savePage(self, other);
 }
 
-// The map paper is larger than the page, so its sides go on top once everything is drawn.
+// Cover stray markers outside the movable sheet with the game's blank
+// grid. Draw it last so we never repeat labels, paths or the floor switch.
 static void MapEnd(void* self, void* other)
 {
-    DrawSides(self, other);
+    if ((g_layout.changed || g_fittingPage) && g_place.side > 0)
+    {
+        static RValue grid{};
+        static const bool found = FindSprite(self, other, "spr_map_bg", 480, 300, grid);
+        if (found)
+        {
+            double scale = g_layout.scale;
+            for (int side : { -1, 1 })
+            {
+                double edge = side < 0 ? 0 : g_layout.menu;
+                double margin = side < 0 ? g_place.side : g_place.right - edge;
+                MapStrips(margin / scale, [&](double source, double width, double dest, int direction) {
+                    RValue result{}, args[] = { grid, { 0 }, { source }, { 0 }, { width }, { 300 },
+                        { edge + side * dest * scale }, { g_layout.height / 2 - 150 * scale },
+                        { side * direction * scale }, { scale }, { 0xFFFFFF }, { 1 } };
+                    b_spritePart.Fn()(&result, self, other, _countof(args), args);
+                });
+            }
+        }
+        else DrawSides(self, other);
+    }
     o_mapEnd(self, other);
 }
 
@@ -675,12 +884,14 @@ static void Step(void* self, void* other)
         g_clientHeight = height;
         ReadMonitor(g_screenWidth, g_screenHeight);
         Layout next = DisplayLayout(g_presetWidth, g_presetHeight, width, height, g_screenWidth, g_screenHeight, g_hudChoice);
-        // Examine, Assign and the inventory cursor cache positions when opened.
-        // Fit the whole page until it closes if a resize would move its controls.
-        if (g_layout.height > 0 && (next.height != g_layout.height || next.menu != g_layout.menu) &&
-            v_inventory && GlobalNumber(v_inventory) > 0)
+        // Realigning rebuilds the slots at their ordinary inventory positions.
+        // Storage and Gunsmith offset them on entry and undo the offset on exit.
+        // Fit these pages until they close, even if only the world width changes.
+        bool cached = g_pauseDrawn || (v_inventory && (resized || g_fittingPage) && GlobalNumber(v_inventory) > 0);
+        if (HoldPage(g_layout, next, g_slotsDrawn, g_fittingPage, cached))
         {
-            if (!g_fittingPage) Log("Fitting the open inventory until it closes.");
+            if (!g_fittingPage) Log("Fitting the open %s until it closes.",
+                g_slotsDrawn ? "shop or storage" : g_pauseDrawn ? "notebook" : "inventory");
             g_fittingPage = true;
         }
         else if (g_fittingPage || !(next == g_layout) || !(g_presetWidth > 0))
@@ -695,6 +906,7 @@ static void Step(void* self, void* other)
         if (resized) PlaceInterface(self, other);
         ReportDisplay();
     }
+    g_pauseDrawn = g_slotsDrawn = false;
     o_step(self, other);
 }
 
@@ -713,7 +925,8 @@ static bool Install()
     }
     Builtin* builtins[] = { &b_guiSize, &b_guiMaximise, &b_windowSize, &b_stretched, &b_stretchedExt, &b_surfaceStretched,
         &b_surfaceStretchedExt, &b_matrixBuild, &b_matrixSet, &b_rectangleColour,
-        &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless, &b_drawPart };
+        &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless, &b_drawPart,
+        &b_assetIndex, &b_spriteWidth, &b_spriteHeight, &b_drawSprite, &b_spritePart };
     FindBuiltins(builtins, _countof(builtins));
     InstallFeature("Borderless fullscreen", { Detour(b_borderless.AsTarget(), &Borderless, &o_borderless) });
     v_splashCount = FindVariable("splashScreenCount");
@@ -744,7 +957,9 @@ static bool Install()
 
     static Target rectangle{ "Filled rectangle", "48 83 EC 58 0F B6 84 24 80 00 00 00 88 44 24 40 8B 05 ?? ?? ?? ?? 89 44 24 38 89 44 24 30 89 44 24 28 89 44 24 20 E8" };
     static Target clamp{ "Clamp", "F2 0F 5F C8 F2 0F 5D D1 0F 28 C2 C3 CC CC CC CC" };
-    Target* targets[] = { &rectangle, &clamp, &t_release };
+    static Target sprite{ "Compiled sprite drawing",
+        "48 89 5C 24 10 57 48 83 EC 70 0F 29 74 24 60 0F 57 C0 0F 2F C2 8B FA 48 8B D9 0F 29 7C 24 50 0F 28 F2 0F 28 FB" };
+    Target* targets[] = { &rectangle, &clamp, &t_release, &sprite };
     FindTargets(targets, _countof(targets));
     LogTargets(targets, _countof(targets));
 
@@ -771,10 +986,29 @@ static bool Install()
         Detour(Gml("gml_Object_obj_shader_start_Draw_74"), &DrawPicture, &o_drawPicture),
         Detour(Gml("gml_Object_Game_Step_1"), &Step, &o_step) })) return false;
 
+    InstallFeature("Title fade", {
+        Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
+        Require(b_drawSprite.AsTarget()),
+        Detour(Gml("gml_Object_obj_mainMenu_control_Draw_64"), &TitleMenu, &o_titleMenu) });
+    bool paper = false;
+    for (PaperPage& page : g_pages)
+    {
+        page.calls = PageDraw(Gml(page.event), page.background, sprite);
+        if (page.track) *page.track = page.calls;
+        if (page.calls.size) paper = true;
+        else Log("Skipping %s. Could not verify its background draw.", page.event);
+    }
+    InstallFeature("Menu paper", {
+        Require("verified page drawing", paper),
+        Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
+        Require(b_spritePart.AsTarget()), Detour(sprite, &PageSprite, &o_sprite) });
     InstallFeature("Page sides", {
         Require(b_rectangleColour.AsTarget()),
         Detour(Gml("gml_Object_obj_options_control_Draw_64"), &OptionsPage, &o_optionsPage),
-        Detour(Gml("gml_Object_obj_save_file_control_Draw_64"), &SavePage, &o_savePage),
+        Detour(Gml("gml_Object_obj_save_file_control_Draw_64"), &SavePage, &o_savePage) });
+    InstallFeature("Map backing", {
+        Require(b_rectangleColour.AsTarget()), Require(b_spritePart.AsTarget()),
+        Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
         Detour(Gml("gml_Object_obj_map_control_Draw_75"), &MapEnd, &o_mapEnd) });
     InstallFeature("First launch resolution", {
         Require("resolution setting", v_resolution && v_savedResolution), Require(t_saveOptions),

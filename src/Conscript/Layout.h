@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <initializer_list>
 
 // The game draws for 480x270 or 480x300 and scales that up. The chosen resolution gives the
 // height, the window gives the shape.
@@ -76,6 +77,15 @@ static Layout MakeLayout(double presetWidth, double presetHeight, double clientW
     return l;
 }
 
+// Offset slots must keep their coordinates across the entire resize, even
+// when the window returns to its original size before the page closes.
+static bool HoldPage(const Layout& current, const Layout& next, bool offsetSlots, bool fitting, bool cachedControls)
+{
+    if (current.height <= 0) return false;
+    if (offsetSlots && (fitting || !(current == next))) return true;
+    return cachedControls && (current.height != next.height || current.menu != next.menu);
+}
+
 // Where the menu pages sit in the window: pixels per unit, and the empty units each side.
 struct Placement
 {
@@ -97,17 +107,80 @@ static Placement Place(const Layout& l, double clientWidth, double clientHeight,
     return p;
 }
 
-// The title room is centred in the camera. Only its outer quarters contain
-// scenery that can be reflected without copying the centre of the scene.
+// The title room is centred in the camera.
 struct Scenery
 {
-    double margin = 0, quarter = 0;
+    double margin = 0, width = 0;
 };
 
 static Scenery TitleScenery(double room, double camera)
 {
-    if (!(room > 0 && room < camera) || !std::isfinite(camera)) return {};
-    return { (camera - room) / (2 * camera), room / (4 * camera) };
+    if (!(room >= 1 && room < camera) || !std::isfinite(camera)) return {};
+    return { (camera - room) / (2 * camera), room / camera };
+}
+
+// Each copy meets its neighbour at the same edge of the artwork.
+template <class Draw>
+static void RepeatSides(double centre, double width, double left, double right, Draw draw)
+{
+    if (!(width >= 1 && left < centre && centre < right) ||
+        !std::isfinite(right - left) || !std::isfinite(width)) return;
+    for (int side : { -1, 1 })
+    {
+        double gap = (side < 0 ? centre - left : right - centre) - width / 2;
+        for (int i = 0; i * width < gap; ++i)
+            draw(centre + side * (i + 1) * width, i % 2 ? 1 : -1);
+    }
+}
+
+// Only repeat plain material. With two samples, leave the binding between
+// them in the middle. Coordinates are in the original 480-pixel sheet.
+struct Sample { int left, right; };
+
+template <class Draw>
+static bool PaperStrips(double extra, Draw draw, Sample first = { 160, 320 }, Sample second = {}, double shift = 0)
+{
+    if (!(extra > 0 && extra <= 65536 && shift >= 0 && shift <= 480) ||
+        first.left < 0 || first.left >= first.right || first.right > 480 ||
+        (second.right && (first.right > second.left || second.left >= second.right || second.right > 480))) return false;
+    // A storage box pushes the central plate to the right. Keep the
+    // original right edge off screen if it already reaches past the client.
+    double add = second.right ? extra / 2 + shift : extra;
+    double from = 0, offset = 0;
+    for (Sample area : { first, second })
+    {
+        if (!area.right || add <= 0) break;
+        int pairs = (int)std::ceil(add / (2 * (area.right - area.left)));
+        double strip = add / (2 * pairs);
+        double start = (area.left + area.right - strip) / 2, end = start + strip;
+        draw(from, end - from, offset + from, 1);
+        for (int i = 1; i < 2 * pairs; ++i)
+        {
+            bool mirror = (i & 1) != 0;
+            draw(start, strip, offset + end + (mirror ? i : i - 1) * strip, mirror ? -1 : 1);
+        }
+        from = start;
+        offset += add;
+        add = extra - offset;
+    }
+    draw(from, 480 - from, offset + from, 1);
+    return true;
+}
+
+// The grid is vignetted at both ends. Cut between grid lines and fold
+// the middle five cells outwards, starting at the edge of the map.
+template <class Draw>
+static void MapStrips(double margin, Draw draw)
+{
+    if (!(margin > 0 && margin <= 65536)) return;
+    constexpr int start = 77, end = 279, width = end - start;
+    for (int i = 0; i * width < margin; ++i)
+    {
+        double at = i * width;
+        double count = std::fmin(width, margin - at);
+        bool flip = (i & 1) != 0;
+        draw(flip ? end - count : start, count, flip ? at + count : at, flip ? -1 : 1);
+    }
 }
 
 // The game's resolutions by the number it saves.
