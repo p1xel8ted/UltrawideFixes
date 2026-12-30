@@ -9,7 +9,7 @@ Select a game below for its ultrawide fix, installation instructions and downloa
 <!-- The game index comes from website/games.json. Keep manual edits outside the game markers. -->
 <!-- games:start -->
 
-## 143 games
+## 144 games
 
 Download totals include previous versions. ≈ marks an estimate.
 
@@ -126,6 +126,7 @@ Download totals include previous versions. ≈ marks an estimate.
 
 | Game | Downloads |
 | --- | ---: |
+| [Katanaut](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Katanaut) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/Katanaut.svg) |
 | [Kats Trigger](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/KatsTrigger) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/KatsTrigger.svg) |
 | [Kaze and the Wild Masks](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/KazeAndTheWildMasks) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/KazeAndTheWildMasks.svg) |
 | [Kena: Bridge of Spirits](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Kena) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/Kena.svg) |

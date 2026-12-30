@@ -56,6 +56,7 @@
   {"name": "Hyper Light Drifter", "tag": "HyperLightDrifter", "engine": "GameMaker", "loader": "ASI", "steam": 257850, "packages": [957929401]},
   {"name": "Immortal Legacy: The Jade Cipher", "tag": "ImmortalLegacyTheJadeCipher", "engine": "Unity", "loader": "BepInEx 5", "steam": 1217220, "packages": [308713626]},
   {"name": "Isle of Jura", "tag": "IsleOfJura", "engine": "Unity", "loader": "BepInEx 5", "steam": 1703140, "packages": [239503504]},
+  {"name": "Katanaut", "tag": "Katanaut", "engine": "Godot", "loader": "Godot autoload", "steam": 3032830, "hero": true, "packages": [969450941]},
   {"name": "Kats Trigger", "tag": "KatsTrigger", "engine": "Unity", "loader": "BepInEx 6", "steam": 3324650, "packages": [834362658]},
   {"name": "Kaze and the Wild Masks", "tag": "KazeAndTheWildMasks", "engine": "Unity", "loader": "BepInEx 6", "steam": 829280, "packages": [969262047]},
   {"name": "Kena: Bridge of Spirits", "tag": "Kena", "engine": "Unreal Engine", "loader": "ASI", "steam": 1954200, "hero": true, "packages": [889059882]},
