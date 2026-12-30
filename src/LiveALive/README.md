@@ -14,6 +14,8 @@ The fix extends centred 16:9 perspective cameras horizontally on wide screens an
 
 Pre-rendered chapter movies and the ending credits keep their original 16:9 picture so the clips line up with the scenery between them. The wider view returns in gameplay.
 
+Press F5 in the game to open the fix's settings. Changes save to the INI. The startup logo setting takes effect on the next launch.
+
 | Shortcut | INI setting | What changes |
 | --- | --- | --- |
 | Ctrl+U | HUDAspect | Width of the battle and field HUD |

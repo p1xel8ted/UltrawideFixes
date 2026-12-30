@@ -10,7 +10,7 @@ static DWORD WINAPI Start(void* module)
     if (GetModuleFileNameA(nullptr, path, MAX_PATH) >= MAX_PATH ||
         _stricmp(FileName(path), "LIVEALIVE-Win64-Shipping.exe")) return 0;
     if (!StartLog((HMODULE)module)) return 0;
-    Log("LIVE A LIVE Ultrawide 0.1.0 " __DATE__ " " __TIME__);
+    Log("LIVE A LIVE Ultrawide 0.1.1 " __DATE__ " " __TIME__);
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     LogGameAndSystem();
     LogWhatIsLoaded();
