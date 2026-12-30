@@ -17,6 +17,21 @@ namespace FighterBounds
     static thread_local int index;
     static thread_local DWORD number;
 
+    static bool PlayingLocally(BYTE* instance, BYTE* manager)
+    {
+        if (!Is(instance, "LionGameInstanceBP_C")) return false;
+        auto game = Ref(instance, 0x220);
+        if (!Is(game, "LionGame") || Ref(manager, 0x7A0) != game) return false;
+        auto platform = Ref(instance, 0x3D8);
+        if (!Is(platform, "LionOnlinePlatformSubsystem")) return false;
+        // Disconnected tournament mode and IsEnabled on the 1.3.3 platform,
+        // then the instance status, match state and ULionGame flags.
+        return Lion::LocalFight(Read<BYTE>(platform, 0x2FC), Read<BYTE>(platform, 0x2FA),
+            Read<BYTE>(instance, 0x480), Read<BYTE>(manager, 0x500),
+            Read<BYTE>(game, 0x98), Read<BYTE>(game, 0x99), Read<BYTE>(game, 0x9A),
+            Read<BYTE>(game, 0x9B), Read<BYTE>(game, 0x9C));
+    }
+
     static bool SameMatch(BYTE* manager)
     {
         return Read<int>(manager, 0xC) == index && Read<DWORD>(manager, 0x1C) == number;
@@ -29,6 +44,8 @@ namespace FighterBounds
         __try
         {
             if (*result != previous.applied || !SameMatch(manager)) return;
+            auto instance = Ref(Ref(g_base, 0xB1DDC68), 0x1D8);
+            if (!PlayingLocally(instance, manager)) return;
             // Only the two zoom calculations need the original limit. The
             // midpoint must still follow both fighters across the wider view.
             auto node = Ref(stack, 0x10);
@@ -90,7 +107,8 @@ namespace FighterBounds
 
     static void Update(BYTE* player, int width, int height)
     {
-        const bool wide = MovementSettings::Enabled() && width * 9 > height * 16;
+        const int percent = MovementSettings::Percent();
+        const bool wide = percent > 0 && width * 9 > height * 16;
         if (!enabled || (!wide && !boundGetter && previous.applied == previous.stock)) return;
         __try
         {
@@ -108,8 +126,15 @@ namespace FighterBounds
             }
 
             int64_t farWidth = 0, arena = 0;
-            if (wide && Read<BYTE>(manager, 0x500) == 3) // Playing
+            const bool local = wide && PlayingLocally(Ref(Ref(player, 0x78), 0x80), manager);
+            if (local)
             {
+                static bool reported;
+                if (!reported)
+                {
+                    Log("WideWalkArea: confirmed local play in disconnected tournament mode.");
+                    reported = true;
+                }
                 auto level = Ref(manager, 0x790);
                 auto settings = Live(level) && Ref(level, 0x4B0) == manager ? Ref(level, 0x4C8) : nullptr;
                 if (Live(settings))
@@ -128,7 +153,7 @@ namespace FighterBounds
             }
 
             const auto current = Read<int64_t>(manager, 0x6B0);
-            const auto next = previous.next(current, farWidth, arena, width, height);
+            const auto next = previous.next(current, farWidth, arena, width, height, percent);
             const bool requested = next.stock != next.applied;
             if (requested && !boundGetter && !BindCamera(manager))
             {

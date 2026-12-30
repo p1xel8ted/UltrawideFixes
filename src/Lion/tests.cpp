@@ -1,6 +1,7 @@
 #include "Projection.h"
 #include "Hud.h"
 #include "Movement.h"
+#include "AssistEntry.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -212,6 +213,20 @@ static void CheckHud()
 
 static void CheckMovement()
 {
+    CHECK(LocalFight(1, 0, 0, 3, 1, 0, 0, 0, 0)); // Local versus
+    CHECK(LocalFight(1, 0, 0, 3, 1, 1, 0, 0, 0)); // Local Training
+    CHECK(!LocalFight(1, 0, 0, 3, 0, 1, 0, 0, 0)); // Network Training
+    CHECK(!LocalFight(1, 0, 0, 3, 1, 1, 1, 0, 0)); // Replay
+    CHECK(!LocalFight(1, 0, 0, 3, 1, 0, 0, 1, 0)); // Spectating
+    CHECK(!LocalFight(1, 0, 0, 3, 1, 0, 0, 0, 1)); // Validation
+    CHECK(!LocalFight(1, 0, 0, 3, 1, 2, 0, 0, 0));
+    for (int i = 0; i <= 255; ++i)
+    {
+        CHECK(LocalFight(i, 0, 0, 3, 1, 1, 0, 0, 0) == (i == 1));
+        CHECK(LocalFight(1, i, 0, 3, 1, 1, 0, 0, 0) == (i == 0));
+        CHECK(LocalFight(1, 0, i, 3, 1, 1, 0, 0, 0) == (i == 0 || i == 1));
+        CHECK(LocalFight(1, 0, 0, i, 1, 1, 0, 0, 0) == (i == 3));
+    }
     constexpr auto stock = 1000 * Unit, frame = 1200 * Unit, arena = 2500 * Unit;
     CHECK(MovementLimit(stock, frame, arena, 1920, 1080) == stock);
     CHECK(MovementLimit(stock, frame, arena, 1920, 1200) == stock);
@@ -257,6 +272,41 @@ static void CheckMovement()
     CHECK(training(state, state.applied, 0).applied == 585 * Unit);
     CHECK(training(state, state.applied, 2560).applied == 585 * Unit);
     CHECK(state.next(state.applied, 0, 0, 3440, 1440).applied == 585 * Unit);
+
+    // Training on Corporate Core. Resize from wall to wall back to the
+    // original view, then widen again without resetting the match.
+    struct View { int width, height, gap; };
+    constexpr View views[] = {
+        { 3200, 600, 1750 }, { 2560, 1440, 585 }, { 3200, 900, 1289 },
+        { 1920, 1200, 585 }, { 3440, 1440, 827 }, { 3200, 600, 1750 }
+    };
+    for (auto view : views)
+    {
+        state = state.next(state.applied, 704 * Unit, 1750 * Unit, view.width, view.height);
+        CHECK(state.stock == 585 * Unit && state.applied == view.gap * Unit);
+    }
+    // Disabling at the arena cap must recover the original spacing.
+    CHECK(state.next(state.applied, 0, 0, 0, 0).applied == 585 * Unit);
+
+    // Change the percentage live without compounding earlier increases.
+    for (auto view : views)
+    {
+        for (int percent = 100; percent >= 0; --percent)
+        {
+            state = state.next(state.applied, 704 * Unit, 1750 * Unit, view.width, view.height, percent);
+            CHECK(state.stock == 585 * Unit);
+            CHECK(state.applied == 585 * Unit + (view.gap - 585) * Unit * percent / 100);
+        }
+    }
+    CHECK(MovementLimit(stock, frame, arena, 3440, 1440, -1) == stock);
+    CHECK(MovementLimit(stock, frame, arena, 3440, 1440, 101) == stock);
+    CHECK(MovementLimit(585 * Unit, 704 * Unit, 1750 * Unit, 3200, 600, 50) == 2335 * Unit / 2);
+    // A change by the game during a tag remains the baseline at partial width.
+    state = state.next(625 * Unit, 704 * Unit, 1750 * Unit, 3440, 1440, 50);
+    CHECK(state.applied == 746 * Unit);
+    CHECK(state.next(state.applied, 704 * Unit, 1750 * Unit, 3440, 1440, 0).applied == 625 * Unit);
+    CHECK(state.next(state.applied, 0, 0, 3440, 1440, 50).applied == 625 * Unit);
+
     // Preserve both edge clearances while the arena is wider than the viewport.
     for (int width = 1920; width <= 5760; ++width)
     {
@@ -264,6 +314,30 @@ static void CheckMovement()
         CHECK(gap >= stock && gap <= arena);
         if (gap < arena) CHECK(frame * width / 1920 - gap == frame - stock);
     }
+}
+
+static void CheckAssistEntry()
+{
+    // The camera follows the pair, so use the same offset on opposite sides.
+    for (int direction : { -1, 1 })
+    {
+        for (int tick = 0; tick <= 5; ++tick)
+        {
+            const double y = (-310 + 76 * tick) * direction;
+            const double delta = AssistShift(y, direction * 4560, tick, direction * 145, 550, 3200, 600);
+            CHECK(std::abs(delta + direction * 442.0 * (5 - tick) / 5) < 1e-6);
+            CHECK(AssistShift(y, direction * 4560, tick, direction * 145, 550, 2560, 1440) == 0);
+            CHECK(AssistShift(y, direction * 4560, tick, direction * 145, 550, 1920, 1200) == 0);
+        }
+    }
+    // At opposite walls the stock assist already starts outside the wide view.
+    CHECK(AssistShift(-1299, 4560, 0, 0, 705, 3200, 600) == 0);
+    CHECK(AssistShift(-310, 4560, 0, 145, 550, 3200, 900) == -167);
+    CHECK(AssistShift(-310, 4560, 0, 145, 550, 3440, 1440) == 0);
+    CHECK(AssistShift(-310, 0, 0, 145, 550, 3200, 600) == 0);
+    CHECK(AssistShift(-310, 4560, -1, 145, 550, 3200, 600) == 0);
+    CHECK(AssistShift(-310, 4560, 0, 145, 550, 3200, 0) == 0);
+    CHECK(AssistShift(-310, 4560, 0, std::numeric_limits<double>::quiet_NaN(), 550, 3200, 600) == 0);
 }
 
 int main()
@@ -296,5 +370,6 @@ int main()
     CheckSelectionArt();
     CheckPause();
     CheckMovement();
+    CheckAssistEntry();
     std::puts("Lion projection, HUD and movement tests passed.");
 }

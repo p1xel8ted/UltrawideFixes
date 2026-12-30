@@ -9,6 +9,7 @@
 #include "SelectionArt.h"
 #include "PauseLayout.h"
 #include "FighterBounds.h"
+#include "AssistView.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -24,7 +25,9 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     const bool success = original(player, viewport, data, stereo);
     // Only CalcSceneViewInitOptions. Widget sizing also queries the local
     // player's projection and must still see the original 16:9 rectangle.
-    if (!success || !data || _ReturnAddress() != g_base + 0x39BDC77) return success;
+    if (_ReturnAddress() != g_base + 0x39BDC77) return success;
+    AssistView::Reset();
+    if (!success || !data) return success;
     static thread_local NativeDisplay::WindowMonitor monitor;
     monitor.report(window, Log);
     MovementSettings::Poll(window);
@@ -41,6 +44,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     frame.client = { 0, 0, double(client.right), double(client.bottom) };
     frame.viewport = { double(after.left), double(after.top), after.width(), after.height() };
     FighterBounds::Update(static_cast<BYTE*>(player), changed ? client.right : 0, client.bottom);
+    AssistView::Update(static_cast<BYTE*>(player), changed ? client.right : 0, client.bottom);
     Meters::Fit(static_cast<BYTE*>(player), frame);
     Selection::Fit(static_cast<BYTE*>(player), frame, SelectionArt::Fit);
     PauseLayout::Fit(static_cast<BYTE*>(player), frame);
@@ -101,7 +105,12 @@ static bool Install(void*)
     }
     return false;
 }
-static bool Remove(void*) { return FollowPlayer(true); }
+static bool Remove(void*)
+{
+    if (!FollowPlayer(true)) return false;
+    AssistView::Reset();
+    return true;
+}
 
 static bool Offline()
 {

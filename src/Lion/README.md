@@ -10,11 +10,33 @@ Lion blends perspective and orthographic projections for its fighters. Widening 
 
 Only the scene renderer gets the expanded rectangle. The camera-mounted health bars use a separate projection query to choose their render target. Returning the full window there makes that target too wide and moves the bars down and left.
 
-## Fighter movement bounds
+## Extended walk area (Experimental)
 
-The default keeps the game's original 16:9 movement limit. Press **F7** in the game to let both fighters move farther apart on a wider display. Press it again to restore the original limit. The stage walls stay in place.
+Both experimental settings are under `[Gameplay]` in `Lion.Ultrawide.ini` beside the ASI. Save the file to apply either change during play.
 
-F7 saves the choice in `Lion.Ultrawide.ini` beside the ASI. You can also change `FullScreenMovement` under `[Gameplay]` while the game is running. Use `0` for the original limit or `1` for full screen movement. A missing or invalid setting uses the original limit. At 16:9 or narrower, both settings use the original limit.
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `WideWalkArea` (Experimental) | `0` | Keep the original 16:9 movement limit. Set to `1` to let both fighters move farther apart on wider screens. **F7** toggles and saves this setting. |
+| `WalkAreaPercent` (Experimental) | `100` | Choose how much of the extra space to use when enabled. Use a whole number from `0` to `100`. At `50` you get half the extra space available within the stage walls. |
+
+The stage walls stay in place. At 16:9 or narrower the game keeps its original spacing. An invalid value also keeps the original spacing. Setting the percentage to zero keeps the wider view and restores the original movement limit. Raising the limit lets players move apart without pushing them apart.
+
+The fix checks for disconnected tournament mode, disabled online services and a local fight in progress. Network sessions, replays, spectating, validation and unrecognized states keep the original movement limit.
+
+Run `./Test-Projection.ps1` to check the shipped INI, live reload, simulated F7 presses, movement limits, mode checks and assist entry alongside the projection and layout tests. It uses a temporary copy of the INI.
+
+### Training checks on Corporate Core
+
+| Client | Original or 0% | 50% | 100% |
+| --- | ---: | ---: | ---: |
+| 2560×1440 or 1920×1200 | 585 | 585 | 585 |
+| 3440×1440 | 585 | 706 | 827 |
+| 3200×900 | 585 | 937 | 1289 |
+| 3200×600 | 585 | 1167.5 | 1750 |
+
+These are maximum separations in game units. In 1.3.3, both strengths of Jinx's Fishbones and her assist rocket hit across all 1750 units in both directions. They dealt 80, 90 and 95 damage respectively. Her rapid-fire bullets stop short even at the original maximum spacing. Her horizontal ZAAAAPP! hit at 937 units and fell short at 1167.5. The fix leaves attack ranges, speed and damage alone.
+
+On wide screens a close assist could appear partway across the screen, even with the original movement limit. The fix draws the first five frames of a standard assist from the wider edge when needed. This affects only the rendered approach in local play. It leaves the fighter's position, collision and Quick Tag placement alone. It skips assists that use multiple skeletal meshes.
 
 ## Champion and stage selection
 
@@ -40,6 +62,6 @@ The two super meters and champion indicators share a scale box in `MainGameplayH
 
 The stock executable exposes individual code pages as it runs. The fix checks the on-disk build, unwind data, unique callback pointer, live function bytes and neighboring virtual functions before using a private callback table for the active local player. It leaves the executable and shared virtual function table untouched.
 
-For wider movement, verify the game manager's fixed-point separation, the level walls and the gameplay camera's far frame width. The fix adds the extra visible width to the original separation, capped at the arena width. While the limit is extended, it redirects the reflected `GetMaxCharacterHorizontalSeparation` function so only the camera's `ComputeFarFrameWidth` and `GetFarthestChampDistanceHorizontal` calculations see the original limit. This keeps the zoom steady while the camera tracks the actual midpoint. Check both functions, fighter size and wall contact when toggling and resizing.
+For wider movement, verify the game manager's fixed-point separation, the level walls and the gameplay camera's far frame width. The fix caps the extra visible width at the remaining arena space, then adds the chosen percentage to the original separation. While the limit is extended, it redirects the reflected `GetMaxCharacterHorizontalSeparation` function so only the camera's `ComputeFarFrameWidth` and `GetFarthestChampDistanceHorizontal` calculations see the original limit. This keeps the zoom steady while the camera tracks the actual midpoint. Check both functions, fighter size and wall contact when toggling and resizing.
 
 For a new game build, verify the local player layout and table length, the scene view call site, and both matrices and rectangles in `FSceneViewProjectionData` before updating the build check. Verify the capture, widget hierarchy, name pool and `UCanvasPanelSlot::SetAnchors` signature before refreshing the SDK manifest. Compare a fresh wide launch with the same match resized to 16:9 and back. Check fighter proportions, framing, the top HUD, both meters and champion indicators.

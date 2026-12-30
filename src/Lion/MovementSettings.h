@@ -4,29 +4,51 @@
 
 namespace MovementSettings
 {
-    // Init runs before the view callback. Only Poll changes the setting afterwards.
     static wchar_t path[MAX_PATH]{};
-    static std::atomic<bool> enabled{false};
+    // Zero percent is a valid choice with the toggle on.
+    static std::atomic<int> setting{-1};
 
     inline bool Enabled()
     {
-        return enabled.load(std::memory_order_relaxed);
+        return setting.load(std::memory_order_relaxed) >= 0;
+    }
+
+    inline int Percent()
+    {
+        const int value = setting.load(std::memory_order_relaxed);
+        return value > 0 ? value : 0;
+    }
+
+    inline int ParsePercent(const wchar_t* text)
+    {
+        if (!*text) return -1;
+        int value = 0;
+        for (; *text; ++text)
+        {
+            if (*text < L'0' || *text > L'9') return -1;
+            value = value * 10 + (*text - L'0');
+            if (value > 100) return -1;
+        }
+        return value;
     }
 
     inline void Read()
     {
-        wchar_t value[16]{};
-        GetPrivateProfileStringW(L"Gameplay", L"FullScreenMovement", L"", value, _countof(value), path);
+        wchar_t value[16]{}, amount[16]{};
+        GetPrivateProfileStringW(L"Gameplay", L"WideWalkArea", L"0", value, _countof(value), path);
+        const auto length = GetPrivateProfileStringW(L"Gameplay", L"WalkAreaPercent", L"100", amount, _countof(amount), path);
+        const int percent = length < _countof(amount) - 1 ? ParsePercent(amount) : -1;
         const bool on = wcscmp(value, L"1") == 0;
         const bool valid = on || wcscmp(value, L"0") == 0;
-        static bool first = true;
-        static bool wasValid = false;
-        if (first || valid != wasValid || on != Enabled())
+        static int previous = -2;
+        static bool wasValid = true;
+        if (percent != previous || valid != wasValid || on != Enabled())
         {
-            enabled.store(on, std::memory_order_relaxed);
-            Log("Fighter Movement Bounds: FullScreenMovement=%d%s", on,
-                valid ? "" : " (missing or invalid, using 16:9)");
-            first = false;
+            setting.store(on ? (percent < 0 ? 0 : percent) : -1, std::memory_order_relaxed);
+            Log("Experimental: WideWalkArea=%d%s, WalkAreaPercent=%d%s", on,
+                valid ? "" : " (invalid, using 16:9)", percent < 0 ? 0 : percent,
+                percent < 0 ? " (invalid, using 16:9)" : "");
+            previous = percent;
             wasValid = valid;
         }
     }
@@ -39,11 +61,11 @@ namespace MovementSettings
         if (!slash || slash + 1 - path + _countof(name) > _countof(path))
         {
             path[0] = 0;
-            Log("Could not locate Lion.Ultrawide.ini. Fighter Movement Bounds stays at 16:9.");
+            Log("Could not locate Lion.Ultrawide.ini. WideWalkArea stays off.");
             return;
         }
         wcscpy_s(slash + 1, _countof(path) - (slash + 1 - path), name);
-        Log("Lion.Ultrawide.ini [Gameplay]: F7 toggles Fighter Movement Bounds.");
+        Log("Lion.Ultrawide.ini [Gameplay]: F7 toggles WideWalkArea. Both walk settings are experimental.");
         Read();
     }
 
@@ -76,9 +98,9 @@ namespace MovementSettings
             GetAsyncKeyState(VK_MENU) < 0 || GetAsyncKeyState(VK_LWIN) < 0 ||
             GetAsyncKeyState(VK_RWIN) < 0) return;
 
-        if (WritePrivateProfileStringW(L"Gameplay", L"FullScreenMovement", Enabled() ? L"0" : L"1", path))
+        if (WritePrivateProfileStringW(L"Gameplay", L"WideWalkArea", Enabled() ? L"0" : L"1", path))
             Read();
         else
-            Log("F7: could not save FullScreenMovement (error %lu). Setting unchanged.", GetLastError());
+            Log("F7: could not save WideWalkArea (error %lu). Setting unchanged.", GetLastError());
     }
 }
