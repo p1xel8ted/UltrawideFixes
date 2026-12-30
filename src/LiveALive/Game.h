@@ -29,7 +29,9 @@ static Target depthOfField = { "depth of field pass",
     "8B 15 ? ? ? ? B9 ? ? ? ? 48 8B 14 D0 8B 04 11 39 05 ? ? ? ? 7F ? "
     "48 8B 05 ? ? ? ? 48 8B CB 8B 78 04 E8 ? ? ? ? 8B C8 E8 ? ? ? ? 84 C0 74 ? "
     "48 8B 03 F7 40 28 00 40 00 00 74 ? 85 FF 7E ? 0F 57 C0 0F 2F 83 ? ? ? ? 73 ? 0F 2F 83 ? ? ? ? 73 ? B0 01" };
-static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate, &fieldMode, &followActor, &visibility, &inViewport, &depthOfField };
+static Target setPivot = { "widget pivot", "40 53 48 83 EC 50 48 89 54 24 60 48 89 91 AC 00 00 00" };
+static Target setClipping = { "widget clipping", "48 89 5C 24 08 57 48 83 EC 30 0F B6 FA 88 91 C2 00 00 00" };
+static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate, &fieldMode, &followActor, &visibility, &inViewport, &setPivot, &setClipping, &depthOfField };
 #include "Controls.h"
 static bool (*useDepthOfField)(const void*);
 static bool ShouldUseDepthOfField(const void* view)
@@ -39,7 +41,7 @@ static bool ShouldUseDepthOfField(const void* view)
 static BYTE* currentWorld;
 static BYTE* names;
 static void (*processEvent)(BYTE*, BYTE*, void*);
-static thread_local bool watchingTitle, titleVisible, finalChapter, selection = true;
+static thread_local bool watchingTitle, titleVisible, selection = true;
 
 template<size_t N>
 static bool Named(const BYTE* obj, const char (&text)[N])
@@ -54,13 +56,26 @@ static bool Named(const BYTE* obj, const char (&text)[N])
     const unsigned header = *reinterpret_cast<const unsigned short*>(entry);
     return !(header & 1) && (header >> 6) == N - 1 && !memcmp(entry + 2, text, N - 1);
 }
+static bool NameStarts(const BYTE* obj, const char* text)
+{
+    if (!obj) return false;
+    const unsigned id = *reinterpret_cast<const unsigned*>(obj + 0x18);
+    if ((id >> 16) >= 8192) return false;
+    const BYTE* block = *reinterpret_cast<BYTE**>(names + 16 + (id >> 16) * 8);
+    if (!block) return false;
+    const BYTE* entry = block + 2 * (id & 65535);
+    const unsigned header = *reinterpret_cast<const unsigned short*>(entry);
+    const size_t length = strlen(text);
+    return !(header & 1) && (header >> 6) >= length && !memcmp(entry + 2, text, length);
+}
 static BYTE*** chunks;
 static int* objectCount;
 static thread_local int battleIndex = -1, fieldIndex = -1;
 static thread_local int tutorialIndex = -1, fighterIndex = -1;
 static thread_local bool tutorial, opponents;
+static thread_local int fadeIndex = -1, skipFadeIndex = -1, yesNoIndex = -1, confirmIndex = -1, cardIndex = -1;
 static thread_local int nameIndex = -1, normalIndex = -1, shoutIndex = -1, thinkIndex = -1;
-// Prehistory and the Distant Future have their own bubbles.
+// Prehistory, the Near Future and the Distant Future have their own bubbles.
 static thread_local int genshiNormalIndex = -1, genshiShoutIndex = -1, genshiThinkIndex = -1;
 static thread_local int miraiShoutIndex = -1, miraiThinkIndex = -1, sfIndex = -1, choiceIndex = -1;
 static thread_local int movieIndex = -1, armageddonIndex = -1, bestEndIndex = -1, burikiIndex = -1;
@@ -181,17 +196,32 @@ static void MoveFieldIcons(BYTE* field, int width)
     }
 }
 
+#include "Backdrops.h"
+
 static void Event(BYTE* obj, BYTE* fn, void* args)
 {
     if (Named(obj, "WB_BattleMain_C")) { battleIndex = *reinterpret_cast<int*>(obj + 12); }
     else if (Named(obj, "WB_FieldMainWidget_C")) { fieldIndex = *reinterpret_cast<int*>(obj + 12); }
+    else if (Named(obj, "WB_Menu_Root_C")) pauseIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_Save_Root_C")) saveIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_Title_OptionMenu_C")) titleSettingsIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_Load_Root_C")) loadIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EventMovie_C")) movieIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_HarmagedonMovie_C")) armageddonIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_BestEndMovie_C")) bestEndIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_GoGoBurikiMovie_C")) burikiIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_RICCredit_Root_C")) creditsIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_Encount_C")) encounterIndex = *reinterpret_cast<int*>(obj + 12);
-    else if (Named(obj, "WB_CircleWipe_C")) circleIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_CircleWipe_C"))
+    {
+        circleIndex = *reinterpret_cast<int*>(obj + 12);
+        if (Named(fn, "Tick")) FitCircle(obj);
+    }
+    else if (Named(obj, "WB_Fade_C")) fadeIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_EventSkipFade_C")) skipFadeIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_YesNoDialogMenu_C")) yesNoIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_ConfirmDialogMenu_C")) confirmIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_ScenarioTitle_C")) cardIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EnterName_PC_C")) nameIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Normal_C")) normalIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Shout_C")) shoutIndex = *reinterpret_cast<int*>(obj + 12);
@@ -236,6 +266,7 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     }
     if (watchingTitle && Named(obj, "WB_Title_C"))
     {
+        titleIndex = *reinterpret_cast<int*>(obj + 12);
         if (Named(fn, "OnAnimationFinished_FadeIn"))
         {
             titleVisible = true;
@@ -250,8 +281,8 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     processEvent(obj, fn, args);
 }
 
-// Chapter selection and the final chapter's menu camera show the edges of their sets on wide screens.
-static bool KeepBounds(bool wider, bool menu)
+// Chapter selection shows the edges of its set on wide screens.
+static bool KeepBounds(bool wider)
 {
     uintptr_t object{};
     unsigned id{};
@@ -263,13 +294,12 @@ static bool KeepBounds(bool wider, bool menu)
     {
         const BYTE* level = reinterpret_cast<const BYTE*>(object);
         selection = Named(level, "ChapterSelect_P");
-        finalChapter = Named(level, "InGame08Last_P");
         watchingTitle = Named(level, "Title_P");
         titleVisible = false;
         previous = id;
         Log("World changed. Chapter selection framing %s.", selection ? "on" : "off");
     }
-    return (wider && (selection || (finalChapter && menu))) || (watchingTitle && !titleVisible);
+    return (wider && selection) || (watchingTitle && !titleVisible);
 }
 
 static void (*setMode)(void*, BYTE);
@@ -300,6 +330,11 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     const int w = fit.right - fit.left, h = fit.bottom - fit.top;
     float* m = data->m;
     const float aspect = float(w) / h;
+    // How far the screen reaches past a 1920x1080 page. Rounding at 16:9 can leave a fraction of a pixel.
+    const float shape = float(full.right) / full.bottom;
+    float side = max(0.f, (1080 * shape - 1920) * .5f), rise = max(0.f, (1920 / shape - 1080) * .5f);
+    if (side < 1) side = 0;
+    if (rise < 1) rise = 0;
     const bool constrained = (view[0x30] & 1) != 0;
     if (!constrained) return;
     static thread_local bool battle, picker, menu, field, fittedUI, movie;
@@ -329,6 +364,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         bool active = stable && Named(actor,"BP_BattleMainCamera");
         bool selecting = Named(actor,"CharacterSelect_MainCamera");
         bool main = Named(actor,"BP_MainMenuCamera");
+        if (main) SpreadPlane(actor, side, rise);
         bool roaming = stable && FollowingPlayer(actor);
         // Name entry is preloaded even on a direct load. Bubbles use coordinates
         // relative to the original camera rectangle while they are on screen.
@@ -380,7 +416,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         m[5] = adjusted;
     }
     // The name entry parchment is anchored at the top left of a fixed 1920x1080 canvas.
-    if (Found(layer) && caller == layer.at && !watchingTitle && !selection && !fittedUI && !movie)
+    if (Found(layer) && caller == layer.at && (!watchingTitle || titleVisible) && !selection && !fittedUI && !movie)
     {
         data->fitted = full;
         if (Found(rootWidget) && Found(childAt) && Found(translate))
@@ -398,18 +434,25 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
         Layout(fieldPanel, width, "Field");
         MoveFieldIcons(fieldPanel, width);
     }
-    // The battle and circle wipes cover the whole screen, whatever the HUD width.
+    // Wipes and fades cover the whole screen, whatever the HUD width.
     if (Found(layer) && caller == layer.at)
     {
-        // They are 1080 high and scaled to fit, so match the shape of the area they are drawn in.
-        const RECT area = data->fitted;
-        const int width = min(5760, int(1080.f * (area.right - area.left) / (area.bottom - area.top) + .5f));
-        Layout(LivePanel(encounterIndex, "WB_Encount_C"), width, "Battle wipe");
-        Layout(LivePanel(circleIndex, "WB_CircleWipe_C"), width, "Circle wipe");
+        wipeScale = 1 + max(side / 960, rise / 540);
+        CoverScreen(LivePanel(encounterIndex, "WB_Encount_C"), 0x290, 0xa8, side, rise, "Battle wipe");
+        CoverScreen(LivePanel(circleIndex, "WB_CircleWipe_C"), 0x280, 0xe8, side, rise, "Circle wipe");
+        BYTE* circle = LivePanel(circleIndex, "WB_CircleWipe_C");
+        const bool covering = OnScreen(LivePanel(encounterIndex, "WB_Encount_C")) ||
+            OnScreen(LivePanel(nameIndex, "WB_EnterName_PC_C")) || OnScreen(LivePanel(fadeIndex, "WB_Fade_C")) ||
+            OnScreen(LivePanel(skipFadeIndex, "WB_EventSkipFade_C")) || (OnScreen(circle) &&
+            (circle[0x298] || *reinterpret_cast<float*>(circle + 0x2a8) < 1));
+        OpenLayer(covering && !EqualRect(&data->fitted, &full));
+        SpreadMenus(side, rise);
+        const bool centred = watchingTitle && titleVisible && !fittedUI && !movie;
+        CentreTitle(centred ? side : 0, centred ? rise : 0);
     }
     if (caller != scene.at) return;
     // Extend the short dimension of a centred 16:9 camera. Leave deliberate crops alone.
-    if (!movie && (w == full.right || h == full.bottom) && !KeepBounds(w < full.right, menu) &&
+    if (!movie && (w == full.right || h == full.bottom) && !KeepBounds(w < full.right) &&
         abs(w * 9 - h * 16) <= 32 && abs(fit.left + fit.right - full.right) <= 1 &&
         abs(fit.top + fit.bottom - full.bottom) <= 1 && m[11] == 1 && m[15] == 0 &&
         m[0] > 0 && m[5] > 0 && fabsf(m[5] / m[0] - aspect) <= 2.f / h)

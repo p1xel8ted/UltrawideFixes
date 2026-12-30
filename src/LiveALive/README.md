@@ -10,7 +10,7 @@ Place these files beside `LIVEALIVE-Win64-Shipping.exe` in `LIVEALIVE/Binaries/W
 
 ## Behaviour
 
-The fix extends centred 16:9 perspective cameras horizontally on wide screens and vertically on taller screens. The title background expands after the logo reveal. Chapter selection and the final chapter’s pause menu keep their original width because the sets end just outside the frame.
+The fix extends centred 16:9 perspective cameras horizontally on wide screens and vertically on taller screens. The title background expands after the logo reveal. Chapter selection keeps its original width because the set ends just outside the frame.
 
 Pre-rendered chapter movies and the ending credits keep their original 16:9 picture so the clips line up with the scenery between them. The wider view returns in gameplay.
 
@@ -24,7 +24,7 @@ Pre-rendered chapter movies and the ending credits keep their original 16:9 pict
 
 The shortcuts save to the INI. You can also edit these settings while playing. The number pad works for Plus, Minus and 0.
 
-Auto uses the available width. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. The main menu stays centred.
+Auto uses the available width. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. Menu text and controls stay centred while the backdrops fill the screen.
 
 The same FOV setting applies while the field camera follows the player and during normal battle turns. The game keeps its own field of view for event cameras, scripted attacks and the main menu. The multiplier resumes when the gameplay camera returns.
 
