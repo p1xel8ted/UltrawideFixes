@@ -26,6 +26,9 @@ var fits: Array[Dictionary] = []
 var backdrops: Array[Dictionary] = []
 var promo: Node2D
 var hud_layer: CanvasLayer
+var room: CanvasItem
+var leftovers: Array
+var room_gone: bool = false
 var limits: Vector4i
 var limits_set: Vector4i
 var label: Label
@@ -153,6 +156,8 @@ func _frame() -> void:
 func _process(delta: float) -> void:
 	if is_instance_valid(promo):
 		promo.position = Vector2.ZERO
+	if is_instance_valid(room):
+		_follow_room()
 	if label.visible:
 		label_time -= delta
 		label.visible = label_time > 0
@@ -211,7 +216,7 @@ func layer_of(node: Node) -> CanvasLayer:
 func _added(node: Node) -> void:
 	var path: String = node.scene_file_path
 	if path and node.owner == null and (path.begins_with("res://scenes/menu/") or node.get_parent() == Global.levels):
-		say("Loaded %s." % path.trim_prefix("res://scenes/"))
+		say_change("loaded", "Loaded %s." % path.trim_prefix("res://scenes/"))
 	if node is ParallaxLayer:
 		backdrops.append({"node": node, "scale": node.scale, "copies": 0})
 	elif path == "res://scenes/menu/main_menu.tscn" or path == "res://scenes/menu/splash.tscn":
@@ -223,15 +228,47 @@ func _added(node: Node) -> void:
 		promo.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	elif path == "res://scenes/game/levels/level_assets/hud.tscn":
 		_take_hud(node)
+	elif path.ends_with("/post_game_colony.tscn"):
+		# Past the picture's own edge Godot repeats its last row, which is plain sky or ground.
+		for picture: Sprite2D in node.find_children("*", "Sprite2D"):
+			picture.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+			picture.region_enabled = true
+			picture.region_rect = Rect2(0, -BASE.y, picture.texture.get_width(), 3 * BASE.y)
+			picture.offset.y = -BASE.y
+		say("Colony view found. Its sky and ground now carry on past the 360 the game draws, the view is %.0f high." % canvas.y)
+	elif path.ends_with("/boss_4.tscn"):
+		_hide_with(node.get_node("Tiles"), [node.get_node("ElevatorNextLevel")])
+	elif path.ends_with("/boss_7.tscn"):
+		_hide_with(node.get_node("NeverOpenBossDoorOneWayCoreBOsses"), [node.get_node("ElevatorNextLevel")] + node.find_children("RedLightFixture*", "", false) + node.find_children("BossNote", "", false))
 	elif node.name == &"SkipFinaleVbox":
 		# The game boxes this scene to 16:9, so it never marked the prompt as a right-hand one.
 		WideScreen.set_group(node, WideScreen.RIGHT_GROUP)
+	elif hud_layer and node.owner == null and hud_layer.is_ancestor_of(node):
+		_hud_effect(node)
 	elif node is CanvasLayer and path.get_file() in NOTICES:
 		_centre(node)
 	elif node is CanvasLayer and node.owner:
 		var from: String = node.owner.scene_file_path
 		if from.begins_with("res://scenes/menu/") or from.get_file() in NOTICES or (from.ends_with("/final_scene.tscn") and node.name == &"EndingCanvas"):
 			_centre(node)
+
+# The endings hide the boss room but leave its lift and lights, which are out of sight at 16:9.
+func _hide_with(tiles: CanvasItem, parts: Array) -> void:
+	room = tiles
+	leftovers = parts
+	room_gone = false
+
+func _follow_room() -> void:
+	var gone: bool = not room.visible or room.modulate.a < 0.5
+	if gone == room_gone:
+		return
+	room_gone = gone
+	for part: Variant in leftovers:
+		if is_instance_valid(part):
+			if gone:
+				part.set_meta(&"uw_visible", part.visible)
+			part.visible = not gone and part.get_meta(&"uw_visible", true)
+	say("Boss room %s, so are %d parts the game leaves behind." % ["hidden" if gone else "shown", leftovers.size()])
 
 # Keeps a 640x360 menu in the middle and stretches its shades over the whole screen.
 func _centre(area: Node) -> void:
@@ -299,6 +336,11 @@ func _fit(item: Dictionary) -> void:
 	match item.kind:
 		"hud":
 			node.offset.x = inset
+		"screen":
+			node.position.x = -inset
+		"band":
+			node.anchor_left = -inset / canvas.x
+			node.anchor_right = (canvas.x - inset) / canvas.x
 		"move":
 			node.set("offset" if node is CanvasLayer else "position", shift)
 			# Otherwise the game glides it there from its old place.
@@ -345,6 +387,24 @@ func _take_hud(node: Node) -> void:
 			_remember(fits, {"node": child, "kind": "cover", "place": "hud", "local": Transform2D.IDENTITY})
 		elif a != Vector4.ZERO:
 			_remember(fits, {"node": child, "kind": "anchor", "place": "hud", "anchors": a})
+
+# Effects the game adds to the HUD while playing.
+func _hud_effect(node: Node) -> void:
+	var script: Script = node.get_script()
+	if script and script.resource_path.ends_with("/currency_flight.gd"):
+		# It works in screen positions, so it must not move in with the HUD.
+		_remember(layers, {"node": node, "kind": "screen"})
+	elif node is ColorRect and node.get_parent() == hud_layer:
+		# The band behind the combo banner. The game sets its place after adding it.
+		_remember.call_deferred(fits, {"node": node, "kind": "band"})
+	elif node is Sprite2D and node.get_parent().get_parent() == hud_layer and node.get_parent().is_in_group(WideScreen.CENTER_GROUP):
+		_start_outside.call_deferred(node)
+
+# Combo icons slide in from just past the 16:9 edges. Start them past the real ones.
+func _start_outside(icon: Sprite2D) -> void:
+	if icon.position.x < 0 or icon.position.x > BASE.x:
+		icon.position.x += shift.x * signf(icon.position.x)
+		say_change("combo", "Combo banner: icons start %.0f units further out, band spans the whole %.0f wide view." % [shift.x, canvas.x])
 
 # Backdrops
 

@@ -43,11 +43,13 @@ if ($Owner -in 'All', 'Kaze') {
 $kaze
 public static class Plugin {
     public static Setting UiAspect = new();
+    public static Setting HudAspect = new();
     public static Log Logger = new();
-    $(Read-Members KazeWildMasks/KazeWildMasks/Plugin.cs @() @{Method='Load'; Event='UiAspect.SettingChanged'})
+    $(Read-Members KazeWildMasks/KazeWildMasks/Plugin.cs @() @{Method='Load'; Event='HudAspect.SettingChanged'})
+    $((Read-Members KazeWildMasks/KazeWildMasks/Plugin.cs @() @{Method='Load'; Event='UiAspect.SettingChanged'}).Replace('void Subscribe()', 'void SubscribeMenu()'))
 }
 public static class Patches {
-    $(Read-Members KazeWildMasks/KazeWildMasks/Patches.cs Native,HudAspect,AspectOf,UiAspectChanged)
+    $(Read-Members KazeWildMasks/KazeWildMasks/Patches.cs Native,HudAspect,MenuAspect,AspectOf,UiAspectChanged)
 }
 $($canvas.Replace('namespace KazeWildMasks;', ''))
 "@
