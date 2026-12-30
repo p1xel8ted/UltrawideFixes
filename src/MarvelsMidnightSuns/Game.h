@@ -8,11 +8,13 @@
 // The game's own camera maths: view, which side keeps its angle, viewport, result.
 static Target projection = { "camera projection", "48 8B C4 48 89 58 08 48 89 78 10 55 48 8D 68 E8 48 81 EC ? ? ? ? F6 41 30 01 49 8B F9 0F 29 78 D8 48 8B D9" };
 static Target playerView = { "player view", "40 55 56 41 54 41 56 41 57 48 8D AC 24 ? ? ? ? 48 81 EC 20 0A 00 00" };
+static Target viewCall = { "player projection call", "41 0F B6 96 94 00 00 00 48 8D 8D ? ? ? ? 4C 8B CE 4D 8B C7 E8 ? ? ? ? 48 8B 0D ? ? ? ? 48 8D 54 24 ? 45 33 C0" };
+static constexpr int ProjectionOperand = 22;
 static Target nameTable = { "name table", "4C 8D 05 ? ? ? ? EB ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 4C 8B C0 C6 05 ? ? ? ? 01 48 8B 44 24 30 48 C1 E8 20 8D 14 00 49 03 54 F0 10 0F B7 02 48 8D 4A 02 8B F0 48 8B D7 48 C1 EE 06 4C 8B C6 A8 01 74 ? E8 ? ? ? ? EB ? E8 ? ? ? ? 85 C0 75 ? 0F B6 04 3E" };
 static Target windowMode = { "window mode", "40 55 56 57 48 8B EC 48 83 EC 70 8B F2 48 8B F9 39 91 B8 00 00 00 0F 84 ? ? ? ? 48 89 5C 24 68" };
 static Target sizes = { "resolution list", "40 53 41 54 41 57 48 83 EC 60 48 83 3D ? ? ? ? 00 45 8B E0 48 8B DA 4C 63 F9 0F 84" };
 static Target resizeList = { "list growth", "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC 20 48 63 DA 41 8B F0 48 8B F9 85 D2 74 ? 48 8B CB 33 D2 48 C1 E1 03" };
-static Target* const Targets[] = { &projection, &playerView, &nameTable, &windowMode, &sizes, &resizeList, &objects,
+static Target* const Targets[] = { &projection, &playerView, &viewCall, &nameTable, &windowMode, &sizes, &resizeList, &objects,
     &canvas, &overlay, &rows, &sized, &wrapped, &scaled, &holder };
 
 struct ViewInfo
@@ -80,6 +82,18 @@ static void Calculate(ViewInfo* view, BYTE axis, void* viewport, ProjectionData*
         if (remove) view->flags |= 1;
         return;
     }
+    static thread_local NativeDisplay::Diagnostics display;
+    NativeDisplay::Frame frame{};
+    const RECT& out = data->fitted;
+    frame.viewport = { double(out.left), double(out.top), double(out.right - out.left), double(out.bottom - out.top) };
+    HWND window = GetActiveWindow();
+    RECT client{};
+    if (window && !IsIconic(window) && GetClientRect(window, &client))
+    {
+        frame.client = { 0, 0, double(client.right), double(client.bottom) };
+    }
+    display.report(frame, Log);
+
     const int state = boxed ? (remove ? 2 : 1) : playing ? 3 : 0;
     if (state != lastState || percent != lastPercent || (boxed && view->aspect != lastAspect) || width != lastWidth || height != lastHeight)
     {
@@ -88,7 +102,6 @@ static void Calculate(ViewInfo* view, BYTE axis, void* viewport, ProjectionData*
         lastAspect = view->aspect;
         lastWidth = width;
         lastHeight = height;
-        const RECT& out = data->fitted;
         if (!boxed) Log("%s fills the %.0fx%.0f screen already, angle %.1f, drawn at %.1f.", playing ? "Gameplay camera" : "Camera",
             width, height, fov, view->fov);
         else Log("Camera held at %.3f:1 on a %.0fx%.0f screen, angle %.1f. %s, angle %.1f, picture %ldx%ld.", view->aspect,
@@ -114,10 +127,10 @@ static bool PlayerSteers(BYTE* player)
     if (type == last && shared == lastShared) return steers;
     last = type;
     lastShared = shared;
-    // Battles move between several cameras every few seconds, so they all count there.
-    // The photo mode and object viewing cameras have a zoom of their own.
-    steers = shared && type && !Inherits(type, "FreeFlyCamera_BP_C") && !Inherits(type, "InspectionModeCamera_BP_C") &&
-        (Inherits(type, "CodaInputCameraActor") || Named(ClassOf(system), "CodaTacticalCameraSystem_BP_C"));
+    // Enemy turns and card animations also use the battle camera system.
+    // Only its input camera takes the player's zoom. Photo and inspection have their own zoom.
+    steers = shared && Inherits(type, "CodaInputCameraActor") &&
+        !Inherits(type, "FreeFlyCamera_BP_C") && !Inherits(type, "InspectionModeCamera_BP_C");
     int length = 0;
     const char* text = type ? NameOf(type, length) : nullptr;
     Log("Camera \"%.*s\": %s.", text ? length : 0, text ? text : "", steers ? "used in play, the view multiplier applies" :
@@ -206,13 +219,15 @@ static Feature features[] =
     { "Intro skip", { &objects, &nameTable }, &InstallSkip, false, []() { return FindNames() && FindSkip(); } },
     { "Cutscene bars", { &projection }, [](const char* name) {
         return InstallFeature(name, { Detour(projection, &Calculate, &calculate) }); } },
-    { "Gameplay view multiplier", { &playerView, &nameTable, &projection }, [](const char* name) {
-        return InstallFeature(name, { Require(projection), Require("name table", FindNames()), Detour(playerView, &GetView, &getView) }); } },
+    { "Gameplay view multiplier", { &playerView, &nameTable, &projection, &viewCall }, [](const char* name) {
+        return InstallFeature(name, { Require("camera projection hook", calculate != nullptr),
+            Require("player projection call", CallsTarget(viewCall, ProjectionOperand, projection)),
+            Require("name table", FindNames()), Detour(playerView, &GetView, &getView) }); } },
     { "Whole videos", { &scaled, &nameTable, &holder }, [](const char* name) {
         return InstallFeature(name, { Require("name table", FindNames()), Require("screen holder", FindHolder()),
             Detour(scaled, reinterpret_cast<ArrangeFn>(&ArrangeScaled), &arrangeScaled) }); } },
     { "HUD and menu width", { &canvas, &overlay, &rows, &sized, &nameTable, &holder, &projection }, [](const char* name) {
-        return InstallFeature(name, { Require(projection), Require(sized), Require("name table", FindNames()),
+        return InstallFeature(name, { Require("camera projection hook", calculate != nullptr), Require(sized), Require("name table", FindNames()),
             Require("screen holder", FindHolder()), Detour(canvas, &ArrangeCanvas, &arrangeCanvas),
             Detour(overlay, &ArrangeOverlay, &arrangeOverlay), Detour(rows, &ArrangeRows, &arrangeRows) }); } },
     { "Borderless instead of exclusive fullscreen", { &windowMode }, [](const char* name) {

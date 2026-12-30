@@ -52,14 +52,18 @@ struct Settings
             remove ? "removed" : "kept", intro ? "on" : "off");
     }
 
-    // Empty space to leave at each side, in pixels.
-    float Inset(bool menu) const
+    // Auto centres menus at 32:9 and wider. HUD Auto always uses the full window.
+    static float InsetForChoice(bool menu, int choice, int width, int height)
     {
-        const int width = screenWidth, height = screenHeight;
-        int choice = menu ? ui : hud;
+        if (width <= 0 || height <= 0) return 0;
         if (!choice && menu && width * 9 >= height * 32) choice = 1;
         const float space = (width - height * shapes[choice]) * .5f;
         return choice && space > 1 ? space : 0;
+    }
+
+    float Inset(bool menu) const
+    {
+        return InsetForChoice(menu, menu ? ui : hud, screenWidth, screenHeight);
     }
 };
 static Settings settings;
@@ -81,11 +85,18 @@ static LRESULT CALLBACK FocusChanged(int code, WPARAM operation, LPARAM data)
     return CallNextHookEx(nullptr, code, operation, data);
 }
 
-static int NextAspect(int index)
+static int NextAspect(bool menu, int index, int width, int height)
 {
-    const float shape = float(screenWidth) / max(1, screenHeight.load());
-    ++index;
-    return index < _countof(shapes) && shapes[index] < shape - .01f ? index : 0;
+    const float automatic = Settings::InsetForChoice(menu, 0, width, height);
+    const float current = Settings::InsetForChoice(menu, index, width, height);
+    // After a resize a saved width may now look like Auto. Start from there.
+    if (current == automatic) index = 0;
+    for (int i = index + 1; i < _countof(shapes); ++i)
+    {
+        if (height * shapes[i] > width) break;
+        if (Settings::InsetForChoice(menu, i, width, height) != automatic) return i;
+    }
+    return 0;
 }
 
 static LRESULT CALLBACK Shortcuts(int code, WPARAM operation, LPARAM data)
@@ -116,8 +127,12 @@ static LRESULT CALLBACK Shortcuts(int code, WPARAM operation, LPARAM data)
 
     settings.Read(true);
     BOOL saved;
-    if (key == 'U') saved = WritePrivateProfileStringW(displaySection, L"HUDAspect", aspects[NextAspect(settings.hud)], ini);
-    else if (key == 'I') saved = WritePrivateProfileStringW(displaySection, L"UIAspect", aspects[NextAspect(settings.ui)], ini);
+    if (key == 'U' || key == 'I')
+    {
+        const bool menu = key == 'I';
+        const int next = NextAspect(menu, menu ? settings.ui : settings.hud, screenWidth, screenHeight);
+        saved = WritePrivateProfileStringW(displaySection, menu ? L"UIAspect" : L"HUDAspect", aspects[next], ini);
+    }
     else
     {
         const int value = reset ? 100 : min(200, max(50, settings.fov + (plus ? 5 : -5)));
