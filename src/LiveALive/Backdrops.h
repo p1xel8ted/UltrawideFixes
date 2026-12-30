@@ -144,6 +144,20 @@ static const Piece selectPieces[] =
     { ":.0.0.7:.0.0", "RICImage", Grow::Left, 883 },
     { ":.0.0.8:.0.1.0", "RICImage", Grow::Right, 260 },
 };
+// The final chapter's hero select
+static const Piece heroPieces[] =
+{
+    { ":.0.0.2.2", "RICImage", Grow::Left, 433 },
+    { ":.0.0.3.0:.0.0", "RICImage", Grow::Left, 476 },
+    { ":.0.0.3.0:.0.1", "RICImage", Grow::Left, 476 },
+    { ":.0.0.3.1:.0.0", "RICImage", Grow::Left, 476 },
+    { ":.0.0.3.1:.0.1", "RICImage", Grow::Left, 476 },
+    // Title and bottom bars
+    { ":.0.0.6:.0.0", "RICImage", Grow::Left, 560, Grow::Up, 112 },
+    { ":.0.0.6:.0.1", "RICImage", Grow::Left, 560, Grow::Up, 112 },
+    { ":.0.0.5:.0.0", "RICImage", Grow::Left, 883 },
+    { ":.0.0.4:.0.1.0", "RICImage", Grow::Right, 260 },
+};
 static const Piece promptPieces[] =
 {
     { ":.0", "BackgroundBlur", Grow::Both, 1920, Grow::Both, 1080 },
@@ -283,7 +297,7 @@ static int Spread(BYTE* menu, const Piece* pieces, int count, float side, float 
 }
 
 static thread_local int pauseIndex = -1, saveIndex = -1, loadIndex = -1, titleIndex = -1, titleSettingsIndex = -1,
-    selectIndex = -1, selectSettingsIndex = -1;
+    selectIndex = -1, selectSettingsIndex = -1, heroIndex = -1;
 
 static thread_local float lastSide = 0, lastRise = 0;
 
@@ -291,7 +305,7 @@ static thread_local float lastSide = 0, lastRise = 0;
 static void SpreadMenus(float side, float rise)
 {
     if (!Found(rootWidget) || !Found(childAt) || !Found(translate) || !Found(setPivot) || !Found(setClipping)) return;
-    static thread_local BYTE* last[19]{};
+    static thread_local BYTE* last[20]{};
     const bool changed = side != lastSide || rise != lastRise;
     const struct { BYTE* panel; const char* label; const Piece* pieces; int count; } menus[] =
     {
@@ -314,6 +328,7 @@ static void SpreadMenus(float side, float rise)
         { LivePanel(migratingIndex, "WB_MigratingDialogMenu_C"), "Save transfer box", promptPieces, _countof(promptPieces) },
         { LivePanel(loadScreenIndex, "WB_Loading_C"), "Loading screen", loadingPieces, _countof(loadingPieces) },
         { LivePanel(selectIndex, "WB_Scenario_Select_C"), "Chapter Select", selectPieces, _countof(selectPieces) },
+        { LivePanel(heroIndex, "WB_Scenario_LastTop_C"), "Final chapter hero select", heroPieces, _countof(heroPieces) },
         // Laid out like the title's settings.
         { LivePanel(selectSettingsIndex, "WB_ScenarioSelect_OptionMenu_C"), "Chapter Select settings", titleSettingsPieces, _countof(titleSettingsPieces) },
     };
@@ -373,6 +388,30 @@ static void SpreadPlane(BYTE* camera, float side, float rise)
     automatic = false;
 }
 
+// The final chapter's hero select has its own sky: a plain fill, cloud, and shading along the bottom.
+static void SpreadLastSky(BYTE* panel, float side, float rise)
+{
+    BYTE* page = *reinterpret_cast<BYTE**>(panel + 0x570);
+    if (!page || !Named(page, "WB_ScenarioSelect_3DBackground_Last_C") || !Found(setPivot)) return;
+    struct Size { int x, y; };
+    Size& size = *reinterpret_cast<Size*>(panel + 0x488);
+    const Size next = { int(ceilf(1920 + 2 * side)), int(ceilf(1080 + 2 * rise)) };
+    const float wide = next.x / 1920.f, tall = next.y / 1080.f;
+    int found = 0;
+    for (const char* path : { ":.1", ":.2", ":.3" })
+    {
+        BYTE* layer = Step(page, path);
+        if (!layer) continue;
+        ++found;
+        // The cloud hangs from the top. The shading stands on the bottom, and one of the two is drawn upside down.
+        const float pivot = path[2] == '2' ? 0 : path[2] == '1' ? 1 / (1 + tall) : 1;
+        Stretch(layer, wide, tall, 0, pivot);
+    }
+    if (size.x == next.x && size.y == next.y) return;
+    Log("Final chapter sky panel %dx%d to %dx%d, %d of 3 layers found.", size.x, size.y, next.x, next.y, found);
+    size = next;
+}
+
 // The sky behind Chapter Select is one picture on a panel that ends just past 16:9. Widen the panel and put a
 // mirrored copy on each side. All three share the game's own material, so they change chapter together.
 static thread_local int skyIndex = -1;
@@ -397,18 +436,10 @@ static bool WidenSky(float side, float rise)
         }
         if (lastSkyIndex >= 0) Log("Chapter Select sky: final chapter sky found.");
     }
-    // The final chapter picks its hero in front of a different sky, which stays at 16:9.
+    // The final chapter picks its hero in front of a different sky.
     BYTE* lastSky = LivePanel(lastSkyIndex, "BP_ScenarioSelect_3DBackground_Last", "BP_ScenarioSelect_3DBackground_Last_C");
     BYTE* lastPanel = lastSky ? *reinterpret_cast<BYTE**>(lastSky + 0x220) : nullptr;
-    const bool finalChapter = lastPanel && Named(*reinterpret_cast<BYTE**>(lastPanel + 16), "WidgetComponent") &&
-        *reinterpret_cast<BYTE**>(lastPanel + 0x570);
-    static thread_local bool wasFinal = false;
-    if (finalChapter != wasFinal)
-    {
-        wasFinal = finalChapter;
-        Log("Chapter Select sky: final chapter hero select %s.", finalChapter ? "opened, keeping it at 16:9" : "closed");
-    }
-    if (finalChapter) return false;
+    if (lastPanel && Named(*reinterpret_cast<BYTE**>(lastPanel + 16), "WidgetComponent")) SpreadLastSky(lastPanel, side, rise);
     BYTE* canvas = reinterpret_cast<BYTE*(*)(BYTE*)>(rootWidget.at)(page);
     if (!canvas || !Named(*reinterpret_cast<BYTE**>(canvas + 16), "CanvasPanel")) return false;
     BYTE* picture = reinterpret_cast<BYTE*(*)(BYTE*, int)>(childAt.at)(canvas, 0);
@@ -578,6 +609,7 @@ static void OpenLayer(bool open)
         LivePanel(fieldIndex, "WB_FieldMainWidget_C"), LivePanel(battleIndex, "WB_BattleMain_C"),
         LivePanel(nameIndex, "WB_EnterName_PC_C"), LivePanel(fadeIndex, "WB_Fade_C"),
         LivePanel(skipFadeIndex, "WB_EventSkipFade_C"), LivePanel(selectIndex, "WB_Scenario_Select_C"),
+        LivePanel(heroIndex, "WB_Scenario_LastTop_C"),
         LivePanel(selectSettingsIndex, "WB_ScenarioSelect_OptionMenu_C"), LivePanel(loadScreenIndex, "WB_Loading_C") })
     {
         BYTE* clip = OnScreen(widget) ? LayerClip(widget) : nullptr;

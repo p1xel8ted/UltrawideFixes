@@ -237,6 +237,7 @@ static void Event(BYTE* obj, BYTE* fn, void* args)
     else if (Named(obj, "WB_Loading_C")) loadScreenIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "BP_ScenarioSelect_3DBackground")) skyIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_Scenario_Select_C")) selectIndex = *reinterpret_cast<int*>(obj + 12);
+    else if (Named(obj, "WB_Scenario_LastTop_C")) heroIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_ScenarioSelect_OptionMenu_C")) selectSettingsIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_EnterName_PC_C")) nameIndex = *reinterpret_cast<int*>(obj + 12);
     else if (Named(obj, "WB_SpeechBubble_Normal_C")) normalIndex = *reinterpret_cast<int*>(obj + 12);
