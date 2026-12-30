@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <initializer_list>
 
 // The game draws for 480x270 or 480x300 and scales that up. The chosen resolution gives the
 // height, the window gives the shape.
@@ -97,17 +98,50 @@ static Placement Place(const Layout& l, double clientWidth, double clientHeight,
     return p;
 }
 
-// The title room is centred in the camera. Only its outer quarters contain
-// scenery that can be reflected without copying the centre of the scene.
+// The title room is centred in the camera.
 struct Scenery
 {
-    double margin = 0, quarter = 0;
+    double margin = 0, width = 0;
 };
 
 static Scenery TitleScenery(double room, double camera)
 {
-    if (!(room > 0 && room < camera) || !std::isfinite(camera)) return {};
-    return { (camera - room) / (2 * camera), room / (4 * camera) };
+    if (!(room >= 1 && room < camera) || !std::isfinite(camera)) return {};
+    return { (camera - room) / (2 * camera), room / camera };
+}
+
+// Each copy meets its neighbour at the same edge of the artwork.
+template <class Draw>
+static void RepeatSides(double centre, double width, double left, double right, Draw draw)
+{
+    if (!(width >= 1 && left < centre && centre < right) ||
+        !std::isfinite(right - left) || !std::isfinite(width)) return;
+    for (int side : { -1, 1 })
+    {
+        double gap = (side < 0 ? centre - left : right - centre) - width / 2;
+        for (int i = 0; i * width < gap; ++i)
+            draw(centre + side * (i + 1) * width, i % 2 ? 1 : -1);
+    }
+}
+
+// The outer thirds of each 480-wide sheet contain its binding, folds and shadows.
+// Fit an odd number of mirrored strips between the two ends so the grain meets
+// on both sides. Coordinates are in art pixels, before the game's own scale.
+template <class Draw>
+static bool PaperStrips(double extra, Draw draw)
+{
+    if (!(extra > 0 && extra <= 65536)) return false;
+    int pairs = (int)std::ceil(extra / 320);
+    double strip = extra / (2 * pairs);
+    double start = 240 - strip / 2, end = 240 + strip / 2;
+    draw(0, end, 0, 1);
+    for (int i = 1; i < 2 * pairs; ++i)
+    {
+        bool mirror = (i & 1) != 0;
+        draw(start, strip, end + (mirror ? i : i - 1) * strip, mirror ? -1 : 1);
+    }
+    draw(start, 480 - start, extra + start, 1);
+    return true;
 }
 
 // The game's resolutions by the number it saves.

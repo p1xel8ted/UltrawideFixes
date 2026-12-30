@@ -102,6 +102,28 @@ static int* FindVariable(const char* name)
     return (int*)target.at;
 }
 
+// The compiled page events pass sprite arguments directly to the native
+// renderer. Identify a draw by its stack arguments and verify the call.
+static BYTE* SpriteCall(Target site, BYTE* begin, BYTE* end, const Target& renderer)
+{
+    CountMatches(site, begin, end);
+    ReportTarget(site);
+    NativePattern pattern;
+    if (!Found(site) || ParsePattern(site, pattern) || !CallsTarget(site, pattern.length - 4, renderer)) return nullptr;
+    return site.at + pattern.length;
+}
+
+static BYTE* PageDraw(const Target& event, Target site, const Target& renderer)
+{
+    if (!Found(event) || !Found(renderer)) return nullptr;
+    DWORD64 base = 0;
+    auto fn = RtlLookupFunctionEntry((DWORD64)event.at, &base, nullptr);
+    if (!fn || base != (DWORD64)g_base || g_base + fn->BeginAddress != event.at ||
+        fn->EndAddress <= fn->BeginAddress || !g_text.Contains((ULONG_PTR)event.at, fn->EndAddress - fn->BeginAddress))
+        return nullptr;
+    return SpriteCall(site, event.at, g_base + fn->EndAddress, renderer);
+}
+
 struct Builtin
 {
     const char* name;

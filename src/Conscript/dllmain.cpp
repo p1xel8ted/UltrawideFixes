@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <utility>
+#include <intrin.h>
 #include <MinHook.h>
 #include <NativeFix.h>
 #include <NativeDisplay.h>
@@ -24,7 +25,9 @@ static Builtin b_guiSize{ "display_set_gui_size" }, b_guiMaximise{ "display_set_
     b_matrixBuild{ "matrix_build" }, b_matrixSet{ "matrix_set" }, b_rectangleColour{ "draw_rectangle_color" },
     b_borderless{ "window_enable_borderless_fullscreen" }, b_string{ "string" }, b_replace{ "string_replace" },
     b_keyDown{ "keyboard_check" }, b_getBorderless{ "window_get_borderless_fullscreen" },
-    b_drawPart{ "draw_surface_part_ext" };
+    b_drawPart{ "draw_surface_part_ext" }, b_assetIndex{ "asset_get_index" },
+    b_spriteWidth{ "sprite_get_width" }, b_spriteHeight{ "sprite_get_height" }, b_drawSprite{ "draw_sprite_ext" },
+    b_spritePart{ "draw_sprite_part_ext" };
 
 static Target t_release{ "GameMaker temporary value cleanup",
     "48 83 EC 28 4C 8B C1 8B 49 0C 83 E1 1F BA 01 00 00 00 D3 E2 F6 C2 46 74 09 49 8B C8 E8 ?? ?? ?? ?? 90 48 83 C4 28 C3" };
@@ -238,37 +241,58 @@ static void ExtendTitle(void* self, void* other, const RValue* picture)
     double width = Number(picture + 3), height = Number(picture + 4);
     if (!(w == g_layout.view && h == g_layout.height && width > 0 && height > 0 &&
         std::isfinite(x) && std::isfinite(y))) return;
-    double edge = w * g_scenery.margin, band = w * g_scenery.quarter;
-    double scale = width / w, offset = band / 160;
-    if (!(edge > 0 && band > 0 && h > 4 * offset)) return;
+    double span = width * g_scenery.width;
+    RepeatSides(x + width / 2, span, x, x + width, [&](double centre, int direction) {
+        double start = centre - direction * span / 2;
+        RValue result{}, args[] = { picture[0], { w * g_scenery.margin }, { 0 },
+            { w * g_scenery.width }, { h }, { start }, { y }, { direction * width / w },
+            { height / h }, { 0xFFFFFF }, { 1 } };
+        b_drawPart.Fn()(&result, self, other, _countof(args), args);
+        g_titleDrawn = true;
+    });
+}
 
-    // Scale each reflected quarter uniformly to cover the gap. The trench
-    // railing crosses the edge about two thirds of the way down the picture.
-    double strip = band - 4 * offset;
-    double span = std::fmax(edge * scale + 2, strip * height / (h - 4 * offset));
-    double zoom = span / strip;
-    double crop = height / zoom;
-    double top = 2 * offset + (h - 4 * offset - crop) * (2.0 / 3);
-    for (int side : { -1, 1 })
+static bool FindSprite(void* self, void* other, const char* name, double w, double h, RValue& sprite)
+{
+    // asset_get_index reads the character pointer from a borrowed GameMaker string.
+    RValue arg{};
+    arg.kind = 1;
+    arg.pointer = &name;
+    b_assetIndex.Fn()(&sprite, self, other, 1, &arg);
+    if (sprite.kind != 15 && !(Number(&sprite) >= 0))
     {
-        double seam = x + (side < 0 ? edge : w - edge) * scale - side;
-        double start = side < 0 ? seam : seam + span;
-        int sample = 0;
-        for (int dy = -1; dy <= 1; ++dy)
+        Log("Sprite %s not found. Keeping the original drawing.", name);
+        return false;
+    }
+    RValue width{}, height{};
+    b_spriteWidth.Fn()(&width, self, other, 1, &sprite);
+    b_spriteHeight.Fn()(&height, self, other, 1, &sprite);
+    bool match = Number(&width) == w && Number(&height) == h;
+    Log("Sprite %s %.0fx%.0f. %s", name, Number(&width), Number(&height),
+        match ? "Size verified." : "Unexpected size, keeping the original drawing.");
+    return match;
+}
+
+// The main menu draws a separate black fade under its controls. Its sprite
+// has a bottom-centre origin and extends 70 art pixels below the screen.
+static EventFn o_titleMenu;
+static void TitleMenu(void* self, void* other)
+{
+    if (g_layout.changed && g_place.side > 0)
+    {
+        static RValue sprite{};
+        static const bool found = FindSprite(self, other, "spr_executionRoom_gradient", 556, 160, sprite);
+        double scale = GlobalNumber(v_guiScale);
+        if (found && scale > 0)
         {
-            for (int dx = -1; dx <= 1; ++dx)
-            {
-                // Average a small neighbourhood of the live image to soften the reflection.
-                double inset = (2 + dx) * offset;
-                double source = side < 0 ? edge + inset : w - edge - inset - strip;
-                RValue result{}, args[] = { picture[0], { source }, { top + dy * offset },
-                    { strip }, { crop }, { start }, { y }, { -zoom },
-                    { zoom }, { 0xBBBBBB }, { 1.0 / ++sample } };
-                b_drawPart.Fn()(&result, self, other, _countof(args), args);
-            }
+            RepeatSides(g_layout.menu / 2, 556 * scale, -g_place.side, g_place.right, [&](double centre, int direction) {
+                RValue result{}, args[] = { sprite, { 0 }, { centre }, { g_layout.height + 70 * scale },
+                    { direction * scale }, { scale }, { 0 }, { 0 }, { 1 } };
+                b_drawSprite.Fn()(&result, self, other, _countof(args), args);
+            });
         }
     }
-    g_titleDrawn = true;
+    o_titleMenu(self, other);
 }
 
 template <int First, int Index>
@@ -370,6 +394,65 @@ static void DrawSides(void* self, void* other)
         args[3].real = g_layout.height;
         b_rectangleColour.Fn()(&result, self, other, 9, args);
     }
+}
+
+// Only replace the paper, before the game draws slots, text and controls.
+// Both pages flip the top shadow vertically to darken the footer.
+struct PaperLayer
+{
+    const char* name;
+    BYTE* after;
+    RValue sprite;
+    bool checked, valid;
+
+    bool Matches(void* self, int id, int height)
+    {
+        if (!checked)
+        {
+            valid = FindSprite(self, self, name, 480, height, sprite);
+            checked = true;
+        }
+        if (!valid) return false;
+        return (sprite.kind == 15 ? *(const int*)&sprite : Number(&sprite)) == id;
+    }
+};
+
+static PaperLayer g_load{ "spr_load_bg" }, g_options{ "spr_options_background" }, g_shadow{ "spr_map_overlay" };
+static BYTE *g_loadFooter, *g_optionsFooter;
+using SpriteFn = void (*)(void*, int, float, float, float, float, float, float, int, float);
+static SpriteFn o_sprite;
+static void PageSprite(void* self, int id, float frame, float x, float y, float xs, float ys, float angle, int tint, float alpha)
+{
+    void* caller = _ReturnAddress();
+    PaperLayer* layer = caller == g_load.after ? &g_load : caller == g_options.after ? &g_options :
+        caller == g_shadow.after || caller == g_loadFooter || caller == g_optionsFooter ? &g_shadow : nullptr;
+    if (layer && g_layout.changed && g_place.side > 0 && angle == 0 && xs != 0 && ys != 0 &&
+        std::isfinite(xs) && std::isfinite(ys) &&
+        std::fabs(x - g_layout.menu / 2) < 1 && layer->Matches(self, id, layer == &g_shadow ? 270 : 300))
+    {
+        RValue title{};
+        ((ScriptFn)t_mainMenu.at)(self, self, &title, 0, nullptr);
+        if (Number(&title) > 0)
+        {
+            double extra = (g_place.right + g_place.side - g_layout.menu) / g_layout.scale;
+            // The categories page turns the sheet over. Preserve the direction
+            // and account for the spare pixel on one side of odd window sizes.
+            double margin = xs > 0 ? g_place.side : g_place.right - g_layout.menu;
+            double origin = x - (240 + margin / g_layout.scale) * xs;
+            if (layer == &g_shadow)
+            {
+                double span = (480 + extra) * xs;
+                x = (float)(origin + span / 2);
+                xs = (float)(span / 480);
+            }
+            else if (PaperStrips(extra, [&](double source, double width, double dest, int direction) {
+                RValue result{}, args[] = { layer->sprite, { 0 }, { source }, { 0 }, { width }, { 300 },
+                    { origin + dest * xs }, { y - 150.0 * ys }, { direction * xs }, { ys }, { (double)(tint & 0xFFFFFF) }, { alpha } };
+                b_spritePart.Fn()(&result, self, self, _countof(args), args);
+            })) return;
+        }
+    }
+    o_sprite(self, id, frame, x, y, xs, ys, angle, tint, alpha);
 }
 
 static EventFn o_optionsPage, o_savePage, o_mapEnd;
@@ -713,7 +796,8 @@ static bool Install()
     }
     Builtin* builtins[] = { &b_guiSize, &b_guiMaximise, &b_windowSize, &b_stretched, &b_stretchedExt, &b_surfaceStretched,
         &b_surfaceStretchedExt, &b_matrixBuild, &b_matrixSet, &b_rectangleColour,
-        &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless, &b_drawPart };
+        &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless, &b_drawPart,
+        &b_assetIndex, &b_spriteWidth, &b_spriteHeight, &b_drawSprite, &b_spritePart };
     FindBuiltins(builtins, _countof(builtins));
     InstallFeature("Borderless fullscreen", { Detour(b_borderless.AsTarget(), &Borderless, &o_borderless) });
     v_splashCount = FindVariable("splashScreenCount");
@@ -744,7 +828,9 @@ static bool Install()
 
     static Target rectangle{ "Filled rectangle", "48 83 EC 58 0F B6 84 24 80 00 00 00 88 44 24 40 8B 05 ?? ?? ?? ?? 89 44 24 38 89 44 24 30 89 44 24 28 89 44 24 20 E8" };
     static Target clamp{ "Clamp", "F2 0F 5F C8 F2 0F 5D D1 0F 28 C2 C3 CC CC CC CC" };
-    Target* targets[] = { &rectangle, &clamp, &t_release };
+    static Target sprite{ "Compiled sprite drawing",
+        "48 89 5C 24 10 57 48 83 EC 70 0F 29 74 24 60 0F 57 C0 0F 2F C2 8B FA 48 8B D9 0F 29 7C 24 50 0F 28 F2 0F 28 FB" };
+    Target* targets[] = { &rectangle, &clamp, &t_release, &sprite };
     FindTargets(targets, _countof(targets));
     LogTargets(targets, _countof(targets));
 
@@ -771,10 +857,26 @@ static bool Install()
         Detour(Gml("gml_Object_obj_shader_start_Draw_74"), &DrawPicture, &o_drawPicture),
         Detour(Gml("gml_Object_Game_Step_1"), &Step, &o_step) })) return false;
 
+    InstallFeature("Title fade", {
+        Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
+        Require(b_drawSprite.AsTarget()),
+        Detour(Gml("gml_Object_obj_mainMenu_control_Draw_64"), &TitleMenu, &o_titleMenu) });
+    Target options = Gml("gml_Object_obj_options_control_Draw_64"), saves = Gml("gml_Object_obj_save_file_control_Draw_64");
+    g_load.after = PageDraw(saves, { "Load paper", "45 0F 57 DB F3 44 0F 11 5C 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 0F 57 D2 49 8B CD E8 ?? ?? ?? ??" }, sprite);
+    g_options.after = PageDraw(options, { "Options paper", "F3 0F 11 64 24 20 F3 44 0F 10 15 ?? ?? ?? ?? 41 0F 28 D2 49 8B CC E8 ?? ?? ?? ??" }, sprite);
+    g_shadow.after = PageDraw(options, { "Options shadow", "F3 0F 11 54 24 28 F3 44 0F 11 64 24 20 41 0F 28 D2 49 8B CC E8 ?? ?? ?? ??" }, sprite);
+    g_loadFooter = PageDraw(saves, { "Load footer", "F3 44 0F 11 44 24 28 F3 0F 11 7C 24 20 0F 28 DE 41 0F 28 D6 49 8B CD E8 ?? ?? ?? ??" }, sprite);
+    g_optionsFooter = PageDraw(options, { "Options footer", "F3 44 0F 11 44 24 28 F3 0F 11 7C 24 20 0F 28 DE 41 0F 28 D5 49 8B CC E8 ?? ?? ?? ??" }, sprite);
+    if (!g_load.after || !g_loadFooter) g_load.after = g_loadFooter = nullptr;
+    if (!g_options.after || !g_shadow.after || !g_optionsFooter) g_options.after = g_shadow.after = g_optionsFooter = nullptr;
+    InstallFeature("Menu paper", {
+        Require(t_mainMenu), Require("verified page drawing", g_load.after || g_options.after),
+        Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
+        Require(b_spritePart.AsTarget()), Detour(sprite, &PageSprite, &o_sprite) });
     InstallFeature("Page sides", {
         Require(b_rectangleColour.AsTarget()),
-        Detour(Gml("gml_Object_obj_options_control_Draw_64"), &OptionsPage, &o_optionsPage),
-        Detour(Gml("gml_Object_obj_save_file_control_Draw_64"), &SavePage, &o_savePage),
+        Detour(options, &OptionsPage, &o_optionsPage),
+        Detour(saves, &SavePage, &o_savePage),
         Detour(Gml("gml_Object_obj_map_control_Draw_75"), &MapEnd, &o_mapEnd) });
     InstallFeature("First launch resolution", {
         Require("resolution setting", v_resolution && v_savedResolution), Require(t_saveOptions),
