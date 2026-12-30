@@ -25,7 +25,9 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
 
-    <!-- Release-specific optimizations -->
+    <PropertyGroup>
+        <GenerateDependencyFile>false</GenerateDependencyFile>
+    </PropertyGroup>
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
         <Optimize>true</Optimize>
         <DefineConstants>TRACE</DefineConstants>
@@ -42,13 +44,6 @@
         <PackageReference Include="BepInEx.Core" Version="5.4.21"/>
     </ItemGroup>
 
-    <ItemGroup>
-        <Content Include="$(ConfigManagerPath)\ConfigurationManager-BepInEx5-Mono.dll">
-            <Link>ConfigurationManager-BepInEx5-Mono.dll</Link>
-            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-        </Content>
-    </ItemGroup>
-
     <!-- Default all references to CopyLocal False -->
     <ItemDefinitionGroup>
         <Reference>
@@ -61,57 +56,6 @@
             <Private>False</Private>
         </PackageReference>
     </ItemDefinitionGroup>
-
-    <ItemGroup>
-        <Reference Include="ConfigurationManager-BepInEx5-Mono">
-            <HintPath>$(ConfigManagerPath)\ConfigurationManager-BepInEx5-Mono.dll</HintPath>
-        </Reference>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
- 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    </ItemGroup>
 
     <ItemGroup>
         <Reference Include="$(StrippedLibs)\*.dll">

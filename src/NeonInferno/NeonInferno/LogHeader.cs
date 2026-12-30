@@ -1,0 +1,52 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using static NeonInferno.Plugin;
+
+namespace NeonInferno;
+
+internal static class LogHeader
+{
+    [DllImport("ntdll.dll", EntryPoint = "wine_get_version", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr WineVersion();
+
+    internal static void Write(string name, string version)
+    {
+#if DEBUG
+        const string build = "Debug";
+#else
+        const string build = "Release";
+#endif
+        var loader = FileVersionInfo.GetVersionInfo(typeof(Paths).Assembly.Location).ProductVersion;
+        Info($"Starting {name} {version} ({build}) with BepInEx {loader}.");
+        try
+        {
+            var exe = Paths.ExecutablePath;
+            using var reader = new BinaryReader(File.OpenRead(exe));
+            reader.BaseStream.Position = 0x3c;
+            reader.BaseStream.Position = reader.ReadInt32() + 8;
+            var timestamp = DateTimeOffset.FromUnixTimeSeconds(reader.ReadUInt32());
+            Info($"{Path.GetFileName(exe)} has version {FileVersionInfo.GetVersionInfo(exe).FileVersion}, {reader.BaseStream.Length} bytes, PE timestamp {timestamp:yyyy-MM-dd HH:mm:ss} UTC.");
+        }
+        catch (Exception e)
+        {
+            Info($"Executable metadata unavailable ({e.GetType().Name}).");
+        }
+        var steam = File.Exists(Path.Combine(Application.dataPath, "Plugins", "x86_64", "steam_api64.dll"));
+        Info($"Neon Inferno reports version {Application.version}, Unity {Application.unityVersion}, build {Application.buildGUID}. Steam library present: {steam}.");
+        var platform = SystemInfo.operatingSystem;
+        try
+        {
+            platform = $"Wine/Proton {Marshal.PtrToStringAnsi(WineVersion())} reporting {platform}";
+        }
+        catch (EntryPointNotFoundException) { /* Native Windows. */ }
+        catch (DllNotFoundException) { /* No Wine runtime detected. */ }
+        Info($"Running on {platform} with {SystemInfo.graphicsDeviceName} using {SystemInfo.graphicsDeviceType}.");
+        ScreenState();
+    }
+
+    internal static void ScreenState()
+    {
+        var monitor = Display.main;
+        Info($"Unity sees {Display.displays.Length} display(s), primary {monitor.systemWidth}x{monitor.systemHeight}, current refresh {Screen.currentResolution.refreshRateRatio.value:F2} Hz. Game is {Screen.width}x{Screen.height} in {Screen.fullScreenMode}.");
+    }
+}

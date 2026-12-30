@@ -1,12 +1,12 @@
 # User-specific environment properties
-HollowKnightSilkSong/Environment.props
+NeonInferno/Environment.props
 
 # Build artifacts
 [Bb]in/
 [Oo]bj/
 temp/
 AAA_Releases/
-HollowKnightSilkSong/libs/
+libs/
 
 # IDE files
 .vs/
