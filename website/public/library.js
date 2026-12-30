@@ -89,7 +89,6 @@ function hero(step) {
 $("prev").onclick = () => hero(-1);
 $("next").onclick = () => hero(1);
 hero(0);
-$("num").textContent = games.length;
 
 function setBookmark(button, game) {
   pressed(button, saved.has(game.name));

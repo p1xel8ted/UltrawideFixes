@@ -1,4 +1,4 @@
-# Maintaining Ultra-Wide Collection
+# Maintaining The Ultra-Wide Collection
 
 The [library](https://p1xel8ted.github.io/UltrawideFixes/) and the [game index](../README.md)
 use [games.json](games.json). Every game has a display name, an exact GitHub release tag,

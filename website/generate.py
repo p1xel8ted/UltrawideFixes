@@ -1,4 +1,4 @@
-"""Build Ultra-Wide Collection from the tracked catalog and public GitHub releases."""
+"""Build The Ultra-Wide Collection from the tracked catalog and public GitHub releases."""
 
 import argparse
 import html

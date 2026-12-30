@@ -1,4 +1,4 @@
-# Ultra-Wide Collection gallery
+# The Ultra-Wide Collection gallery
 
 Open a section to see the screenshots. Select a game title for its release page.
 

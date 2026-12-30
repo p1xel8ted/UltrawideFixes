@@ -1,4 +1,9 @@
 @font-face {
+  font-family: Jersey;
+  font-display: swap;
+  src: url(assets/Jersey10.ttf);
+}
+@font-face {
   font-family: DM;
   font-display: swap;
   src: url(assets/dmsans400.ttf);
@@ -206,22 +211,53 @@ nav button[aria-pressed="true"]:after {
   position: relative;
   height: clamp(320px, 25vw, 428px);
 }
-h1,
 h2,
 h3 {
   font-family: Space;
   line-height: 1.1;
 }
 h1 {
-  font-size: clamp(46px, 4.3vw, 76px);
-  letter-spacing: -0.05em;
-  font-weight: 700;
-  color: #fff;
+  position: relative;
+  width: fit-content;
+  font: normal clamp(48px, 5.4vw, 98px)/0.92 Jersey, Space, sans-serif;
+  color: #fff6da;
+  text-shadow:
+    0 0.045em #eb654b,
+    0 0.08em #88234a,
+    0 0.115em #1d152b;
+}
+h1::before,
+h1::after {
+  content: "";
+  position: absolute;
+  width: 0.27em;
+  height: 0.27em;
+  top: -0.16em;
+  right: -0.25em;
+  background: #76e9ff;
+  clip-path: polygon(
+    40% 0, 60% 0, 60% 28%, 72% 28%, 72% 40%,
+    100% 40%, 100% 60%, 72% 60%, 72% 72%, 60% 72%,
+    60% 100%, 40% 100%, 40% 72%, 28% 72%, 28% 60%,
+    0 60%, 0 40%, 28% 40%, 28% 28%, 40% 28%
+  );
+}
+h1::after {
+  background: #ffda84;
+  top: 0.19em;
+  right: -0.44em;
+  transform: scale(0.55);
 }
 .intro p {
-  margin: 12px 0 28px;
+  margin: 24px 0;
   font-size: clamp(16px, 1.25vw, 20px);
   color: #e3e9f3;
+}
+.intro em {
+  display: block;
+  font-size: 0.92em;
+  color: #c5d0e0;
+  margin-top: 2px;
 }
 .find {
   max-width: 100%;
@@ -642,7 +678,7 @@ li::marker {
     object-position: 28% center;
   }
   h1 {
-    font-size: 42px;
+    font-size: 48px;
   }
   .find {
     width: 360px;
@@ -658,7 +694,7 @@ li::marker {
     font-size: 26px;
   }
   .intro p {
-    max-width: 336px;
+    max-width: 400px;
   }
 }
 @media (max-width: 740px) {
@@ -695,13 +731,16 @@ li::marker {
     width: 100%;
   }
   .intro p {
-    margin: 8px 0 20px;
+    margin: 16px 0 20px;
     color: white;
-    font-size: 15px;
-    max-width: 280px;
+    font-size: clamp(14px, 3.7vw, 16px);
+    text-wrap: balance;
+  }
+  .intro em {
+    color: #d2dee9;
   }
   h1 {
-    font-size: clamp(26px, 8.4vw, 44px);
+    font-size: clamp(28px, 9.1vw, 56px);
   }
   .back {
     object-position: 68% 42%;
