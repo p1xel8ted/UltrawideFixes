@@ -9,7 +9,7 @@ Select a game below for its ultrawide fix, installation instructions and downloa
 <!-- The game index comes from website/games.json. Keep manual edits outside the game markers. -->
 <!-- games:start -->
 
-## 144 games
+## 145 games
 
 Download totals include previous versions. ≈ marks an estimate.
 
@@ -60,6 +60,7 @@ Download totals include previous versions. ≈ marks an estimate.
 | [Cat Quest](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CatQuest1) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/CatQuest1.svg) |
 | [Cinderia](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Cinderia) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/Cinderia.svg) |
 | [CloverPit](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CloverPit) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/CloverPit.svg) |
+| [CONSCRIPT: Director’s Cut](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Conscript) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/Conscript.svg) |
 | [Constance](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Constance) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/Constance.svg) |
 | [CONVERGENCE: A League of Legends Story™](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/ConvergenceLoL) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/ConvergenceLoL.svg) |
 | [Core Keeper](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/CoreKeeper) | ![Downloads](https://p1xel8ted.github.io/UltrawideFixes/downloads/CoreKeeper.svg) |

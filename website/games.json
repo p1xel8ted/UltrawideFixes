@@ -25,6 +25,7 @@
   {"name": "Cat Quest", "tag": "CatQuest1", "engine": "Unity", "loader": "BepInEx 5", "steam": 593280, "packages": [185264650, 877730344]},
   {"name": "Cinderia", "tag": "Cinderia", "engine": "Unity", "loader": "BepInEx 5", "steam": 3214610, "packages": [878908230]},
   {"name": "CloverPit", "tag": "CloverPit", "engine": "Unity", "loader": "BepInEx 5", "steam": 3314790, "packages": [300698414]},
+  {"name": "CONSCRIPT: Director’s Cut", "tag": "Conscript", "engine": "GameMaker", "loader": "ASI", "steam": 1286990, "hero": true, "packages": [970736693]},
   {"name": "Constance", "tag": "Constance", "engine": "Unity", "loader": "BepInEx 5", "steam": 2313700, "packages": [802544699]},
   {"name": "CONVERGENCE: A League of Legends Story™", "tag": "ConvergenceLoL", "engine": "Unity", "loader": "BepInEx 5", "steam": 1276800, "packages": [210047875]},
   {"name": "Core Keeper", "tag": "CoreKeeper", "engine": "Unity", "loader": "BepInEx 6", "steam": 1621690, "hero": true, "packages": [811429897]},
