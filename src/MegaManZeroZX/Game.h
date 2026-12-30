@@ -211,6 +211,78 @@ static __int64 SpriteDrawHook(void* sprite, void* draw)
     return result;
 }
 
+// The Zero games drop a piece of a sprite once it starts past column 248, the right side of the original
+// view, so in the wide view things coming in from the right would miss their first columns. The code that
+// builds the sprite list is in the game twice, with 9 of these checks in each copy. Turning sprites are
+// measured 8 further to the left.
+static const int SpriteLimit = 0x171;
+static const int EdgeChecks[2] = { 14, 4 };
+static BYTE* g_edgeChecks[2][16];
+
+static bool FindEdgeChecks()
+{
+    int found[2] = {};
+    IMAGE_NT_HEADERS* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
+    IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(headers);
+    for (int i = 0; i < headers->FileHeader.NumberOfSections; i++, section++)
+    {
+        DWORD size = section->Misc.VirtualSize;
+        if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE) || size < 32 || !ReadableImageRange(section->VirtualAddress, size)) continue;
+        BYTE* start = g_base + section->VirtualAddress;
+        BYTE* end = start + size - 8;
+        for (BYTE* at = start + 8; at < end && (at = (BYTE*)memchr(at, SpriteLimit & 0xFF, end - at)) != nullptr; at++)
+        {
+            if (*(int*)at != SpriteLimit) continue;
+            // cmp eax or cmp ecx, after adding 120 or 128, then a jump past the piece.
+            BYTE* before = at[-1] == 0x3D ? at - 1 : at[-2] == 0x81 && at[-1] == 0xF9 ? at - 2 : nullptr;
+            if (before == nullptr || (at[4] != 0x73 && (at[4] != 0x0F || at[5] != 0x83))) continue;
+            int turning = *(int*)(before - 4) == 128 ? 1 : 0;
+            if (!turning && before[-1] != 120) continue;
+            if (found[turning] < _countof(g_edgeChecks[0])) g_edgeChecks[turning][found[turning]] = at;
+            found[turning]++;
+        }
+    }
+    Log("Right edge checks for sprites: %d plain and %d turning found, %d and %d expected", found[0], found[1], EdgeChecks[0], EdgeChecks[1]);
+    return found[0] == EdgeChecks[0] && found[1] == EdgeChecks[1];
+}
+
+static bool SetEdgeChecks(bool wide)
+{
+    for (int turning = 0; turning < 2; turning++)
+    {
+        int limit = wide ? 256 + (turning ? 128 : 120) : SpriteLimit;
+        for (int i = 0; i < EdgeChecks[turning]; i++)
+        {
+            BYTE* at = g_edgeChecks[turning][i];
+            DWORD protection;
+            if (!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &protection))
+            {
+                Log("Sprite check at +0x%llX could not be changed (Windows error %lu)", (unsigned long long)(at - g_base), GetLastError());
+                return false;
+            }
+            // Only the lowest byte differs, so the game never sees half a change.
+            int old = *(int*)at;
+            *at = (BYTE)limit;
+            VirtualProtect(at, 1, protection, &protection);
+            FlushInstructionCache(GetCurrentProcess(), at, 1);
+            Log("Sprite check at +0x%llX: limit %d to %d", (unsigned long long)(at - g_base), old, *(int*)at);
+        }
+    }
+    return true;
+}
+
+static bool MoveSpriteEdge(void*)
+{
+    if (SetEdgeChecks(true)) return true;
+    SetEdgeChecks(false);
+    return false;
+}
+
+static bool RestoreSpriteEdge(void*)
+{
+    return SetEdgeChecks(false);
+}
+
 // Levels show or hide layers inside a box: clouds above a certain height, a boss's laser. A box over the
 // whole screen can only end at 255, one column short, and others stop at the sides of the original view,
 // 8 and 248. The wide view takes both out to its own sides.
@@ -976,6 +1048,7 @@ static bool FindGameCode()
     InstallFeature("Level boxes", { Require("layer edges", Field(LayerBoxes, 0x44E, 0x100, 0x180, LayerBoxRight[0]) && Field(LayerBoxes, 0x47B, 0x100, 0x180, LayerBoxRight[1])),
         Require("sprite edges", Field(SpriteBoxes, 0x23A, 0x180, 0x200, SpriteBoxRight[0]) && Field(SpriteBoxes, 0x25A, 0x180, 0x200, SpriteBoxRight[1])),
         Detour(LayerBoxes, &LayerBoxesHook, &g_layerBoxes), Detour(SpriteBoxes, &SpriteBoxesHook, &g_spriteBoxes) });
+    InstallFeature("Sprites at the right edge", { Require("all 18 checks", FindEdgeChecks()), NativeChange{ "column 256 as the limit", true, nullptr, &MoveSpriteEdge, &RestoreSpriteEdge } });
     InstallFeature("DS screens", { Detour(ScreenLayout, &ScreenLayoutHook, &g_screenLayout) });
     g_renderer = (void**)AddressIn(Renderer, 3, sizeof(void*));
     InstallFeature("Menus", { Require("renderer", g_renderer != nullptr), Detour(MenuDraw, &MenuDrawHook, &g_menuDraw) });
