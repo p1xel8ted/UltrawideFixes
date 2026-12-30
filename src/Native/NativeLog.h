@@ -111,9 +111,17 @@ static void LogLocalLoaders()
     }
 }
 
+#ifdef NATIVE_CONFIG_MANAGER
+namespace NativeConfig
+{
+    void Start(HMODULE module, void (*logger)(const char*, ...));
+    bool IsMenuThread();
+}
+#endif
+
 // Call once on the startup thread. Reject an invalid module, but let the fix
 // continue if the log is unavailable.
-static bool StartLog(HMODULE module)
+static bool StartLog(HMODULE module, bool startSettings = true)
 {
     wchar_t path[MAX_PATH];
     DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
@@ -129,5 +137,10 @@ static bool StartLog(HMODULE module)
         g_sessionLog = OpenSecondLog(path);
     }
     if (g_sessionLog) LogLocalLoaders();
+#ifdef NATIVE_CONFIG_MANAGER
+    if (startSettings) NativeConfig::Start(module, Log);
+#else
+    (void)startSettings;
+#endif
     return true;
 }

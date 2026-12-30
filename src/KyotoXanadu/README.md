@@ -4,6 +4,8 @@ Native x64 fix for the Steam demo (Ver. 1.00). It expands the world horizontally
 
 ## Controls
 
+Press **F5** to open the settings window. HUD width, interface width and gameplay FOV update while you play. Changes to the startup logos take effect the next time you start the game.
+
 Hold **Right Ctrl** and press one key. Left Ctrl stays available for dodging and high-speed mode.
 
 | Key | Action |
@@ -21,6 +23,6 @@ The fix checks the game's current key bindings. If a shortcut conflicts, check `
 
 ## Build and install
 
-Run `.\build.ps1` in this folder using PowerShell and the [native build tools](../Native/README.md). Copy the ASI and its MinHook notice from `bin` alongside `kyoto_xanadu.exe`. Copy the INI from this folder on a new install. Keep your existing INI when updating.
+Run `.\build.ps1` in this folder using PowerShell and the [native build tools](../Native/README.md). Copy the ASI and the `Licenses` folder from `bin` alongside `kyoto_xanadu.exe`. Copy the INI from this folder on a new install. Keep your existing INI when updating.
 
 The fix needs an x64 ASI loader. The demo was tested with Ultimate ASI Loader as `dxgi.dll`. Use one loader. Remove `KyotoXanadu.Ultrawide.asi` to disable the fix.

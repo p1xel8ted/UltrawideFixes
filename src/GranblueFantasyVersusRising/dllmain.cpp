@@ -275,7 +275,13 @@ static const DWORD ObjectEntryFlags = 8;
 static const DWORD BeingDestroyed = 0x30000000;
 static Target AppendName = { "name text", "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 20 8B 01 48 8B DA" };
 
+static char g_iniPath[MAX_PATH];
+static volatile HWND g_window;
+#include "LobbyFrameRate.h"
+
 static Target* const Targets[] = {
+    &Lobby::Start, &Lobby::Stop, &Lobby::Update, &Lobby::Limit, &Lobby::SelectRate,
+    &Lobby::Move, &Lobby::Jump, &Lobby::Landing,
     &SaveResult, &DrawScale,
     &FollowEdges, &BattleNetwork, &NetworkMode, &Assist, &AssistEdges, &BattleObjects, &ShotTimer,
     &BattleStateClass, &WidgetPartClass, &SetDrawSize, &WorldUse, &SetWidgetOffset, &AddToScreen,
@@ -330,12 +336,10 @@ static FollowFightersFn g_followFighters;
 static bool g_fillBehind;
 
 static constexpr float MenuAspect = 16.0f / 9.0f;
-static char g_iniPath[MAX_PATH];
 static bool g_skipIntro;
 static volatile LONG g_walkPercent;
 static bool g_extendShots;
 static void (*g_assist)(BYTE*, int);
-static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
 static volatile DWORD g_layoutThread;
@@ -1515,6 +1519,7 @@ static __int64 ViewPointHook(void* player, BYTE* view, int stereo)
 // The picture fills the window now, so the game's own bars stay off.
 static void SideBarsHook(void* viewport)
 {
+    Lobby::Draw();
     if (Wider() != 1.0f) return;
 
     g_sideBars(viewport);
@@ -1974,6 +1979,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
 
         monitor.report(window, Log, L"UnrealWindow");
         ReadWalkSettings();
+        Lobby::ReadSetting();
         Sleep(250);
     }
 }
@@ -2096,6 +2102,7 @@ static bool FindGameCode()
     InstallFeature("Borderless instead of exclusive fullscreen", { Detour(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange) });
 
     World = AddressIn(WorldUse, 3, sizeof(void*));
+    Lobby::Install();
     g_fitHud = InstallFeature("Fight HUD in the window's shape", { Require(ViewPoint), Require(BattleStateClass), Require(WidgetPartClass),
         Require(SetDrawSize), Require(SetWidgetOffset), Require("world address", World != nullptr) });
     g_resizeHud = InstallFeature("Fight HUD detail on resize", { Require("fight HUD fitted", g_fitHud), Require(DrawScale),
@@ -2152,6 +2159,7 @@ static void Install(HMODULE self)
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     Log("Setting SkipIntro: %d", g_skipIntro);
     ReadWalkSettings();
+    Lobby::ReadSetting();
     Log("Setting NativeResolutionSet: %d", GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath));
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);

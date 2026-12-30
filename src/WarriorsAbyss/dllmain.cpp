@@ -1100,6 +1100,9 @@ static void WatchDevice(ID3D11Device** device)
 static HRESULT WINAPI CreateDeviceHook(IDXGIAdapter* adapter, D3D_DRIVER_TYPE type, HMODULE software, UINT flags, const D3D_FEATURE_LEVEL* levels, UINT levelCount, UINT sdk, ID3D11Device** device, D3D_FEATURE_LEVEL* level, ID3D11DeviceContext** context)
 {
     HRESULT result = g_createDevice(adapter, type, software, flags, levels, levelCount, sdk, device, level, context);
+#ifdef NATIVE_CONFIG_MANAGER
+    if (NativeConfig::IsMenuThread()) return result;
+#endif
     NativeGraphics::Attempt attempt(g_deviceStage, result, device);
     if (attempt.usable) WatchDevice(device);
     return result;
@@ -1108,6 +1111,9 @@ static HRESULT WINAPI CreateDeviceHook(IDXGIAdapter* adapter, D3D_DRIVER_TYPE ty
 static HRESULT WINAPI CreateBothHook(IDXGIAdapter* adapter, D3D_DRIVER_TYPE type, HMODULE software, UINT flags, const D3D_FEATURE_LEVEL* levels, UINT levelCount, UINT sdk, const DXGI_SWAP_CHAIN_DESC* screen, IDXGISwapChain** chain, ID3D11Device** device, D3D_FEATURE_LEVEL* level, ID3D11DeviceContext** context)
 {
     HRESULT result = g_createBoth(adapter, type, software, flags, levels, levelCount, sdk, screen, chain, device, level, context);
+#ifdef NATIVE_CONFIG_MANAGER
+    if (NativeConfig::IsMenuThread()) return result;
+#endif
     NativeGraphics::Attempt attempt(g_chainStage, result, device);
     if (attempt.usable) WatchDevice(device);
     return result;

@@ -101,9 +101,310 @@ static void Callbacks()
     assert(timer == 135);
 }
 
+static void CheckAvatarMovement()
+{
+    using namespace Lobby;
+    alignas(void*) BYTE instance[0x48] = {}, player[0x38] = {}, controller[0x260] = {};
+    alignas(void*) BYTE avatar[0x338] = {}, component[0xB08] = {}, remote[0xB08] = {};
+    BYTE* methods[0x7A8 / sizeof(void*)] = {};
+    BYTE* players[] = { player };
+    *(BYTE**)(Lobby::world + 0x180) = instance;
+    *(BYTE***)(instance + 0x38) = players;
+    int& count = *(int*)(instance + 0x40);
+    count = 1;
+    *(BYTE**)(player + 0x30) = controller;
+    *(BYTE**)(controller + 0x258) = avatar;
+    *(BYTE***)avatar = methods;
+    *(BYTE**)(avatar + 0x290) = component;
+    *(BYTE**)(component + 0x158) = avatar;
+    *(BYTE**)(remote + 0x158) = actor;
+    methods[0x7A0 / sizeof(void*)] = Jump.at;
+    assert(LocalAvatar(component, avatar));
+    assert(!LocalAvatar(remote, avatar) && !LocalAvatar(component, actor));
+    assert(!LocalAvatar(component, nullptr));
+
+    static int calls;
+    static float last;
+    move = [](BYTE* self, float dt, int tick, void* task) {
+        assert(tick == 7 && task == self);
+        ++calls;
+        last = dt;
+    };
+    auto unchanged = [](BYTE* self, float dt) {
+        int before = calls;
+        MoveHook(self, dt, 7, self);
+        assert(calls == before + 1 && last == dt);
+    };
+    constexpr float delta = 1.f / 120;
+    int& action = *(int*)(component + 0xB04);
+    avatar[0x330] = 4;
+    applied = -1;
+    unchanged(component, delta);
+    applied = stock;
+    unchanged(component, delta);
+    applied = 120;
+    unchanged(component, 0);
+    *(BYTE**)World = kind;
+    unchanged(component, delta);
+    *(BYTE**)World = Lobby::world;
+    count = 2;
+    unchanged(component, delta);
+    count = 1;
+    methods[0x7A0 / sizeof(void*)] = nullptr;
+    unchanged(component, delta);
+    methods[0x7A0 / sizeof(void*)] = Jump.at;
+
+    // Each motion gets exactly two seconds of simulated time. A remote
+    // avatar ticking between local steps must not reset the local clock.
+    remote[0x178] = 3;
+    for (int fps : { 30, 60, 90, 120, 144, 165, 240, 257 })
+    {
+        applied = fps == 257 ? 0 : fps;
+        const float dt = 1.f / fps;
+        for (int motion = 0; motion < 4; ++motion)
+        {
+            avatar[0x330] = motion == 0 ? 4 : 0;
+            component[0x178] = motion == 1 ? 3 : 1;
+            action = motion >= 2 ? motion - 1 : 0;
+            int steps = 0;
+            for (int i = 0; i < fps * 2; ++i)
+            {
+                int before = calls;
+                MoveHook(component, dt, 7, component);
+                if (calls != before)
+                {
+                    assert(calls == before + 1 && last == 1.f / 30);
+                    ++steps;
+                }
+                assert(i != 0 || steps == 1);
+                unchanged(remote, dt);
+            }
+            assert(steps == 60);
+            avatar[0x330] = 0;
+            component[0x178] = 1;
+            action = 0;
+            int before = calls;
+            MoveHook(component, dt, 7, component);
+            assert(calls == before + 1 && fabs(last - dt) < 0.000001);
+            assert(!air.component);
+            unchanged(component, dt);
+        }
+
+        // A one-frame jump gets an immediate 30 Hz step. Its head start
+        // must be gone once walking resumes, even after repeated jumps.
+        const int walking = (fps + 4) / 5;
+        double simulated = 0, elapsed = 0;
+        for (int jump = 0; jump < 3; ++jump)
+        {
+            for (int i = 0; i <= walking; ++i)
+            {
+                avatar[0x330] = i == 0 ? 4 : 0;
+                int before = calls;
+                MoveHook(component, dt, 7, component);
+                elapsed += dt;
+                if (i == 0) assert(calls == before + 1 && last == 1.f / 30);
+                if (calls != before)
+                {
+                    assert(calls == before + 1 && last > 0);
+                    if (i > 0) assert(last <= dt);
+                    simulated += last;
+                }
+                if (i == walking) assert(calls == before + 1 && last == dt);
+            }
+            assert(!air.component && fabs(simulated - elapsed) < 0.0002);
+        }
+    }
+    // At an uneven render rate, landing can fall on either side of a
+    // movement step. Check both cases over several jumps without a reset.
+    applied = 0;
+    const float gaps[] = { 0.006f, 0.018f, 0.010f, 0.005f, 0.013f };
+    double elapsed = 0, simulated = 0;
+    for (int length = 1; length < 80; ++length)
+    {
+        for (int i = 0; i < length + 10; ++i)
+        {
+            component[0x178] = i < length ? 3 : 1;
+            float dt = gaps[i % _countof(gaps)];
+            int before = calls;
+            MoveHook(component, dt, 7, component);
+            elapsed += dt;
+            if (calls != before)
+            {
+                assert(calls == before + 1 && last > 0);
+                simulated += last;
+            }
+            assert(fabs(simulated - elapsed) < AirClock::step + 0.0002);
+        }
+        assert(!air.component && fabs(simulated - elapsed) < 0.0002);
+    }
+    for (int modeRate : { stock, -1 })
+    {
+        applied = 120;
+        avatar[0x330] = 4;
+        MoveHook(component, delta, 7, component);
+        assert(air.component == component);
+        applied = modeRate;
+        avatar[0x330] = 0;
+        unchanged(component, delta);
+        assert(!air.component);
+    }
+    AirClock clock{};
+    assert(clock.Due(component, delta) && !clock.Due(component, delta));
+    assert(clock.Due(remote, delta)); // A new component starts immediately.
+    assert(clock.Due(remote, 0.5f) && clock.wait >= 0); // No accumulated debt after a hitch.
+    applied = -1;
+    *(BYTE**)(Lobby::world + 0x180) = nullptr;
+}
+
+static void CheckLobby(int offset)
+{
+    using namespace Lobby;
+    alignas(void*) BYTE image[2048] = {};
+    g_base = image;
+    g_imageSize = sizeof(image);
+    BYTE* current = ::world;
+    World = (BYTE*)&current;
+    Target* targets[] = { &Start, &Stop, &Update, &Limit, &SelectRate, &Move, &Jump, &Landing };
+    constexpr int stride = 96;
+    for (int i = 0; i < _countof(targets); ++i)
+    {
+        NativePattern pattern{};
+        assert(!ParsePattern(*targets[i], pattern) && pattern.length <= stride);
+        memcpy(image + offset + stride * i, pattern.bytes, pattern.length);
+    }
+    auto scan = [&](Target& target) {
+        target.matches = 0;
+        CountMatches(target, image, image + sizeof(image));
+    };
+    for (Target* target : targets)
+    {
+        scan(*target);
+        assert(Found(*target));
+    }
+    auto put = [](BYTE* at, DWORD value) { memcpy(at, &value, sizeof(value)); };
+    for (Target* target : { &Start, &Stop })
+    {
+        put(target->at + 3, (DWORD)((image + 2000) - (target->at + 7)));
+        put(target->at + 14, 0x7A8);
+    }
+    put(SelectRate.at + 14, 0x2C8);
+    put(SelectRate.at + 20, 0x7A4);
+    put(SelectRate.at + 36, 0x7A8);
+    assert(Resolve() && (BYTE*)engineSlot == image + 2000);
+    for (Target* target : targets)
+    {
+        BYTE* at = target->at;
+        memcpy(image + 1500, at, stride);
+        scan(*target);
+        assert(target->matches == 2);
+        Lobby::Install(); // The MinHook stubs abort if any hook is attempted.
+        memset(image + 1500, 0, stride);
+        BYTE first = *at;
+        *at = 0;
+        scan(*target);
+        assert(!target->matches);
+        Lobby::Install();
+        *at = first;
+        scan(*target);
+        assert(Resolve());
+    }
+    for (BYTE* operand : { Stop.at + 3, Stop.at + 14, SelectRate.at + 14, SelectRate.at + 20, SelectRate.at + 36 })
+    {
+        *operand ^= 8;
+        assert(!Resolve());
+        *operand ^= 8;
+    }
+    BYTE* select = SelectRate.at;
+    SelectRate.at = Update.at + 0x400;
+    memcpy(SelectRate.at, select, 64);
+    assert(!Resolve());
+    SelectRate.at = select;
+    assert(Resolve());
+
+    // Simulate the lobby callbacks, including the exit shared with another mode.
+    BYTE* methods[0x288 / sizeof(void*)] = {};
+    BYTE* clock[0x2D0 / sizeof(void*)] = {};
+    alignas(void*) BYTE lobby[0x28] = {}, engine[0x800] = {};
+    *(BYTE***)lobby = methods;
+    *(BYTE**)(lobby + 0x20) = ::world;
+    *(BYTE***)engine = clock;
+    *engineSlot = engine;
+    methods[0x278 / sizeof(void*)] = Start.at;
+    clock[0x2C8 / sizeof(void*)] = Limit.at;
+    engine[flags] = useFixed | 0x21;
+    start = [](BYTE*, void*) { *(float*)(*engineSlot + fixed) = 30; };
+    stop = [](BYTE*) { *(float*)(*engineSlot + fixed) = 60; };
+    limit = [](BYTE*, float, bool) { return 75.f; };
+    static int want, calls;
+    update = [](BYTE* self) {
+        ++calls;
+        bool changed = want >= 0 && want != stock;
+        assert((self[flags] & useFixed) == (changed ? 0 : useFixed));
+        assert(LimitHook(self, 0.01f, true) == (changed ? (float)want : 75.f));
+        assert(LimitHook(kind, 0.01f, true) == 75.f);
+        self[flags] ^= 1; // Keep unrelated engine changes made during the update.
+    };
+    auto frame = [&](int rate) {
+        want = rate;
+        int before = calls;
+        BYTE bits = engine[flags];
+        float hz = *(float*)(engine + fixed);
+        UpdateHook(engine);
+        assert(calls == before + 1 && applied == rate);
+        assert(engine[flags] == (bits ^ 1) && *(float*)(engine + fixed) == hz);
+        assert(!timingEngine && LimitHook(engine, 0.01f, true) == 75.f);
+    };
+    setting = 120;
+    StartHook(lobby, nullptr);
+    assert(!owner);
+    frame(-1);
+    methods[0x280 / sizeof(void*)] = Stop.at;
+    StartHook(lobby, nullptr);
+    assert(owner == lobby && Active(engine) && !Active(kind));
+    CheckAvatarMovement();
+    frame(120);
+    for (int rate : { 60, 144, 240, 0, 30, 165 })
+    {
+        setting = rate;
+        frame(rate);
+    }
+    current = kind;
+    frame(-1);
+    current = ::world;
+    engine[flags] &= ~useFixed;
+    assert(!Active(engine));
+    engine[flags] |= useFixed;
+    clock[0x2C8 / sizeof(void*)] = nullptr;
+    frame(-1);
+    clock[0x2C8 / sizeof(void*)] = Limit.at;
+    StopHook(kind);
+    assert(owner == lobby && *(float*)(engine + fixed) == 60);
+    frame(-1);
+    StartHook(lobby, nullptr);
+    frame(165);
+    StopHook(lobby);
+    assert(!owner && !Lobby::world && applied == -1 && *(float*)(engine + fixed) == 60);
+    frame(-1);
+    setting = stock;
+    g_base = World = nullptr;
+    engineSlot = nullptr;
+    for (Target* target : targets)
+    {
+        target->matches = 0;
+        target->at = nullptr;
+    }
+}
+
 int main()
 {
     using namespace WalkArea;
+    assert(Lobby::setting == 30);
+    for (const char* value : { "", "0", "29", "-1", "60fps", "120.5", "1001", "9999999999999999" })
+        assert(Lobby::Parse(value) == 30);
+    assert(Lobby::Parse("Unlimited") == 0 && Lobby::Parse("unlimited") == 0);
+    assert(Lobby::Parse("30") == 30 && Lobby::Parse("120") == 120 && Lobby::Parse("1000") == 1000);
+    CheckLobby(32);
+    CheckLobby(211);
     CheckNetworkCall(32);
     CheckNetworkCall(205);
     Callbacks();
