@@ -3,6 +3,27 @@
 
 namespace NativeGraphics
 {
+    // Only replace a single active viewport. A false adjustment leaves the set intact.
+    template<class Viewport, class Context, class Adjust, class Draw>
+    inline void DrawWithViewport(Context* context, Adjust adjust, Draw draw)
+    {
+        Viewport original;
+        UINT count = 1;
+        context->RSGetViewports(&count, &original);
+        if (count == 1)
+        {
+            Viewport temporary = original;
+            if (adjust(temporary))
+            {
+                context->RSSetViewports(1, &temporary);
+                draw();
+                context->RSSetViewports(1, &original);
+                return;
+            }
+        }
+        draw();
+    }
+
     // A success and a failure can have the same facility and low 16 bits.
     inline const char* failureName(HRESULT result)
     {

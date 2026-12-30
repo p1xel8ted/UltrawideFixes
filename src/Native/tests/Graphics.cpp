@@ -18,9 +18,48 @@ static void Check(NativeGraphics::Stage& stage, HRESULT result, bool supply = tr
     assert(GetLastError() == 1234);
 }
 
+static void CheckViewport(UINT active, bool adjust)
+{
+    struct Recorder
+    {
+        UINT count;
+        int current, writes;
+        void RSGetViewports(UINT* capacity, int* value)
+        {
+            assert(*capacity == 1);
+            *capacity = count;
+            if (count) *value = current;
+        }
+        void RSSetViewports(UINT size, const int* value)
+        {
+            assert(size == 1 && count == 1);
+            current = *value;
+            ++writes;
+        }
+    } recorder{ active, 17, 0 };
+
+    const bool changed = active == 1 && adjust;
+    int draws = 0;
+    NativeGraphics::DrawWithViewport<int>(&recorder, [&](int& value) {
+        assert(active == 1 && value == 17);
+        value = 42;
+        return adjust;
+    }, [&] {
+        ++draws;
+        assert(recorder.current == (changed ? 42 : 17));
+        assert(recorder.writes == (changed ? 1 : 0));
+    });
+    assert(draws == 1 && recorder.current == 17 && recorder.writes == (changed ? 2 : 0));
+}
+
 int main()
 {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    CheckViewport(1, true);
+    CheckViewport(1, false);
+    CheckViewport(0, true);
+    CheckViewport(2, true);
+    puts("Native viewport: one draw and restore, declined, empty and multiple viewports unchanged: PASS");
     assert(!StartLog(nullptr));
     NativeGraphics::Stage device("Device"), context("Context");
     Check(device, DXGI_ERROR_UNSUPPORTED); // No log available yet.

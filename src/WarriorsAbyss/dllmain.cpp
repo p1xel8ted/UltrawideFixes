@@ -1026,34 +1026,37 @@ static bool IsGlow(ID3D11DeviceContext* context)
     return pictureSize.Width == GlowPictureWidth && pictureSize.Height == GlowPictureHeight;
 }
 
-static void STDMETHODCALLTYPE DrawListedHook(ID3D11DeviceContext* context, UINT count, UINT start, INT base)
+static bool WidenGlow(D3D11_VIEWPORT& area)
 {
-    if ((count == GlowEdgeCorners || count == GlowMiddleCorners) && IsGlow(context))
-    {
-        D3D11_VIEWPORT area;
-        UINT areas = 1;
-        context->RSGetViewports(&areas, &area);
-        float widen = areas == 1 && area.Height > 0 ? area.Width / area.Height / GlowReach : 0;
-        if (widen > 1.0f)
-        {
-            static bool logged;
-            if (!logged)
-            {
-                logged = true;
-                Log("Low health glow widened %.2f times to reach the screen edges", widen);
-            }
+    float widen = area.Height > 0 ? area.Width / area.Height / GlowReach : 0;
+    if (!(widen > 1.0f)) return false;
 
-            D3D11_VIEWPORT wide = area;
-            wide.Width = area.Width * widen;
-            wide.TopLeftX = area.TopLeftX - (wide.Width - area.Width) / 2;
-            context->RSSetViewports(1, &wide);
-            g_drawListed(context, count, start, base);
-            context->RSSetViewports(1, &area);
-            return;
-        }
+    static bool logged;
+    if (!logged)
+    {
+        logged = true;
+        Log("Low health glow widened %.2f times to reach the screen edges", widen);
     }
 
-    g_drawListed(context, count, start, base);
+    float width = area.Width * widen;
+    area.TopLeftX -= (width - area.Width) / 2;
+    area.Width = width;
+    return true;
+}
+
+template<class Context, class Match, class Draw>
+static inline void DrawListed(Context* context, UINT count, UINT start, INT base, Match match, Draw& draw)
+{
+    auto forwardDraw = [&] { draw(context, count, start, base); };
+    if ((count == GlowEdgeCorners || count == GlowMiddleCorners) && match(context))
+        NativeGraphics::DrawWithViewport<D3D11_VIEWPORT>(context, WidenGlow, forwardDraw);
+    else
+        forwardDraw();
+}
+
+static void STDMETHODCALLTYPE DrawListedHook(ID3D11DeviceContext* context, UINT count, UINT start, INT base)
+{
+    DrawListed(context, count, start, base, IsGlow, g_drawListed);
 }
 
 // The game draws its scene through extra contexts it asks for at start-up. They share one list of

@@ -2,6 +2,7 @@
 // Scan only the synthetic image below. Never load the game or install hooks.
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <fstream>
 #include <new>
 #include <string>
@@ -452,6 +453,77 @@ static void CheckGraphics(bool logging)
     assert(VirtualFree(draws, 0, MEM_RELEASE));
 }
 
+struct GlowRecorder
+{
+    UINT active;
+    D3D11_VIEWPORT areas[2];
+    D3D11_VIEWPORT writes[2];
+    UINT sets;
+
+    void RSGetViewports(UINT* capacity, D3D11_VIEWPORT* area)
+    {
+        assert(*capacity == 1);
+        *area = areas[0];
+        *capacity = active;
+    }
+
+    void RSSetViewports(UINT size, const D3D11_VIEWPORT* area)
+    {
+        assert(size == 1 && active == 1 && sets < 2);
+        writes[sets++] = areas[0] = *area;
+    }
+
+    void CheckDraw(UINT count, bool glow, float width = 0, float x = 0)
+    {
+        D3D11_VIEWPORT before[2];
+        memcpy(before, areas, sizeof(areas));
+        sets = 0;
+        int draws = 0;
+        auto record = [&](GlowRecorder* context, UINT indices, UINT start, INT base) {
+            ++draws;
+            assert(context == this && indices == count && start == 37 && base == -9);
+            if (width)
+            {
+                assert(sets == 1);
+                const auto& seen = areas[0];
+                assert(memcmp(&seen, &writes[0], sizeof(seen)) == 0);
+                assert(std::fabs(seen.Width - width) < 0.001f && std::fabs(seen.TopLeftX - x) < 0.001f);
+                assert(seen.Height == before[0].Height && seen.TopLeftY == before[0].TopLeftY);
+                assert(seen.MinDepth == before[0].MinDepth && seen.MaxDepth == before[0].MaxDepth);
+            }
+            else
+            {
+                assert(!sets && memcmp(before, areas, sizeof(areas)) == 0);
+            }
+        };
+        DrawListed(this, count, 37, -9, [glow](GlowRecorder*) { return glow; }, record);
+        assert(draws == 1 && sets == (width ? 2 : 0));
+        assert(memcmp(before, areas, sizeof(areas)) == 0);
+        if (width) assert(memcmp(&writes[1], before, sizeof(before[0])) == 0);
+    }
+};
+
+static void CheckGlow()
+{
+    GlowRecorder scene{ 1, { { 10, 21, 3200, 1000, 0.125f, 0.875f } } };
+    scene.CheckDraw(56, true, 4096, -438);
+    scene.CheckDraw(12, true);
+    puts("Warriors glow normal: x=10 width=3200 -> one draw at x=-438 width=4096 -> restored for next draw: PASS");
+
+    scene.CheckDraw(56, false);
+    scene.areas[0].Height = 0;
+    scene.CheckDraw(8, true);
+    scene.areas[0].Height = 1000;
+    scene.active = 2;
+    scene.areas[1] = { 17, 33, 640, 480, 0.25f, 0.75f };
+    scene.CheckDraw(56, true);
+    GlowRecorder fresh{ 1, { { 20, 41, 1920, 1080, 0.2f, 0.9f } } };
+    fresh.CheckDraw(8, true);
+    fresh.areas[0].Width = 3240;
+    fresh.CheckDraw(8, true, 3888, -304);
+    puts("Warriors glow adverse: non-glow, zero height, two viewports and new 16:9 context forwarded once without writes; fresh 3240 -> 3888 at x=-304 and restored: PASS");
+}
+
 int main()
 {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -484,4 +556,5 @@ int main()
     CheckDisplay();
     CheckGraphics(false);
     CheckGraphics(true);
+    CheckGlow();
 }
