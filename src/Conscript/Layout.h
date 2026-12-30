@@ -124,24 +124,54 @@ static void RepeatSides(double centre, double width, double left, double right, 
     }
 }
 
-// The outer thirds of each 480-wide sheet contain its binding, folds and shadows.
-// Fit an odd number of mirrored strips between the two ends so the grain meets
-// on both sides. Coordinates are in art pixels, before the game's own scale.
+// Only repeat plain material. With two samples, leave the binding between
+// them in the middle. Coordinates are in the original 480-pixel sheet.
+struct Sample { int left, right; };
+
 template <class Draw>
-static bool PaperStrips(double extra, Draw draw)
+static bool PaperStrips(double extra, Draw draw, Sample first = { 160, 320 }, Sample second = {}, double shift = 0)
 {
-    if (!(extra > 0 && extra <= 65536)) return false;
-    int pairs = (int)std::ceil(extra / 320);
-    double strip = extra / (2 * pairs);
-    double start = 240 - strip / 2, end = 240 + strip / 2;
-    draw(0, end, 0, 1);
-    for (int i = 1; i < 2 * pairs; ++i)
+    if (!(extra > 0 && extra <= 65536 && shift >= 0 && shift <= 480) ||
+        first.left < 0 || first.left >= first.right || first.right > 480 ||
+        (second.right && (first.right > second.left || second.left >= second.right || second.right > 480))) return false;
+    // A storage box pushes the central plate to the right. Keep the
+    // original right edge off screen if it already reaches past the client.
+    double add = second.right ? extra / 2 + shift : extra;
+    double from = 0, offset = 0;
+    for (Sample area : { first, second })
     {
-        bool mirror = (i & 1) != 0;
-        draw(start, strip, end + (mirror ? i : i - 1) * strip, mirror ? -1 : 1);
+        if (!area.right || add <= 0) break;
+        int pairs = (int)std::ceil(add / (2 * (area.right - area.left)));
+        double strip = add / (2 * pairs);
+        double start = (area.left + area.right - strip) / 2, end = start + strip;
+        draw(from, end - from, offset + from, 1);
+        for (int i = 1; i < 2 * pairs; ++i)
+        {
+            bool mirror = (i & 1) != 0;
+            draw(start, strip, offset + end + (mirror ? i : i - 1) * strip, mirror ? -1 : 1);
+        }
+        from = start;
+        offset += add;
+        add = extra - offset;
     }
-    draw(start, 480 - start, extra + start, 1);
+    draw(from, 480 - from, offset + from, 1);
     return true;
+}
+
+// The grid is vignetted at both ends. Cut between grid lines and fold
+// the middle five cells outwards, starting at the edge of the map.
+template <class Draw>
+static void MapStrips(double margin, Draw draw)
+{
+    if (!(margin > 0 && margin <= 65536)) return;
+    constexpr int start = 77, end = 279, width = end - start;
+    for (int i = 0; i * width < margin; ++i)
+    {
+        double at = i * width;
+        double count = std::fmin(width, margin - at);
+        bool flip = (i & 1) != 0;
+        draw(flip ? end - count : start, count, flip ? at + count : at, flip ? -1 : 1);
+    }
 }
 
 // The game's resolutions by the number it saves.

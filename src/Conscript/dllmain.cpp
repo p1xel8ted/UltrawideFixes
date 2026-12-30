@@ -49,7 +49,8 @@ static double g_clientWidth, g_clientHeight;
 static double g_screenWidth, g_screenHeight;
 static Layout g_layout;
 static Placement g_place;
-static bool g_fittingPage;
+static bool g_fittingPage, g_pauseDrawn;
+static Section g_pauseCalls;
 static bool g_drawing;
 static bool g_inPicture, g_extendTitle, g_titleDrawn;
 static Target t_mainMenu;
@@ -377,7 +378,7 @@ static void BloodDraw(void* self, void* other)
 static EventFn o_blackBorders;
 static void BlackBorders(void* self, void* other)
 {
-    if (!g_layout.changed) o_blackBorders(self, other);
+    if (!g_layout.changed && !g_fittingPage) o_blackBorders(self, other);
 }
 
 // Cover overflow from the paper pages when there is no title scene behind them.
@@ -396,16 +397,17 @@ static void DrawSides(void* self, void* other)
     }
 }
 
-// Only replace the paper, before the game draws slots, text and controls.
-// Both pages flip the top shadow vertically to darken the footer.
+// Match the artwork as well as the compiled page event. Other sprites in
+// the same event include the text, selection boxes and photographs.
 struct PaperLayer
 {
     const char* name;
-    BYTE* after;
-    RValue sprite;
-    bool checked, valid;
+    Sample first = { 160, 320 }, second = {};
+    int height = 300, originY = 150, storageShift = 0;
+    RValue sprite{};
+    bool checked = false, valid = false;
 
-    bool Matches(void* self, int id, int height)
+    bool Matches(void* self, int id)
     {
         if (!checked)
         {
@@ -417,39 +419,111 @@ struct PaperLayer
     }
 };
 
-static PaperLayer g_load{ "spr_load_bg" }, g_options{ "spr_options_background" }, g_shadow{ "spr_map_overlay" };
-static BYTE *g_loadFooter, *g_optionsFooter;
+struct PaperPage
+{
+    const char* event;
+    Target background;
+    PaperLayer layers[10];
+    bool notebook = false;
+    Section calls;
+};
+
+// The two empty samples on a shadow mean its opacity varies vertically,
+// so it can scale across.
+static PaperPage g_pages[] = {
+    { "gml_Object_obj_save_file_control_Draw_64",
+      { "Load paper", "F3 0F 11 54 24 28 F3 0F 11 64 24 20 0F 57 D2 49 8B CD E8 ?? ?? ?? ??" },
+      { { "spr_load_bg" }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_options_control_Draw_64",
+      { "Options paper", "F3 0F 11 64 24 20 F3 44 0F 10 15 ?? ?? ?? ?? 41 0F 28 D2 49 8B CC E8 ?? ?? ?? ??" },
+      { { "spr_options_background" }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_results_control_Draw_64",
+      { "Records paper", "F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D3 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_ranking_bg" } } },
+    { "gml_Object_obj_challenge_control_Draw_64",
+      { "Challenges board", "F3 0F 11 64 24 20 F3 44 0F 10 2D ?? ?? ?? ?? 41 0F 28 D5 49 8B CE E8 ?? ?? ?? ??" },
+      { { "spr_challenge_screen" } } },
+    { "gml_Object_obj_param_control_Draw_64",
+      { "New game paper", "F3 44 0F 11 5C 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D6 49 8B CD E8 ?? ?? ?? ??" },
+      { { "spr_gameDifficulty" }, { "spr_gameDifficulty_DLC" }, { "spr_gameParameters" }, { "spr_gameParameters_DLC" },
+        { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_pause_control_Draw_64",
+      { "Pause notebook", "F3 0F 11 64 24 20 F3 44 0F 10 25 ?? ?? ?? ?? 41 0F 28 D4 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_pause_bg", { 60, 188 }, { 292, 420 } } }, true },
+    { "gml_Object_obj_costumeSelect_control_Draw_64",
+      { "Costumes", "F3 0F 11 64 24 20 F3 44 0F 10 2D ?? ?? ?? ?? 41 0F 28 D5 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_costumeSelect_bg", { 48, 176 }, { 288, 416 } } } },
+    { "gml_Object_obj_inv_control_Draw_64",
+      { "Inventory cloth", "45 0F 57 ED F3 44 0F 11 6C 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D4 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_inv_bg_english" }, { "spr_inv_bg_french" }, { "spr_inv_bg_german" }, { "spr_inv_bg_khaki" },
+        { "spr_inv_bg_gold", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
+        { "spr_inv_bg_silver", { 100, 124 }, { 356, 388 }, 300, 150, 114 },
+        { "spr_inv_bg_patriot", { 4, 44 }, { 404, 476 } }, { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 },
+        { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_itembox_shadows_Draw_64",
+      { "Storage shadow", "F3 0F 11 64 24 20 F3 44 0F 10 15 ?? ?? ?? ?? 41 0F 28 D2 48 8B CE E8 ?? ?? ?? ??" },
+      { { "spr_itembox_shadows", {}, {}, 95, 0 }, { "spr_inv_beltbuckle", { 144, 336 }, {}, 26, 13 } } },
+    { "gml_Object_obj_notes_control_Draw_64",
+      { "Files paper", "45 0F 57 E4 F3 44 0F 11 64 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 41 0F 28 D3 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_notes_bg", { 126, 326 } }, { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_notes_viewControl_Draw_64",
+      { "Document paper", "F3 0F 11 64 24 28 F3 0F 11 6C 24 20 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ??" },
+      { { "spr_notes_view" } } },
+    { "gml_Object_obj_trade_control_Draw_64",
+      { "Trade paper", "F3 0F 11 64 24 20 F2 0F 5A DE 41 0F 28 D3 F2 48 0F 2C D0 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ??" },
+      { { "spr_trade_bg", { 72, 200 }, { 288, 416 } }, { "spr_sell_bg", { 60, 125 }, { 310, 400 } },
+        { "spr_map_overlay", {}, {}, 270, 0 } } },
+    { "gml_Object_obj_upgrade_control_Draw_64",
+      { "Upgrade paper", "F3 0F 11 7C 24 20 0F 28 DE 41 0F 28 D5 4C 8B BD ?? ?? ?? ?? 49 8B CF E8 ?? ?? ?? ??" },
+      { { "spr_upgrade_bg" }, { "spr_upgrade_bottom", { 48, 176 }, { 288, 416 }, 107, 107 },
+        { "spr_map_overlay", {}, {}, 270, 0 } } }
+};
+
+static PaperLayer* PageLayer(void* self, ULONG_PTR caller, int id)
+{
+    for (PaperPage& page : g_pages)
+    {
+        if (!page.calls.Contains(caller)) continue;
+        for (PaperLayer& layer : page.layers)
+        {
+            if (!layer.name) break;
+            if (layer.Matches(self, id)) return &layer;
+        }
+        break;
+    }
+    return nullptr;
+}
+
 using SpriteFn = void (*)(void*, int, float, float, float, float, float, float, int, float);
 static SpriteFn o_sprite;
 static void PageSprite(void* self, int id, float frame, float x, float y, float xs, float ys, float angle, int tint, float alpha)
 {
-    void* caller = _ReturnAddress();
-    PaperLayer* layer = caller == g_load.after ? &g_load : caller == g_options.after ? &g_options :
-        caller == g_shadow.after || caller == g_loadFooter || caller == g_optionsFooter ? &g_shadow : nullptr;
-    if (layer && g_layout.changed && g_place.side > 0 && angle == 0 && xs != 0 && ys != 0 &&
-        std::isfinite(xs) && std::isfinite(ys) &&
-        std::fabs(x - g_layout.menu / 2) < 1 && layer->Matches(self, id, layer == &g_shadow ? 270 : 300))
+    ULONG_PTR caller = (ULONG_PTR)_ReturnAddress();
+    if (g_pauseCalls.Contains(caller)) g_pauseDrawn = true;
+    if ((g_layout.changed || g_fittingPage) && g_place.side > 0 && angle == 0 && xs != 0 && ys != 0 &&
+        std::isfinite(xs) && std::isfinite(ys))
     {
-        RValue title{};
-        ((ScriptFn)t_mainMenu.at)(self, self, &title, 0, nullptr);
-        if (Number(&title) > 0)
+        PaperLayer* layer = PageLayer(self, caller, id);
+        double dx = x - g_layout.menu / 2;
+        double shift = layer && std::fabs(dx) >= 1 ? layer->storageShift : 0;
+        if (layer && std::fabs(dx - shift * xs) < 1)
         {
             double extra = (g_place.right + g_place.side - g_layout.menu) / g_layout.scale;
-            // The categories page turns the sheet over. Preserve the direction
-            // and account for the spare pixel on one side of odd window sizes.
+            // Categories turns the sheet over. Keep the spare pixel on the
+            // correct side of the page when the client has an odd width.
             double margin = xs > 0 ? g_place.side : g_place.right - g_layout.menu;
-            double origin = x - (240 + margin / g_layout.scale) * xs;
-            if (layer == &g_shadow)
+            double origin = x - (240 + shift + margin / g_layout.scale) * xs;
+            if (!layer->first.right)
             {
                 double span = (480 + extra) * xs;
                 x = (float)(origin + span / 2);
                 xs = (float)(span / 480);
             }
             else if (PaperStrips(extra, [&](double source, double width, double dest, int direction) {
-                RValue result{}, args[] = { layer->sprite, { 0 }, { source }, { 0 }, { width }, { 300 },
-                    { origin + dest * xs }, { y - 150.0 * ys }, { direction * xs }, { ys }, { (double)(tint & 0xFFFFFF) }, { alpha } };
+                RValue result{}, args[] = { layer->sprite, { 0 }, { source }, { 0 }, { width }, { (double)layer->height },
+                    { origin + dest * xs }, { y - layer->originY * ys }, { direction * xs }, { ys }, { (double)(tint & 0xFFFFFF) }, { alpha } };
                 b_spritePart.Fn()(&result, self, self, _countof(args), args);
-            })) return;
+            }, layer->first, layer->second, shift)) return;
         }
     }
     o_sprite(self, id, frame, x, y, xs, ys, angle, tint, alpha);
@@ -468,10 +542,31 @@ static void SavePage(void* self, void* other)
     o_savePage(self, other);
 }
 
-// The map paper is larger than the page, so its sides go on top once everything is drawn.
+// Cover stray markers outside the movable sheet with the game's blank
+// grid. Draw it last so we never repeat labels, paths or the floor switch.
 static void MapEnd(void* self, void* other)
 {
-    DrawSides(self, other);
+    if ((g_layout.changed || g_fittingPage) && g_place.side > 0)
+    {
+        static RValue grid{};
+        static const bool found = FindSprite(self, other, "spr_map_bg", 480, 300, grid);
+        if (found)
+        {
+            double scale = g_layout.scale;
+            for (int side : { -1, 1 })
+            {
+                double edge = side < 0 ? 0 : g_layout.menu;
+                double margin = side < 0 ? g_place.side : g_place.right - edge;
+                MapStrips(margin / scale, [&](double source, double width, double dest, int direction) {
+                    RValue result{}, args[] = { grid, { 0 }, { source }, { 0 }, { width }, { 300 },
+                        { edge + side * dest * scale }, { g_layout.height / 2 - 150 * scale },
+                        { side * direction * scale }, { scale }, { 0xFFFFFF }, { 1 } };
+                    b_spritePart.Fn()(&result, self, other, _countof(args), args);
+                });
+            }
+        }
+        else DrawSides(self, other);
+    }
     o_mapEnd(self, other);
 }
 
@@ -758,12 +853,12 @@ static void Step(void* self, void* other)
         g_clientHeight = height;
         ReadMonitor(g_screenWidth, g_screenHeight);
         Layout next = DisplayLayout(g_presetWidth, g_presetHeight, width, height, g_screenWidth, g_screenHeight, g_hudChoice);
-        // Examine, Assign and the inventory cursor cache positions when opened.
+        // Pause rows, Examine, Assign and the inventory cursor cache positions when opened.
         // Fit the whole page until it closes if a resize would move its controls.
         if (g_layout.height > 0 && (next.height != g_layout.height || next.menu != g_layout.menu) &&
-            v_inventory && GlobalNumber(v_inventory) > 0)
+            (g_pauseDrawn || (v_inventory && GlobalNumber(v_inventory) > 0)))
         {
-            if (!g_fittingPage) Log("Fitting the open inventory until it closes.");
+            if (!g_fittingPage) Log("Fitting the open %s until it closes.", g_pauseDrawn ? "notebook" : "inventory");
             g_fittingPage = true;
         }
         else if (g_fittingPage || !(next == g_layout) || !(g_presetWidth > 0))
@@ -778,6 +873,7 @@ static void Step(void* self, void* other)
         if (resized) PlaceInterface(self, other);
         ReportDisplay();
     }
+    g_pauseDrawn = false;
     o_step(self, other);
 }
 
@@ -861,22 +957,25 @@ static bool Install()
         Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
         Require(b_drawSprite.AsTarget()),
         Detour(Gml("gml_Object_obj_mainMenu_control_Draw_64"), &TitleMenu, &o_titleMenu) });
-    Target options = Gml("gml_Object_obj_options_control_Draw_64"), saves = Gml("gml_Object_obj_save_file_control_Draw_64");
-    g_load.after = PageDraw(saves, { "Load paper", "45 0F 57 DB F3 44 0F 11 5C 24 38 F3 0F 11 4C 24 30 F3 0F 11 54 24 28 F3 0F 11 64 24 20 0F 57 D2 49 8B CD E8 ?? ?? ?? ??" }, sprite);
-    g_options.after = PageDraw(options, { "Options paper", "F3 0F 11 64 24 20 F3 44 0F 10 15 ?? ?? ?? ?? 41 0F 28 D2 49 8B CC E8 ?? ?? ?? ??" }, sprite);
-    g_shadow.after = PageDraw(options, { "Options shadow", "F3 0F 11 54 24 28 F3 44 0F 11 64 24 20 41 0F 28 D2 49 8B CC E8 ?? ?? ?? ??" }, sprite);
-    g_loadFooter = PageDraw(saves, { "Load footer", "F3 44 0F 11 44 24 28 F3 0F 11 7C 24 20 0F 28 DE 41 0F 28 D6 49 8B CD E8 ?? ?? ?? ??" }, sprite);
-    g_optionsFooter = PageDraw(options, { "Options footer", "F3 44 0F 11 44 24 28 F3 0F 11 7C 24 20 0F 28 DE 41 0F 28 D5 49 8B CC E8 ?? ?? ?? ??" }, sprite);
-    if (!g_load.after || !g_loadFooter) g_load.after = g_loadFooter = nullptr;
-    if (!g_options.after || !g_shadow.after || !g_optionsFooter) g_options.after = g_shadow.after = g_optionsFooter = nullptr;
+    bool paper = false;
+    for (PaperPage& page : g_pages)
+    {
+        page.calls = PageDraw(Gml(page.event), page.background, sprite);
+        if (page.notebook) g_pauseCalls = page.calls;
+        if (page.calls.size) paper = true;
+        else Log("Skipping %s. Could not verify its background draw.", page.event);
+    }
     InstallFeature("Menu paper", {
-        Require(t_mainMenu), Require("verified page drawing", g_load.after || g_options.after),
+        Require("verified page drawing", paper),
         Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
         Require(b_spritePart.AsTarget()), Detour(sprite, &PageSprite, &o_sprite) });
     InstallFeature("Page sides", {
         Require(b_rectangleColour.AsTarget()),
-        Detour(options, &OptionsPage, &o_optionsPage),
-        Detour(saves, &SavePage, &o_savePage),
+        Detour(Gml("gml_Object_obj_options_control_Draw_64"), &OptionsPage, &o_optionsPage),
+        Detour(Gml("gml_Object_obj_save_file_control_Draw_64"), &SavePage, &o_savePage) });
+    InstallFeature("Map backing", {
+        Require(b_rectangleColour.AsTarget()), Require(b_spritePart.AsTarget()),
+        Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
         Detour(Gml("gml_Object_obj_map_control_Draw_75"), &MapEnd, &o_mapEnd) });
     InstallFeature("First launch resolution", {
         Require("resolution setting", v_resolution && v_savedResolution), Require(t_saveOptions),
