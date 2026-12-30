@@ -4,6 +4,7 @@ extends Node
 const VERSION: String = "0.1.0"
 const BASE: Vector2 = Vector2(640, 360)
 const CONFIG: String = "user://UltrawideFix.cfg"
+const LOG: String = "user://UltrawideFix.log"
 const DISPLAY: String = "01. Display"
 const GENERAL: String = "02. General"
 const INTERNAL: String = "99. Internal"
@@ -77,7 +78,7 @@ class Placement extends "res://globals/wide_screen.gd":
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_priority = 1000
-	log_file = FileAccess.open("user://UltrawideFix.log", FileAccess.WRITE)
+	log_file = _open_log()
 	config.load(CONFIG)
 	var choice: String = str(config.get_value(DISPLAY, HUD, "Auto"))
 	config.set_value(DISPLAY, HUD, choice if ASPECTS.has(choice) else "Auto")
@@ -100,6 +101,14 @@ func _ready() -> void:
 	get_tree().node_added.connect(_added)
 	get_tree().process_frame.connect(_frame)
 	RenderingServer.frame_pre_draw.connect(_repeat_backdrops)
+
+# Keeps the last launch's log as .bak. If something else has the log open, this launch gets its own file.
+func _open_log() -> FileAccess:
+	if FileAccess.file_exists(LOG):
+		if FileAccess.open(LOG, FileAccess.READ_WRITE) == null:
+			return FileAccess.open("user://UltrawideFix-2.log", FileAccess.WRITE)
+		DirAccess.copy_absolute(LOG, LOG + ".bak")
+	return FileAccess.open(LOG, FileAccess.WRITE)
 
 func say(text: String) -> void:
 	if log_file:

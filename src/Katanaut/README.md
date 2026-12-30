@@ -11,7 +11,7 @@ The view follows the window at any shape. It shows more to the sides on wide scr
 
 If you have bound Ctrl, U or L to something in the game, the fix picks another key. The log lists the ones in use. VSync in the game's settings still applies and can hold the frame rate below the limit.
 
-The logos after the loading bar are skipped. To see them, close the game and set `"Skip Intro"=false` in `%APPDATA%\Katanaut\UltrawideFix.cfg`. The log, `UltrawideFix.log`, is in the same folder.
+The logos after the loading bar are skipped. To see them, close the game and set `"Skip Intro"=false` in `%APPDATA%\Katanaut\UltrawideFix.cfg`. The log, `UltrawideFix.log`, is in the same folder, with the one from the launch before as `UltrawideFix.log.bak`. If another program has the log open, the fix writes to `UltrawideFix-2.log` instead.
 
 Rooms were built for 16:9, so you will see empty space past the edges of some of them.
 
