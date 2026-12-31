@@ -18,6 +18,25 @@ def movement(modes, details, shortcut=""):
     }
 
 
+def smoothing(limits):
+    return {
+        "visualinterpolation": (
+            "Smooth motion in local fights",
+            "Smooths motion above 60 FPS in offline Training, Versus and Arcade. Adds up to 17 ms of "
+            "visual delay. Turn off to restore the game's frame limit and VSync.",
+            "Extra frames blend the last two positions. At 60 updates per second, the picture can trail "
+            f"the fight by one update (16.7 ms). {limits} "
+            "Sustained drops below 60 FPS can slow the fight.",
+        ),
+        "battlefps": (
+            "Battle frame limit",
+            "Sets the frame limit during smoothing. Enter 61 to 500 FPS or Unlimited.",
+            "An invalid limit turns smoothing off.",
+        ),
+        "battlevsync": VSYNC,
+    }
+
+
 HELP = {
     "MVCI": {
         "monitorresolution": (
@@ -37,20 +56,7 @@ HELP = {
             "angles keep the usual limits. Attacks still have the same reach. Reducing the space can "
             "move fighters closer immediately.",
         ),
-        "visualinterpolation": (
-            "Smooth motion in local fights",
-            "Smooths motion above 60 FPS in offline Training, Versus and Arcade. Adds up to 17 ms of "
-            "visual delay. Turn off to restore the game's frame limit and VSync.",
-            "Extra frames blend the last two positions. At 60 updates per second, the picture can trail "
-            "the fight by one update (16.7 ms). Fight Request must be off. Flashes can still jump. "
-            "Sustained drops below 60 FPS can slow the fight.",
-        ),
-        "battlefps": (
-            "Battle frame limit",
-            "Sets the frame limit during smoothing. Enter 61 to 500 FPS or Unlimited.",
-            "An invalid limit turns smoothing off.",
-        ),
-        "battlevsync": VSYNC,
+        **smoothing("Fight Request must be off. Flashes can still jump."),
     },
     "Lion": movement(
         "local fights in disconnected tournament mode",
@@ -58,7 +64,12 @@ HELP = {
         "spectating and replays keep the original limits.", "F7",
     ),
     "GranblueFantasyVersusRising": {
-        "skipintro": startup("the autosave notice and logos"),
+        "enableconsole": console(
+            "Only in offline Training, Versus, Arcade and Survival. Removed everywhere else. "
+            "The fight still reacts to the keys you type."
+        ),
+        "disablechromaticaberration": FRINGE,
+        "disablevignette": VIGNETTE,
         "lobbyfps": (
             "Public lobby frame limit",
             "Enter a whole number from 30 to 1000 frames per second, or Unlimited for no cap. "
@@ -71,6 +82,11 @@ HELP = {
             "Also works in Survival. Online matches, replays, Story, tutorials and challenges keep "
             "the original limits. Some shots travel farther and assists can start farther away. "
             "Other attacks may fall short.",
+        ),
+        **smoothing(
+            "Also works in Survival. Online matches, replays, Story, tutorials and challenges keep "
+            "the usual 60 FPS. "
+            "Flashes can still jump."
         ),
     },
     "GuiltyGearStrive": {

@@ -136,6 +136,10 @@ static DWORD WalkRight;
 // Tells which mode is being played. The start of it has a copy elsewhere, so it is found by its end.
 static Target GameMode = { "game mode", "48 85 DB 74 0D 0F B6 83 ? ? ? ? 48 83 C4 20 5B C3 B8 1C 00 00 00" };
 static const DWORD GameModeStart = 0x6B;
+// Training on your own in a lobby plays as ordinary Training. Only this flag tells them apart.
+static Target LobbyTraining = { "training from a lobby", "E8 ? ? ? ? 0F B6 80 D1 09 00 00 48 83 C4 28 C3" };
+static DWORD TrainingFromLobby;
+static const DWORD WorldGameInstance = 0x180;
 
 
 static Target SetWidgetOffset = { "widget offset", "48 89 91 90 00 00 00 E9 ? ? ? ? CC CC CC CC 89 91 24 01 00 00" };
@@ -277,6 +281,9 @@ static Target AppendName = { "name text", "48 89 5C 24 18 48 89 74 24 20 57 48 8
 
 static char g_iniPath[MAX_PATH];
 static volatile HWND g_window;
+#include "EngineObjects.h"
+#include "PostProcessing.h"
+#include "BattleInterpolation.h"
 #include "LobbyFrameRate.h"
 
 static Target* const Targets[] = {
@@ -290,7 +297,12 @@ static Target* const Targets[] = {
     &ViewPoint, &SideBars, &Projection, &MenuLayout, &ColourFill, &CutsceneBars, &ResolutionChange,
     &ResolutionList, &ReadModes, &GrowCall, &FreeMemory, &ApplyDisplay, &ApplyLoaded, &SavedFields,
     &SaveSettings, &SettingsUse, &BootStep, &NoticeCall, &TitleStart,
-    &KeepInView, &FollowFighters, &GameMode
+    &KeepInView, &FollowFighters, &GameMode, &LobbyTraining,
+    &Battle::WorldTick, &Battle::SendChanges, &Battle::UpdateTransform, &Battle::AddPart, &Battle::RemovePart, &Battle::RenderMatrix,
+    &Battle::SendPose, &Battle::BoneMatrices, &Battle::ViewFamily, &Battle::Present, &Battle::DrawnText,
+    &PostProcessing::FinishView, &PostProcessing::PlayerCall,
+    &Battle::SceneView, &Battle::StageClock, &Battle::StageClockUsed,
+    &Battle::SendEffect, &Battle::CopyParticles, &Battle::CopyMeshes, &Battle::GpuPacket, &Battle::GpuTiming, &Battle::GpuElapsed
 };
 
 struct GameList
@@ -336,7 +348,6 @@ static FollowFightersFn g_followFighters;
 static bool g_fillBehind;
 
 static constexpr float MenuAspect = 16.0f / 9.0f;
-static bool g_skipIntro;
 static volatile LONG g_walkPercent;
 static bool g_extendShots;
 static void (*g_assist)(BYTE*, int);
@@ -389,6 +400,28 @@ static bool IsA(BYTE* object, const Target& getClass)
     }
 
     return false;
+}
+
+static bool LocalFight(BYTE* world)
+{
+    BYTE* state = *(BYTE**)(world + WorldGameState);
+    if (!IsA(state, BattleStateClass)) return false;
+
+    BYTE* instance = *(BYTE**)(world + WorldGameInstance);
+    int mode = ((int (*)())(GameMode.at - GameModeStart))();
+    bool network = (state[NetworkFlags] & 1) != 0;
+    bool lobby = !instance || instance[TrainingFromLobby] != 0;
+    bool local = WalkArea::Offline(mode, network) && !(mode == 6 && lobby);
+
+    static int logged = -1;
+    int now = mode | network << 8 | lobby << 9;
+    if (logged != now)
+    {
+        logged = now;
+        Log("Fight mode %d, network %d, lobby training %d: %s.", mode, network, lobby,
+            local ? "played offline, smooth motion allowed" : "kept at the game's own timing");
+    }
+    return local;
 }
 
 static void FitBattleHud()
@@ -1474,9 +1507,13 @@ static void RefitCovers()
 // The game holds every camera to 16:9 and adds bars. On a wider window the hold is let go and the
 // angle opened up so the height stays as it was. On a narrower one letting go is enough: the engine
 // keeps the width and shows more above and below.
+#include "Console.h"
+
 static __int64 ViewPointHook(void* player, BYTE* view, int stereo)
 {
     __int64 result = g_viewPoint(player, view, stereo);
+    Battle::BlendView(player, view);
+    Console::Follow(player);
     ReadWindowSize();
     SaveNativeResolution();
     FitBattleHud();
@@ -1794,7 +1831,7 @@ static void SaveNativeResolution()
 // Runs the notice's step without the notice, then goes where closing it would have gone.
 static char BootStepHook(BYTE* state)
 {
-    if (!g_skipIntro || state[NextBootStep] != StepNotice) return g_bootStep(state);
+    if (state[NextBootStep] != StepNotice) return g_bootStep(state);
 
     g_atNotice = true;
     char result = g_bootStep(state);
@@ -1821,7 +1858,7 @@ static __int64 PopupHook(void* owner, int a2, int a3, void* title, void* text, v
 
 static __int64 TitleStartHook(BYTE* state)
 {
-    if (g_skipIntro && *TitlePart == PartLogos)
+    if (*TitlePart == PartLogos)
     {
         *TitlePart = PartTitle;
         Log("Skipped the logos");
@@ -1980,6 +2017,9 @@ static DWORD WINAPI WatchWindow(LPVOID)
         monitor.report(window, Log, L"UnrealWindow");
         ReadWalkSettings();
         Lobby::ReadSetting();
+        Battle::ReadSettings();
+        PostProcessing::ReadSettings();
+        Console::ReadSetting();
         Sleep(250);
     }
 }
@@ -2014,6 +2054,20 @@ static bool ResolveSaving()
     return SaveStep % 8 == 0 && SavingAllowed > SaveStep && SavingAllowed - SaveStep < 0x1000 &&
         SaveStatus % 4 == 0 && SaveStatus > SavedVSync && SaveStatus < SaveStep && SaveStep - SaveStatus < 0x40000 &&
         *(DWORD*)(SaveResult.at + 23) == SaveStep + 0x808;
+}
+
+// What tells an offline fight from an online one.
+static bool ResolveFightMode()
+{
+    if (!Found(GameMode) || !Found(BattleStateClass) || !Found(LobbyTraining) || !CallsTarget(BattleNetwork, 1, NetworkMode) ||
+        GameMode.at < g_base + GameModeStart || !ReadableImageRange(GameMode.at - g_base - GameModeStart, GameModeStart) ||
+        memcmp(GameMode.at - GameModeStart, "\x40\x53\x48\x83\xEC\x20", 6)) return false;
+
+    NetworkFlags = *(DWORD*)(BattleNetwork.at + 7);
+    TrainingFromLobby = *(DWORD*)(LobbyTraining.at + 8);
+    Log("Battle network flag at %X, lobby training flag at %X.", NetworkFlags, TrainingFromLobby);
+    return NetworkFlags == *(DWORD*)(BattleNetwork.at + 14) && NetworkFlags == *(DWORD*)(BattleNetwork.at + 20) &&
+        NetworkFlags >= 0x800 && NetworkFlags < 0x2580 && TrainingFromLobby >= 0x200 && TrainingFromLobby < 0x1000;
 }
 
 static bool ResolveWalkArea()
@@ -2102,6 +2156,9 @@ static bool FindGameCode()
     InstallFeature("Borderless instead of exclusive fullscreen", { Detour(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange) });
 
     World = AddressIn(WorldUse, 3, sizeof(void*));
+    bool modeKnown = World != nullptr && ResolveFightMode();
+    Battle::Install(Found(Lobby::Update) ? Lobby::Update.at : nullptr, modeKnown);
+    PostProcessing::Install();
     Lobby::Install();
     g_fitHud = InstallFeature("Fight HUD in the window's shape", { Require(ViewPoint), Require(BattleStateClass), Require(WidgetPartClass),
         Require(SetDrawSize), Require(SetWidgetOffset), Require("world address", World != nullptr) });
@@ -2116,6 +2173,7 @@ static bool FindGameCode()
         Require("AssistAttack edges", walk && ResolveAssist()), Detour(Assist, &AssistHook, &g_assist) });
 
     ObjectTable = AddressIn(ObjectLookup, 3, ObjectCount + sizeof(int));
+    Console::Install(modeKnown);
     bool covers = InstallFeature("Full-screen blur and dimming behind panels", { Require(ViewPoint), Require("object table", ObjectTable != nullptr),
         Require(UserWidgetClass), Require(CanvasClass), Require(CanvasSlotClass), Require(BlurClass), Require(ImageClass),
         Require(PanelClass),
@@ -2134,12 +2192,6 @@ static bool FindGameCode()
         Require("saved display settings", ResolveSavedFields()), Require("saving", ResolveSaving()),
         Detour(ApplyDisplay, &ApplyDisplayHook, &g_applyDisplay), Detour(ApplyLoaded, &ApplyLoadedHook, &g_applyLoaded) });
 
-    if (!g_skipIntro)
-    {
-        Log("Intro skip is off in the settings, start-up left alone");
-        return true;
-    }
-
     Popup.at = AddressIn(NoticeCall, 16, 16);
     Popup.matches = Popup.at != nullptr ? 1 : 0;
     InstallFeature("Auto save notice skip", { Require(NoticeCall), Detour(Popup, &PopupHook, &g_popup), Detour(BootStep, &BootStepHook, &g_bootStep) });
@@ -2156,10 +2208,11 @@ static void Install(HMODULE self)
     strcpy_s(strrchr(g_iniPath, '.'), 5, ".ini");
     Log("Granblue Fantasy Versus: Rising ultrawide fix " FIX_VERSION ", release x64 build of " __DATE__);
 
-    g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
-    Log("Setting SkipIntro: %d", g_skipIntro);
     ReadWalkSettings();
     Lobby::ReadSetting();
+    Battle::ReadSettings();
+    PostProcessing::ReadSettings();
+    Console::ReadSetting();
     Log("Setting NativeResolutionSet: %d", GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath));
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
