@@ -58,10 +58,14 @@ async function body(request, multipart = false, limit = multipart ? 32_768 : 819
   throw new HttpError(400, "Invalid submission.");
 }
 
-async function verify(request, env, action, voter, token) {
+function requireBrowser(voter) {
   if (typeof voter !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(voter)) {
     throw new HttpError(400, "Missing browser identifier.");
   }
+}
+
+async function verify(request, env, action, voter, token) {
+  requireBrowser(voter);
   const secret = env.TURNSTILE_SECRET;
   const host = new URL(env.SITE_ORIGIN).hostname;
   const testing = secret === turnstileTestSecret;
@@ -81,9 +85,15 @@ async function verify(request, env, action, voter, token) {
     throw new HttpError(403, "Verification failed. Try again.");
   }
 
+  await limitChanges(request, env, action, voter);
+  return hash(voter.toLowerCase());
+}
+
+async function limitChanges(request, env, action, voter) {
   // Use a separate, short-lived identifier per action. Never store raw addresses.
+  const address = request.headers.get("CF-Connecting-IP") || voter.toLowerCase();
   const hour = Math.floor(Date.now() / 3_600_000);
-  const visitor = await hash([secret, hour, action, ip || voter].join("/"));
+  const visitor = await hash([env.TURNSTILE_SECRET, hour, action, address].join("/"));
   const [, quota] = await env.DB.batch([
     env.DB.prepare("DELETE FROM rate_limits WHERE hour < ?").bind(hour),
     env.DB.prepare(`INSERT INTO rate_limits (hour, visitor, attempts) VALUES (?, ?, 1)
@@ -91,7 +101,6 @@ async function verify(request, env, action, voter, token) {
       WHERE attempts < ? RETURNING attempts`).bind(hour, visitor, action === "request" ? 5 : 120),
   ]);
   if (!quota.results.length) throw new HttpError(429, "Hourly limit reached. Try again later.");
-  return hash(voter.toLowerCase());
 }
 
 function storeLink(value) {
@@ -169,6 +178,48 @@ async function vote(request, env, id) {
   ]);
   if (!result.results.length) throw new HttpError(409, "This request is not open for voting.");
   return Response.json({ votes: result.results[0].votes, voted });
+}
+
+// The Pages build publishes the current IDs so a new fix needs no Worker deployment.
+let catalog;
+async function checkGame(env, page) {
+  if (catalog?.origin !== env.SITE_ORIGIN || catalog.expires <= Date.now()) {
+    const url = new URL("/UltrawideFixes/reaction-pages.json", env.SITE_ORIGIN);
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: "manual" });
+      const ids = response.ok && await response.json();
+      if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === "string")) {
+        throw new Error("Missing game list");
+      }
+      catalog = { origin: env.SITE_ORIGIN, expires: Date.now() + 300_000, pages: new Set(ids) };
+    } catch {
+      throw new HttpError(503, "Couldn’t check the game list. Try again later.");
+    }
+  }
+  if (!catalog.pages.has(page)) throw new HttpError(404, "Game not found.");
+}
+
+async function reactions(request, env, page) {
+  const db = env.DB;
+  const totals = db.prepare("SELECT reaction, total FROM reaction_counts WHERE page = ? AND total > 0").bind(page);
+  const counts = rows => Object.fromEntries(rows.map(row => [row.reaction, row.total]));
+  if (request.method === "GET") return Response.json({ counts: counts((await totals.all()).results) });
+
+  if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new HttpError(403, "Origin not allowed.");
+  const { voter, reaction, active } = await body(request);
+  if (!["+1", "heart", "hooray", "rocket"].includes(reaction) || typeof active !== "boolean") {
+    throw new HttpError(400, "Choose a valid reaction.");
+  }
+  requireBrowser(voter);
+  await limitChanges(request, env, "reaction", voter);
+  await checkGame(env, page);
+  // Keep the browser's stored identifier distinct for every game.
+  const key = await hash(page + "/" + voter.toLowerCase());
+  const change = active
+    ? db.prepare("INSERT OR IGNORE INTO reactions (page, reaction, voter) VALUES (?, ?, ?)")
+    : db.prepare("DELETE FROM reactions WHERE page = ? AND reaction = ? AND voter = ?");
+  const [, result] = await db.batch([change.bind(page, reaction, key), totals]);
+  return Response.json({ counts: counts(result.results), active });
 }
 
 function authorize(request, token) {
@@ -266,6 +317,8 @@ async function route(request, env, url, ctx) {
   }
   const match = url.pathname.match(/^\/requests\/([1-9]\d*)\/vote$/);
   if (match && request.method === "POST") return vote(request, env, Number(match[1]));
+  const game = url.pathname.match(/^\/reactions\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/);
+  if (game && (request.method === "GET" || request.method === "POST")) return reactions(request, env, game[1]);
   throw new HttpError(404, "Not found.");
 }
 

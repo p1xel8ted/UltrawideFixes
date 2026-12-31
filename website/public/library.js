@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const paths = {
+  link: "M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2m2 7a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2",
   bookmark: "M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4Z",
   thumb: "M7 10H3v11h4zm0 0 5-8a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2.5l-2 8A2 2 0 0 1 17 21H7",
   heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1A5.5 5.5 0 1 0 3.2 12L12 21l8.8-9a5.5 5.5 0 0 0 0-7.4Z",
@@ -19,7 +20,10 @@ const paths = {
 
 const catalog = $("cards");
 const query = $("query");
-const modal = $("detail");
+const detail = $("detail");
+const notes = $("notes");
+const viewer = $("viewer");
+const homeTitle = document.title;
 const bookmarkKey = "uwf-bookmarks";
 const heroKey = "uwf-last-hero";
 const fallback = "assets/landscape.svg";
@@ -38,6 +42,8 @@ let board;
 let loading;
 let lastHero;
 let current;
+let browse;
+let shots = [];
 let position = 0;
 
 // Prepare icons once before cloning the templates.
@@ -97,7 +103,7 @@ function hero(step) {
     // The next visit can still pick a random image if storage is disabled.
   }
   $("featured").querySelector("span").textContent = game.name;
-  $("featured").onclick = () => details(game);
+  linkGame($("featured"), game);
   $("prev").hidden = $("next").hidden = featured.length === 1;
   document.querySelector(".carousel").hidden = false;
 }
@@ -119,7 +125,7 @@ function setBookmark(button, game) {
     $("total").textContent = saved.size || "";
     pressed(button, saved.has(game.name));
     pressed(cards.get(game).querySelector(".mark"), saved.has(game.name));
-    if (view === "saved" && !modal.open) refreshSaved();
+    if (view === "saved" && detail.hidden) refreshSaved();
   };
 }
 
@@ -130,7 +136,7 @@ function card(game) {
   const date = dateFormat.format(new Date(game.updated));
   artwork(article.querySelector("img"), game.cover);
   button.title = game.name;
-  button.onclick = () => details(game);
+  linkGame(button, game);
   article.querySelector(".name").textContent = game.name;
   article.querySelector(".dl span").textContent = downloads(game);
   time.dateTime = game.updated;
@@ -218,7 +224,7 @@ function drawRequests(term, matches) {
   $("requestGame").href = requestURL(term);
   $("requestGame").hidden = !!existing || duplicate;
   $("existingGame").hidden = !existing;
-  $("existingGame").onclick = existing ? () => details(existing) : null;
+  if (existing) linkGame($("existingGame"), existing);
   $("openRequests").hidden = requests !== null;
   $("requestList").replaceChildren(...matches.map(requestRow));
 
@@ -235,6 +241,7 @@ function drawRequests(term, matches) {
 }
 
 function draw() {
+  if (!detail.hidden) return;
   const term = normalize(query.value);
   const onlySaved = view === "saved";
   const matches = view === "requests" ? [] : games.filter(
@@ -282,13 +289,52 @@ function refreshSaved() {
   (catalog.querySelector(".mark") || $("restore")).focus();
 }
 
+// The account homepage uses a project-relative <base>. Navigation stays at the visible address.
+function gameURL(game) {
+  return new URL("#game/" + game.page, location.href).href;
+}
+
+function ordinaryClick(event) {
+  return !event.button && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+}
+
+function linkGame(link, game) {
+  link.href = gameURL(game);
+  link.onclick = (event) => {
+    if (ordinaryClick(event)) browse = { link, game, href: location.href, top: window.scrollY };
+  };
+}
+
 function mode() {
+  if (viewer.open) viewer.close();
+  const route = /^#game\/([^/]*)(?:\/(.*))?$/.exec(location.hash);
+  if (route) {
+    const game = games.find(g => g.page === route[1]);
+    if (!detail.hidden && current === game && game) {
+      jump(decodeSection(route[2]));
+      return;
+    }
+    openGame(game);
+    return;
+  }
+  const restore = !detail.hidden && browse?.href === location.href;
+  current = null;
+  detail.hidden = true;
+  notes.replaceChildren();
+  document.title = homeTitle;
   view = location.hash === "#requests" ? "requests" : location.hash === "#saved" ? "saved" : "all";
   for (const id of ["all", "saved", "requests"]) pressed($(id), view === id);
   query.placeholder = view === "requests" ? "Search requested games" : "Search for a game";
   query.setAttribute("aria-label", query.placeholder);
-  query.value = "";
+  if (!restore) query.value = "";
   draw();
+  if (restore) {
+    window.scrollTo(0, browse.top);
+    (browse.link.isConnected && browse.link.offsetWidth ? browse.link : $(view)).focus({ preventScroll: true });
+  } else {
+    browse = null;
+    window.scrollTo(0, 0);
+  }
 }
 
 query.oninput = draw;
@@ -313,7 +359,7 @@ $("restore").onclick = () => {
 };
 for (const id of ["all", "saved", "requests"]) {
   $(id).onclick = () => {
-    if (view === id) mode();
+    if (view === id && detail.hidden) mode();
     else location.hash = id === "all" ? "" : id;
   };
 }
@@ -321,7 +367,7 @@ window.addEventListener("hashchange", mode);
 $("backToTop").onclick = (event) => {
   event.preventDefault();
   window.scrollTo(0, 0);
-  $(view).focus();
+  (detail.hidden ? $(view) : $("title")).focus({ preventScroll: true });
 };
 for (const toggle of document.querySelectorAll("#projects button[aria-controls]")) {
   toggle.onclick = () => {
@@ -336,77 +382,338 @@ for (const view of ["grid", "list"]) {
   };
 }
 
-function show(step) {
-  const n = current.images.length;
-  position = n ? (position + step + n) % n : 0;
-  const shot = $("shot");
-  const counter = $("position");
-  shot.alt = current.name + (n ? " screenshot " + (position + 1) : " cover");
-  if (!n && !current.cover) shot.alt = "";
-  counter.textContent = position + 1 + " / " + n;
-  counter.hidden = $("before").hidden = $("after").hidden = n < 2;
-  artwork(shot, n ? current.images[position] : current.cover, () => {
-    if (!n) return;
-    counter.hidden = false;
-    counter.textContent = "Screenshot unavailable";
-    if (current.cover) artwork(shot, current.cover);
+function loadRelease(game) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "releases/" + game.page + ".js";
+    script.onload = () => {
+      script.remove();
+      if (script.release) resolve(script.release);
+      else reject();
+    };
+    script.onerror = () => {
+      script.remove();
+      reject();
+    };
+    document.head.append(script);
   });
 }
 
-function details(game) {
+function downloadLinks({ files, external, retired }) {
+  if (retired) return;
+  const panel = $("packages");
+  if (files.length > 1) {
+    const heading = document.createElement("h2");
+    heading.textContent = "Downloads";
+    panel.append(heading);
+  }
+  function download(label, url) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.rel = "noopener noreferrer";
+    link.className = files.length > 1 ? "package" : "get-fix";
+    const icon = document.querySelector("#card").content.querySelector(".dl i").cloneNode(true);
+    link.append(icon);
+    const text = document.createElement("span");
+    for (const part of label.split(/(?<=_)/)) {
+      if (text.firstChild) text.append(document.createElement("wbr"));
+      text.append(part);
+    }
+    link.append(text);
+    panel.append(link);
+  }
+  for (const file of files) {
+    download(files.length === 1 ? "Download fix" : file.name, file.url);
+    if (files.length === 1) {
+      const name = document.createElement("small");
+      name.textContent = file.name;
+      panel.append(name);
+    }
+  }
+  if (!files.length && external) download("Get on Nexus Mods", external);
+}
+
+const emoji = {
+  "+1": ["👍", "Thumbs up"], heart: ["❤️", "Heart"], hooray: ["🎉", "Celebrate"], rocket: ["🚀", "Rocket"],
+  eyes: ["👀", "Eyes"], laugh: ["😄", "Laugh"], confused: ["😕", "Confused"], "-1": ["👎", "Thumbs down"],
+};
+const reactionsByPage = new Map();
+
+function showCount(element, key, github, local) {
+  const [icon, name] = emoji[key];
+  const count = (github + (local || 0)).toLocaleString("en-US");
+  const detail = local === undefined ? "GitHub only · View release" : "GitHub " + github + " · On this site " + local;
+  element.textContent = icon + " " + count;
+  element.dataset.breakdown = detail;
+  element.setAttribute("aria-label", name + ", " + count + " total. " + detail);
+}
+
+async function showReactions(game, github) {
+  const row = $("siteTotals");
+  const choices = ["+1", "heart", "hooray", "rocket"];
+  const online = $("requestPanel").dataset.api && location.protocol !== "file:";
+  $("reactionPanel").hidden = false;
+  row.setAttribute("aria-label", online ? "Reactions" : "GitHub reactions");
+  function githubLinks(onlyExtras) {
+    for (const [id, count] of Object.entries(github)) {
+      if (onlyExtras && choices.includes(id)) continue;
+      const link = document.createElement("a");
+      link.href = $("release").href;
+      link.rel = "noopener noreferrer";
+      showCount(link, id, count);
+      row.append(link);
+    }
+  }
+  if (!online) {
+    row.replaceChildren();
+    githubLinks(false);
+    if (!row.childElementCount) row.textContent = "No reactions yet";
+    return;
+  }
+  row.textContent = "Loading…";
+  const page = game.page;
+  const key = "uwf-reactions-" + page;
+  let service, counts;
+  try {
+    service = await import("./requests.js");
+    ({ counts } = await service.getReactions(page));
+  } catch {
+    if (current !== game) return;
+    row.setAttribute("aria-label", "GitHub reactions");
+    row.replaceChildren();
+    githubLinks(false);
+    const retry = document.createElement("button");
+    retry.textContent = "Retry site reactions";
+    retry.onclick = () => showReactions(game, github);
+    row.append(retry);
+    return;
+  }
+  if (current !== game) return;
+  const mine = reactionsByPage.get(page) || new Set();
+  if (!reactionsByPage.has(page)) {
+    try {
+      for (const id of JSON.parse(localStorage.getItem(key) || "[]")) mine.add(id);
+    } catch {
+      // Selections still work for this visit without storage.
+    }
+    reactionsByPage.set(page, mine);
+  }
+  const message = document.createElement("small");
+  let saving = false;
+  const buttons = choices.map((id) => {
+    const button = document.createElement("button");
+    button.dataset.reaction = id;
+    button.onclick = async () => {
+      if (saving) return;
+      saving = true;
+      message.textContent = "";
+      const active = !mine.has(id);
+      pressed(button, active);
+      button.setAttribute("aria-busy", "true");
+      let result;
+      try {
+        result = await service.setReaction(page, id, active);
+      } catch (error) {
+        pressed(button, mine.has(id));
+        message.textContent = "Reaction not saved. " + error.message;
+        return;
+      } finally {
+        button.removeAttribute("aria-busy");
+        saving = false;
+      }
+      if (result.active) mine.add(id);
+      else mine.delete(id);
+      try {
+        localStorage.setItem(key, JSON.stringify([...mine]));
+      } catch {
+        // Keep the in-memory selection.
+      }
+      update(result.counts);
+    };
+    return button;
+  });
+  function update(totals) {
+    for (const button of buttons) {
+      const id = button.dataset.reaction;
+      showCount(button, id, github[id] || 0, totals[id] || 0);
+      pressed(button, mine.has(id));
+    }
+  }
+  update(counts);
+  row.replaceChildren(...buttons);
+  githubLinks(true);
+  row.append(message);
+}
+
+function jump(section) {
+  const heading = section && $("release-" + section);
+  if (heading && notes.contains(heading)) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView();
+  } else {
+    window.scrollTo(0, 0);
+    $("title").focus({ preventScroll: true });
+  }
+}
+
+function sectionLinks(game) {
+  // Real URLs allow copying a section or opening it in a new tab. Jumping within
+  // the notes should still leave the library one press of Back away.
+  function target(link, id) {
+    const section = id.slice("release-".length);
+    link.href = gameURL(game) + "/" + encodeURIComponent(section);
+    link.target = "_self";
+    link.onclick = (event) => {
+      if (!ordinaryClick(event)) return;
+      event.preventDefault();
+      history.replaceState(null, "", link.href);
+      jump(section);
+    };
+  }
+  for (const link of notes.querySelectorAll('a[href^="#release-"]')) target(link, link.getAttribute("href").slice(1));
+  for (const heading of notes.querySelectorAll("h1, h2")) {
+    const link = document.createElement("a");
+    link.textContent = heading.textContent;
+    target(link, heading.id);
+    $("sections").append(link);
+  }
+  $("contents").open = !matchMedia("(max-width: 800px)").matches;
+  $("contents").hidden = !$("sections").childElementCount;
+}
+
+function setupScreenshots() {
+  shots = [...notes.querySelectorAll("img.release-shot")];
+  shots.forEach((image, index) => {
+    let link = image.closest("a");
+    if (link && link.href !== image.src) return;
+    if (!link) {
+      link = document.createElement("a");
+      image.replaceWith(link);
+      link.href = image.src;
+      link.append(image);
+    }
+    link.setAttribute("aria-label", "Enlarge screenshot " + (index + 1));
+    link.setAttribute("aria-haspopup", "dialog");
+    link.onclick = (event) => {
+      if (!ordinaryClick(event)) return;
+      event.preventDefault();
+      position = index;
+      show(0);
+      viewer.showModal();
+    };
+  });
+}
+
+let shareTimer;
+async function openGame(game) {
+  // A pasted URL can change games without reloading this tab.
+  if (browse && browse.game !== game) browse = null;
   current = game;
-  position = 0;
-  $("title").textContent = game.name;
-  setBookmark(modal.querySelector(".mark"), game);
-  $("meta").textContent = [
-    game.engine,
-    game.loader,
-    downloads(game) + " downloads",
-    dateFormat.format(new Date(game.updated)),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  $("features").replaceChildren(
-    ...game.features.map((feature) => {
-      const item = document.createElement("li");
-      item.textContent = feature;
-      return item;
-    }),
-  );
-  $("release").href =
-    "https://github.com/p1xel8ted/UltrawideFixes/releases/tag/" + encodeURIComponent(game.tag);
-  $("release").querySelector("span").textContent = game.retired
-    ? "View retirement notes"
-    : "View release on GitHub";
-  show(0);
-  modal.showModal();
-  modal.scrollTop = 0;
+  detail.hidden = false;
+  $("newRequest").hidden = true;
+  $("return").href = browse?.href || location.href.split("#")[0];
+  $("return").querySelector("span").textContent = browse ? ({ all: "Library", saved: "Saved", requests: "Requests" })[view] : "Library";
+  $("return").onclick = (event) => {
+    if (!browse || !ordinaryClick(event)) return;
+    event.preventDefault();
+    history.back();
+  };
+  $("title").textContent = game?.name || "Game not found";
+  document.title = $("title").textContent + " · The Ultra-Wide Collection";
+  for (const id of ["all", "saved", "requests"]) pressed($(id), id === "all");
+  clearTimeout(shareTimer);
+  $("share").querySelector("span").textContent = "Copy link";
+  $("shareURL").hidden = $("contents").hidden = true;
+  $("reactionPanel").hidden = true;
+  $("share").hidden = $("saveFix").hidden = $("releaseTools").hidden = !game;
+  $("sections").replaceChildren();
+  $("packages").replaceChildren();
+  $("meta").textContent = "";
+  notes.replaceChildren();
+  $("notice").textContent = game ? "Loading release notes…" : "Check the link or return to the library to find this game.";
+  jump();
+  if (!game) return;
+
+  setBookmark($("saveFix"), game);
+  const platform = document.createElement("span");
+  platform.textContent = game.engine + " · " + game.loader;
+  const stats = document.createElement("span");
+  stats.textContent = downloads(game) + " downloads · Updated " + dateFormat.format(new Date(game.updated));
+  $("meta").append(platform, stats);
+  $("release").href = "https://github.com/p1xel8ted/UltrawideFixes/releases/tag/" + encodeURIComponent(game.tag);
+  let release;
+  try {
+    release = await loadRelease(game);
+  } catch {
+    if (current === game) $("notice").textContent = "Couldn’t load this release. View it on GitHub or refresh the page.";
+    return;
+  }
+  if (current !== game) return;
+  downloadLinks(release);
+  showReactions(game, release.reactions);
+  $("notice").textContent = release.retired || (release.notes ? "" : "No release notes yet.");
+  // Only the allowlisted markup emitted by release_html.py enters this container.
+  notes.innerHTML = release.notes;
+  sectionLinks(game);
+  setupScreenshots();
+  const section = location.hash.split("/")[2];
+  if (section) jump(decodeSection(section));
+}
+
+function decodeSection(value) {
+  try {
+    return decodeURIComponent(value || "");
+  } catch {
+    return "";
+  }
+}
+
+$("share").onclick = async () => {
+  const game = current;
+  const url = gameURL(game);
+  try {
+    await navigator.clipboard.writeText(url);
+    if (current !== game) return;
+    const label = $("share").querySelector("span");
+    label.textContent = "Copied!";
+    clearTimeout(shareTimer);
+    shareTimer = setTimeout(() => label.textContent = "Copy link", 2000);
+  } catch {
+    if (current !== game) return;
+    const field = $("shareURL");
+    field.hidden = false;
+    field.value = url;
+    field.select();
+  }
+};
+
+function show(step) {
+  const n = shots.length;
+  position = (position + step + n) % n;
+  const image = shots[position];
+  $("shot").alt = image.alt || current.name + " screenshot " + (position + 1);
+  $("original").href = image.src;
+  $("position").textContent = position + 1 + " / " + n;
+  $("position").hidden = $("before").hidden = $("after").hidden = n < 2;
+  artwork($("shot"), image.src, () => {
+    $("position").hidden = false;
+    $("position").textContent = "Screenshot unavailable";
+  });
 }
 
 $("before").onclick = () => show(-1);
 $("after").onclick = () => show(1);
-$("close").onclick = () => modal.close();
-modal.onclose = () => {
-  if (view === "saved" && !saved.has(current.name)) refreshSaved();
-};
-modal.onclick = (event) => {
-  if (event.target !== modal) return;
-  const box = modal.getBoundingClientRect();
-  if (
-    event.clientX < box.left ||
-    event.clientX > box.right ||
-    event.clientY < box.top ||
-    event.clientY > box.bottom
-  )
-    modal.close();
+$("close").onclick = () => viewer.close();
+viewer.onclick = (event) => {
+  if (event.target === viewer) viewer.close();
 };
 document.onkeydown = (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (document.querySelector("dialog:not(#detail)[open]")) return;
-  if (modal.open) {
+  if (viewer.open) {
     if (event.key === "ArrowLeft") show(-1);
     if (event.key === "ArrowRight") show(1);
-  } else if (event.key === "/" && event.target !== query) {
+  } else if (detail.hidden && !document.querySelector("dialog[open]") && event.key === "/" && event.target !== query) {
     event.preventDefault();
     query.focus();
   }

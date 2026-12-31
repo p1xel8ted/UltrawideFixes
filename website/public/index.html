@@ -80,10 +80,10 @@
           </div>
         </div>
         <div class="carousel" hidden>
-          <button id="featured" aria-haspopup="dialog" aria-live="polite">
+          <a id="featured" href="#" target="_self" aria-live="polite">
             <span></span>
-            <i data-i="external"></i>
-          </button>
+            <i data-i="right"></i>
+          </a>
           <button id="prev" aria-label="Previous featured game"><i data-i="left"></i></button>
           <button id="next" aria-label="Next featured game"><i data-i="right"></i></button>
         </div>
@@ -162,7 +162,7 @@
         </div>
         <template id="card">
           <article>
-            <button class="game" aria-haspopup="dialog">
+            <a class="game" href="#" target="_self">
               <img alt="" loading="lazy" decoding="async" />
               <span class="copy">
                 <span class="name"></span>
@@ -175,7 +175,7 @@
                   <span class="retired" hidden>Retired</span>
                 </span>
               </span>
-            </button>
+            </a>
             <button class="mark"><i data-i="bookmark"></i></button>
           </article>
         </template>
@@ -191,7 +191,7 @@
         </div>
         <div id="requestPanel" hidden>
           <p id="requestMessage" role="status"></p>
-          <button id="existingGame" class="control" aria-haspopup="dialog" hidden>View existing fix</button>
+          <a id="existingGame" class="control" href="#" target="_self" hidden>View existing fix</a>
           <a id="openRequests" href="https://github.com/p1xel8ted/UltrawideFixes/issues?q=is%3Aissue+is%3Aopen+label%3Arequest">
             See open requests on GitHub <i data-i="external"></i>
           </a>
@@ -209,23 +209,50 @@
           </li>
         </template>
       </main>
-      <footer>
-        <span>The Ultra-Wide Collection by p1xel8ted</span>
-        <a href="https://github.com/p1xel8ted/UltrawideFixes/issues">Report an issue</a>
-        <a href="https://github.com/p1xel8ted/UltrawideFixes#credits">Credits</a>
-        <a class="compact" href="https://github.com/p1xel8ted/UltrawideFixes">GitHub</a>
-        <a class="compact" href="https://ko-fi.com/F2F2DI3WA" target="_blank" rel="noopener noreferrer">Ko-fi</a>
-        <a id="backToTop" href="#top" target="_self">Back to top ↑</a>
-        <p class="rights">
-          All game artwork, screenshots, logos and trademarks belong to their respective owners. This
-          project is not affiliated with or endorsed by any game developer or publisher.
-        </p>
-        <p class="rights">
-          These fixes are provided “as is”, without any express or implied warranty, to the extent
-          permitted by law. Use them at your own risk.
-        </p>
-      </footer>
     </div>
+    <main id="detail" class="wrap" aria-labelledby="title" hidden>
+      <div class="game-tools">
+        <a id="return" href="#" target="_self"><i data-i="left"></i><span>Library</span></a>
+        <button id="saveFix" class="mark" aria-label="Save game"><i data-i="bookmark"></i></button>
+        <button id="share" class="control"><i data-i="link"></i><span aria-live="polite">Copy link</span></button>
+        <input id="shareURL" aria-label="Game link" readonly hidden />
+      </div>
+      <div class="game-heading">
+        <h1 id="title" tabindex="-1"></h1>
+        <p id="meta"></p>
+        <div id="reactionPanel" hidden>
+          <div id="siteTotals" role="group" aria-label="Reactions" aria-live="polite"></div>
+        </div>
+      </div>
+      <aside id="releaseTools" aria-label="Game fix">
+        <div id="packages"></div>
+        <a id="release" rel="noopener noreferrer"><i data-i="github"></i>View on GitHub<i data-i="external"></i></a>
+        <details id="contents" open hidden>
+          <summary>On this page<i data-i="down"></i></summary>
+          <div id="sections"></div>
+        </details>
+      </aside>
+      <div class="release-copy">
+        <p id="notice" role="status"></p>
+        <div id="notes" class="markdown-body"></div>
+      </div>
+    </main>
+    <footer class="wrap">
+      <span>The Ultra-Wide Collection by p1xel8ted</span>
+      <a href="https://github.com/p1xel8ted/UltrawideFixes/issues">Report an issue</a>
+      <a href="https://github.com/p1xel8ted/UltrawideFixes#credits">Credits</a>
+      <a class="compact" href="https://github.com/p1xel8ted/UltrawideFixes">GitHub</a>
+      <a class="compact" href="https://ko-fi.com/F2F2DI3WA" target="_blank" rel="noopener noreferrer">Ko-fi</a>
+      <a id="backToTop" href="#top" target="_self">Back to top ↑</a>
+      <p class="rights">
+        All game artwork, screenshots, logos and trademarks belong to their respective owners. This
+        project is not affiliated with or endorsed by any game developer or publisher.
+      </p>
+      <p class="rights">
+        These fixes are provided “as is”, without any express or implied warranty, to the extent
+        permitted by law. Use them at your own risk.
+      </p>
+    </footer>
     <dialog id="proposal" aria-labelledby="formTitle">
       <div class="detailhead">
         <h2 id="formTitle">Request a game</h2>
@@ -322,10 +349,9 @@
       <div id="voteWidget"></div>
       <p id="voteError" role="alert"></p>
     </dialog>
-    <dialog id="detail" aria-labelledby="title">
+    <dialog id="viewer" aria-label="Screenshot viewer">
       <div class="detailhead">
-        <h2 id="title"></h2>
-        <button class="mark" aria-label="Save game"><i data-i="bookmark"></i></button>
+        <a id="original" rel="noopener noreferrer">Open full size <i data-i="external"></i></a>
         <button autofocus aria-label="Close" id="close"><i data-i="x"></i></button>
       </div>
       <div id="gallery">
@@ -335,15 +361,6 @@
         </button>
         <button id="after" aria-label="Next screenshot"><i data-i="right"></i></button>
         <small id="position" aria-live="polite"></small>
-      </div>
-      <div class="body">
-        <div id="meta"></div>
-        <ul id="features"></ul>
-        <a id="release">
-          <i data-i="github"></i>
-          <span></span>
-          <i data-i="external"></i>
-        </a>
       </div>
     </dialog>
   </body>

@@ -23,61 +23,33 @@ def release(**changes):
 
     return dict({
         "id": 123, "name": "Game", "tag_name": "Game", "draft": False, "prerelease": False,
-        "body": "## Features\r\n- Wider menus.\r\n", "published_at": "2025-01-01T00:00:00Z",
+        "body": "## Features\r\n- Wider menus.\r\n", "body_html": "<h2>Features</h2><ul><li>Wider menus.</li></ul>",
+        "published_at": "2025-01-01T00:00:00Z",
         "assets": [asset("01.Linux.zip", 12, 3, 5), asset("01.Windows.zip", 11, 2, 9),
                    asset("999.old.zip", 10, 4, 23)],
     }, **changes)
 
 
 class CatalogTests(unittest.TestCase):
-    def test_feature_bullets_are_plain_text_and_scoped(self):
-        body = """- Outside
-### FEATURES:
-- **HUD** &amp; [camera](https://example.org).
-* `FOV` options
-- NOTE: experimental
-- ~~Removed~~
-+ <b>Wider</b> gameplay
-- Uncapped FPS
-- Fifth option
-## Installation
-- Install here"""
-        self.assertEqual(generate.features(body),
-                         ["HUD & camera", "FOV options", "Wider gameplay", "Uncapped FPS"])
-        self.assertEqual(generate.features("## Installation\n- Install here"), [])
-
-    def test_gallery_handles_markdown_and_html_and_prefers_gameplay(self):
-        body = """## Screenshots
-![menu](https://github.com/menu)
-![header](https://github.com/header)
-![misc](https://github.com/misc)
-![misc](https://github.com/misc)
-<img alt="battle" src="https://user-images.githubusercontent.com/scene">
-![game](https://github.com.example.org/other)
-## Configuration
-![options](https://github.com/options)"""
-        self.assertEqual(generate.screenshots(body), [
-            "https://user-images.githubusercontent.com/scene", "https://github.com/misc",
-            "https://github.com/menu"])
-
     def test_downloads_include_archives_but_update_date_uses_only_current_packages(self):
         rows = [release(), release(draft=True), release(prerelease=True)]
         entry, = generate.build_catalog([game(hero=True)], rows)
         self.assertEqual(entry["downloads"], 37)
         self.assertEqual(entry["updated"], "2026-01-03T00:00:00Z")
-        self.assertEqual(entry["features"], ["Wider menus"])
+        self.assertEqual(entry["page"], "Game")
         self.assertEqual(entry["hero"], generate.STEAM + "42/library_hero.jpg")
 
     def test_shared_release_preserves_both_titles_and_covers(self):
-        games = [game(), game(name="Another", steam=43)]
+        games = [game(), game(name="Another", page="Another", steam=43)]
         entries = generate.build_catalog(games, [release()])
         self.assertEqual([g["name"] for g in entries], ["Game", "Another"])
+        self.assertEqual([g["page"] for g in entries], ["Game", "Another"])
         self.assertNotEqual(entries[0]["cover"], entries[1]["cover"])
         self.assertEqual([g["downloads"] for g in entries], [37, 37])
 
     def test_cleanup_preserves_downloads_at_every_stage(self):
         history = {"Game": {"prior": 100, "assets": {"10": 23}}}
-        games = [game(), game(name="Another")]
+        games = [game(), game(name="Another", page="Another")]
         row = release()
         before = generate.build_catalog(games, [row], history)
         self.assertEqual([g["downloads"] for g in before], [137, 137])
@@ -123,24 +95,25 @@ class CatalogTests(unittest.TestCase):
         row = release(assets=[], body=None)
         entry, = generate.build_catalog([game(packages=[], retired="See replacement")], [row])
         self.assertTrue(entry["retired"])
-        self.assertEqual(entry["features"], ["See replacement"])
         self.assertEqual(entry["updated"], row["published_at"])
         self.assertEqual(entry["downloads"], 0)
 
     def test_disabled_artwork_uses_only_local_fallback(self):
         row = release(tag_name="2XKO", body="## Screenshots\n![game](https://github.com/scene)")
         entry, = generate.build_catalog([game(tag="2XKO", artwork=False, hero=True)], [row])
-        self.assertEqual(entry["images"], [])
         self.assertEqual((entry["cover"], entry["hero"]), ("", ""))
 
     def test_invalid_identifiers_and_duplicates(self):
         for bad in (game(steam=True), game(steam=0), game(tag="../Game"), game(packages=[0]),
+                    game(page="../Game"), game(page=True), game(page="a" * 129), game(external="https://example.org"),
                     game(packages=[True]), game(packages=[11, 11]), game(packages=[12, 11]),
                     game(cover="http://example.org/image"), game(private_note="local")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 generate.validate([bad])
         with self.assertRaises(ValueError):
             generate.validate([game(), game(name="GAME")])
+        with self.assertRaisesRegex(ValueError, "Duplicate game page"):
+            generate.validate([game(), game(name="Another", page="game")])
         with self.assertRaises(ValueError):
             generate.public_releases([release(), release()])
 
@@ -159,6 +132,58 @@ class CatalogTests(unittest.TestCase):
         with patch.object(generate, "github_pages", side_effect=[[large], [{"id": 88}]]) as fetch:
             self.assertEqual(generate.releases()[0]["assets"], [{"id": 88}])
             fetch.assert_called_with("releases/123/assets")
+
+    @patch("generate.subprocess.check_output", return_value=b"[[]]")
+    def test_requests_rendered_release_html_and_markdown(self, fetch):
+        generate.releases()
+        command, = fetch.call_args.args
+        self.assertIn("Accept: application/vnd.github.full+json", command)
+
+
+class GamePageTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def detail(self, name="Game"):
+        script = (self.root / "releases" / f"{name}.js").read_text(encoding="utf-8")
+        return json.loads(script.removeprefix("document.currentScript.release = ").strip().removesuffix(";"))
+
+    def test_shared_release_keeps_complete_notes_and_only_current_packages(self):
+        games = [game(), game(name="Another", page="Another", artwork=False)]
+        html = ('<img src="https://example.org/banner"><h2>Features</h2><p>Wider menus.</p>'
+                '<h2>Installation</h2><p>Open <a href="https://example.org/guide">the guide</a>.</p>')
+        generate.write_game_pages(self.root, games, [release(body_html=html), release(draft=True)])
+        first = self.detail()
+        self.assertIn('id="release-installation"', first["notes"])
+        self.assertIn('href="https://example.org/guide"', first["notes"])
+        self.assertIn('src="https://example.org/banner"', first["notes"])
+        self.assertNotIn("<img", self.detail("Another")["notes"])
+        self.assertEqual(first["files"], self.detail("Another")["files"])
+        self.assertEqual(generate.read_json(self.root / "reaction-pages.json"), ["Game", "Another"])
+        self.assertEqual(first["reactions"], {})
+        self.assertEqual([f["name"] for f in first["files"]], ["01.Linux.zip", "01.Windows.zip"])
+        for file in first["files"]:
+            self.assertEqual(file["url"], f"https://github.com/{generate.REPOSITORY}/releases/download/Game/{file['name']}")
+
+    def test_github_counts_only_include_populated_emoji(self):
+        counts = {"+1": 7, "eyes": 1, "rocket": 0, "total_count": 8, "url": "https://api.github.com/"}
+        generate.write_game_pages(self.root, [game()], [release(reactions=counts)])
+        self.assertEqual(self.detail()["reactions"], {"+1": 7, "eyes": 1})
+
+    def test_retired_and_external_pages(self):
+        generate.write_game_pages(self.root, [game(retired="See replacement")], [release()])
+        self.assertEqual(self.detail()["files"], [])
+        self.assertEqual(self.detail()["retired"], "See replacement")
+        url = "https://www.nexusmods.com/example/mods/123"
+        generate.write_game_pages(self.root, [game(packages=[], external=url)], [release(assets=[])])
+        self.assertEqual(self.detail()["external"], url)
+        self.assertEqual(self.detail()["files"], [])
+
+    def test_missing_html_does_not_publish_an_empty_release(self):
+        with self.assertRaisesRegex(ValueError, "Missing rendered"):
+            generate.write_game_pages(self.root, [game()], [release(body_html=None)])
 
 
 class GameRequestTests(unittest.TestCase):
@@ -309,9 +334,9 @@ class SyncTests(unittest.TestCase):
         check.assert_not_called()
 
     def test_update_shared_tag_changes_only_package_ids(self):
-        games = [game(packages=[10]), game(name="Other", steam=88, packages=[10])]
+        games = [game(packages=[10]), game(name="Other", page="Other", steam=88, packages=[10])]
         generate.sync_release(games, [self.row], self.run)
-        self.assertEqual(games, [game(), game(name="Other", steam=88)])
+        self.assertEqual(games, [game(), game(name="Other", page="Other", steam=88)])
         with self.assertRaises(ValueError):
             generate.sync_release(games, [self.row], self.run, steam=90)
 
@@ -373,6 +398,10 @@ class SyncTests(unittest.TestCase):
             self.assertIn(">≈2,137</text>", badge)
             self.assertNotIn("packages", entry)
             self.assertNotIn("private-folder", payload)
+            detail = (output / "releases" / "Game.js").read_text(encoding="utf-8")
+            self.assertIn("Wider menus.", detail)
+            self.assertNotIn("999.old.zip", detail)
+            self.assertNotIn("private-folder", detail)
 
 
 if __name__ == "__main__":
