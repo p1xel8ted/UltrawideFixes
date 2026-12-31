@@ -12,6 +12,7 @@ static Target LayerBoxes = { "layer boxes", "48 89 5C 24 08 48 89 6C 24 10 48 89
 static Target SpriteBoxes = { "sprite boxes", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 83 EC 40 0F 29 74 24 30 0F B7 DA 0F 29 7C 24 20 48 8B F9 E8 ? ? ? ? 44 0F B6 8F" };
 static Target ChipLookup = { "DS memory", "48 8B 0D ? ? ? ? 85 D2 0F 85 ? ? ? ? 45 84 C0 74 09 48 8B 81 ? ? ? ? EB 04 48 8B 41 40 0F B6 80 44 02 00 00 24 87 3C 84" };
 static Target ScreenLines = { "screen lines", "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 20 0F B6 F2 48 8B F9 E8 ? ? ? ? 48 8B C8 40 0F B6 D6 E8 ? ? ? ? 48 8B D8 B9 ? ? ? ? 33 C0 41 BD ? ? ? ? 40 84 F6 44 0F 45 E9" };
+static Target LayerDraw = { "layer draw", "48 8B C4 57 41 57 48 83 EC 68 48 89 68 10 4C 8B FA 48 89 70 18 48 8B F9 4C 89 60 E8 33 D2 4C 89 68 E0 49 8B CF 4C 89 70 D8 0F 29 70 C8 E8 ? ? ? ? 41 8B 87 3C 01 00 00 41 2B 87 34 01 00 00" };
 static Target LayerStep = { "layer step", "48 89 5C 24 ? 48 89 54 24 ? 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 30 33 DB" };
 static Target LayerFill = { "layer fill", "48 89 5C 24 ? 48 89 54 24 ? 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 30 8B 02" };
 static Target ScreenLayout = { "screen layout", "48 8B C4 48 89 58 18 48 89 68 20 57 48 81 EC 80 00 00 00 48 8B 15 ? ? ? ? 33 FF 0F 29 70 E8 48 8B E9" };
@@ -33,7 +34,7 @@ static Target SaveMode = { "save mode", "89 91 ? ? ? ? C3 CC CC CC CC CC CC CC C
 static Target BootLogos = { "boot logos", "40 53 48 83 EC 30 0F B6 41 08 48 8B D9 85 C0 74 3F 83 E8 01 74 11 83 F8 63 75 63 48 8B 01 48 83 C4 30 5B 48 FF 60 68 48 8B 51 68 48 8B 0D ? ? ? ? E8 ? ? ? ? 84 C0 75 43 48 8B 05 ? ? ? ? 48 89 43 68 C6 43 08 64" };
 
 static Target* const Targets[] = {
-    &PictureSize, &PictureTable, &PictureCrop, &SpriteDraw, &LayerBoxes, &SpriteBoxes, &ChipLookup, &ScreenLines, &LayerStep, &LayerFill, &ScreenLayout, &MenuDraw, &RectangleDraw, &PictureDraw, &PieceDraw, &SideArt, &SideArtSetup, &MovieDraw, &ResolutionList, &ResolutionLookup,
+    &PictureSize, &PictureTable, &PictureCrop, &SpriteDraw, &LayerBoxes, &SpriteBoxes, &ChipLookup, &ScreenLines, &LayerDraw, &LayerStep, &LayerFill, &ScreenLayout, &MenuDraw, &RectangleDraw, &PictureDraw, &PieceDraw, &SideArt, &SideArtSetup, &MovieDraw, &ResolutionList, &ResolutionLookup,
     &ApplyResolution, &BootSettings, &SavedSettings, &Renderer, &SaveSize, &SaveMode, &BootLogos
 };
 
@@ -50,7 +51,6 @@ enum ZeroView { OriginalView, WideView, FullView, ViewCount };
 static const char* const ViewNames[ViewCount] = { "Original", "Wide", "Full" };
 static const int ViewSizes[ViewCount][2] = { { 240, 160 }, { 256, 160 }, { 256, 192 } };
 static int g_zeroView = WideView;
-static bool g_skipIntro = true;
 static bool g_nativeDone;
 
 static void ReadSettings()
@@ -62,10 +62,9 @@ static void ReadSettings()
     {
         if (_stricmp(view, ViewNames[i]) == 0) g_zeroView = i;
     }
-    g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     g_nativeDone = GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath) != 0;
-    Log("Settings: Zero view %s (%dx%d), skip intro %s, native resolution %s", ViewNames[g_zeroView], ViewSizes[g_zeroView][0], ViewSizes[g_zeroView][1],
-        g_skipIntro ? "on" : "off", g_nativeDone ? "already set on an earlier start" : "not set yet");
+    Log("Settings: Zero view %s (%dx%d), native resolution %s", ViewNames[g_zeroView], ViewSizes[g_zeroView][0], ViewSizes[g_zeroView][1],
+        g_nativeDone ? "already set on an earlier start" : "not set yet");
 }
 
 static SIZE MonitorSize()
@@ -97,16 +96,21 @@ static const int PictureWidth = 0x508;
 static const int PictureHeight = 0x50C;
 static const int GameNumber = 0x530;
 
+static bool g_roomsReady;
 static bool g_fullReady;
+// True until a screen turns out to be something else.
+static bool g_level = true;
 static void SetLowChecks(bool full);
 
-// Z Chaser's two displays sit in frames drawn for the original size.
+// Z Chaser's two displays sit in frames drawn for the original size. Title screens, story pictures and status
+// screens are only drawn for it too.
 static void SetZeroSize()
 {
-    int view = g_framed ? OriginalView : g_zeroView == FullView && !g_fullReady ? WideView : g_zeroView;
+    int chosen = g_framed ? OriginalView : g_zeroView == FullView && !g_fullReady ? WideView : g_zeroView;
+    int view = g_level ? chosen : OriginalView;
     memcpy(g_zeroSize, ViewSizes[view], sizeof(ViewSizes[view]));
     memcpy(g_zeroCrop, ViewCrops[view], sizeof(ViewCrops[view]));
-    SetLowChecks(view == FullView);
+    SetLowChecks(chosen == FullView);
 }
 
 static void PictureSizeHook(void* manager)
@@ -127,7 +131,7 @@ static void PictureSizeHook(void* manager)
     lastHeight = height;
     static const char* const names[] = { "no game", "Mega Man Zero", "Mega Man Zero 2", "Mega Man Zero 3", "Mega Man Zero 4", "Mega Man ZX", "Mega Man ZX Advent", "launcher" };
     Log("Game %d (%s), display mode %d: picture is %dx%d%s", game, game >= 0 && game < _countof(names) ? names[game] : "unknown",
-        mode, width, height, game < 1 || game > 4 ? "" : width == ViewSizes[WideView][0] ? ", the game's own is 240x160" : g_framed ? ", to fit Z Chaser's frames" : "");
+        mode, width, height, game < 1 || game > 4 ? "" : width == ViewSizes[WideView][0] ? ", the game's own is 240x160" : g_framed ? ", to fit Z Chaser's frames" : !g_level ? ", because this screen is not a level" : "");
 }
 
 static bool FullWidthZero()
@@ -223,13 +227,17 @@ typedef __int64 (*LoadLayerFn)(int* layer, const int* place, BYTE* cells);
 static LoadLayerFn g_layerStep;
 static LoadLayerFn g_layerFill;
 static const int RowHeight = 16;
+static const int BlockWidth = 240;
 static const int BlockHeight = 160;
 static const int LayerPlaceDown = 10;
-static struct { const int* layer; const BYTE* cells; bool moves; } g_loaded[16];
+static const int LayerBlocks = 32;    // starts with how many blocks wide the layer is
+struct LoadedLayer { const int* layer; const BYTE* cells; int width; bool moves; };
+static LoadedLayer g_loaded[16];
 
-// Remembers where each layer's tiles are, and whether it has moved up or down in this room.
-static void NoteLayer(const int* layer, const BYTE* cells, int moved)
+// Remembers where each layer's tiles are, its width, and whether it has moved up or down in this room.
+static void NoteLayer(int* layer, const BYTE* cells, int moved)
 {
+    int width = *At<const BYTE*>(layer, LayerBlocks) * BlockWidth;
     int free = -1;
     for (int i = _countof(g_loaded) - 1; i >= 0; i--)
     {
@@ -237,12 +245,13 @@ static void NoteLayer(const int* layer, const BYTE* cells, int moved)
         if (loaded.layer == layer && loaded.cells == cells)
         {
             if (moved != 0) loaded.moves = abs(moved) < RowHeight;
+            loaded.width = width;
             return;
         }
         if (loaded.layer == layer || loaded.cells == cells) loaded = {};
         if (loaded.layer == nullptr) free = i;
     }
-    if (free >= 0) g_loaded[free] = { layer, cells, false };
+    if (free >= 0) g_loaded[free] = { layer, cells, width, false };
 }
 
 static __int64 LoadLower(LoadLayerFn load, int* layer, const int* place, BYTE* cells)
@@ -275,9 +284,11 @@ static ScreenLinesFn g_screenLines;
 static int LinesStart;
 static int LineSize;
 static const int LineMain = 8;
+static const int ScreenWidth = 256;
 static const int ScreenHeight = 192;
 static const int MiddleLine = 96;
 static const int BarLines = 16;
+static const int LongestShake = 4;
 // Words in a line's settings. Each layer has its own control, then its own scroll across and down.
 static const int LayersOn = 0;
 static const int CellBank = 1;
@@ -286,21 +297,20 @@ static const int LayerScrollAcross = 8;
 static const int LayerScrollDown = 9;
 static const int InsideBoxes = 36;
 static const int OutsideBoxes = 37;
+static const int LayerMixing = 40;
 static const int Brightness = 54;
-static const int Whiter = 1;    // the top two bits of the brightness
-static const int Darker = 2;
-static const int FullBrightness = 16;
 static const WORD FirstLayerOn = 0x100;
-static const WORD FirstBoxOn = 0x2000;
+static const int LongestBlank = 10;
 static const int TextAtRest = 256 - BarLines;
 static const WORD UnfilledCell = 0x1111;
+static const WORD FlipAcross = 0x400;
+static const WORD FlipDown = 0x800;
+static const int VideoSize = 0x80000;
 // The DS memory belongs to a different object than the lines.
 static void** g_chip;
 static const int ChipRegisters = 64;
 static const int ChipPalette = 72;
 static const int ChipVideo = 80;
-// True until the lines say otherwise, so the side sprites still work without them.
-static bool g_level = true;
 
 static WORD* ScreenLine(void* chip, int line)
 {
@@ -318,12 +328,76 @@ static int LayerDown(const WORD* line, int layer)
     return line[LayerScrollDown + layer * 2] & 255;
 }
 
+// A layer is a map of 8x8 tiles, one or two screens across and down. This finds the map's cell at a place on the screen.
+static WORD* MapCell(BYTE* video, const WORD* line, int layer, int across, int down)
+{
+    WORD control = line[LayerControl + layer];
+    int wide = control >> 14 & 1;
+    int x = (line[LayerScrollAcross + layer * 2] + across) & (wide ? 511 : 255);
+    int y = (line[LayerScrollDown + layer * 2] + down) & (control >> 15 ? 511 : 255);
+    int map = (control >> 8 & 31) + x / 256 + (y / 256 << wide);
+    return (WORD*)(video + (((line[CellBank] >> 11 & 7) << 16) + map * 0x800 + (y % 256 / 8 * 32 + x % 256 / 8) * 2) % VideoSize);
+}
+
+static bool EmptyCell(const BYTE* video, const WORD* line, int layer, WORD cell)
+{
+    static const BYTE nothing[32] = {};
+    int tile = ((line[CellBank] >> 8 & 7) << 16) + (line[LayerControl + layer] >> 2 & 15) * 0x4000 + (cell & 1023) * sizeof(nothing);
+    return memcmp(video + tile % VideoSize, nothing, sizeof(nothing)) == 0;
+}
+
+static bool LayerOn(const WORD* line, int layer)
+{
+    return (line[LayersOn] & FirstLayerOn << layer) != 0;
+}
+
+// Where the middle of the picture is in the level, in pixels, and the room it's in.
+struct Place
+{
+    const Rooms& rooms;
+    int x;
+    int y;
+    int room;
+
+    int RoomAt(int across, int down) const
+    {
+        return rooms.at((x - ScreenWidth / 2 + across) << 8, (y - MiddleLine + down) << 8);
+    }
+
+    // Beside open space only the unused parts of the map are past the end.
+    bool PastSide(int from, int to) const
+    {
+        return from < rooms.open ? !Joined(from, to) : to >= OutsideMap;
+    }
+
+    // The game joins rooms whose numbers are next to each other.
+    bool Joined(int from, int to) const
+    {
+        return (BYTE)(to - from + 1) <= 2 || (to >= rooms.open && to < OutsideMap);
+    }
+};
+
+// The camera can be a frame ahead of the picture. Go by where the level is really drawn. Some levels are drawn
+// whole blocks away from where the camera counts, and any number of blocks is a multiple of 16 columns and 32 lines.
+static Place FindPlace(const WORD* middle, const Rooms& rooms)
+{
+    int x = rooms.camera[0] >> 8;
+    int y = rooms.camera[1] >> 8;
+    x += ((middle[LayerScrollAcross + 2] + ScreenWidth / 2 - x + 8) & 15) - 8;
+    y += ((LayerDown(middle, 1) + MiddleLine - y + 16) & 31) - 16;
+    return { rooms, x, y, rooms.at(x << 8, y << 8) };
+}
+
 // Levels are always on layer 1, set up the same way in all four games. Title screens, story pictures and
-// status screens use other settings. They are drawn for the original view, with leftovers around them.
+// status screens use other settings. They have leftovers around the original view.
+// Some room changes blank the layer for two frames, and the picture shouldn't change size for those.
 static bool LevelOnScreen(const WORD* line, int game)
 {
     WORD control = line[LayerControl + 1];
     bool on = (line[LayersOn] & FirstLayerOn << 1) != 0;
+    static int blankFrames;
+    blankFrames = on ? 0 : blankFrames + 1;
+    if (!on && line[Brightness] == 0 && blankFrames <= LongestBlank) return g_level;
     bool level = on && (control & 0xFFFC) == 0x4240;
     static DWORD seen[64];
     static int count;
@@ -334,75 +408,396 @@ static bool LevelOnScreen(const WORD* line, int game)
     }
     if (count == _countof(seen)) return level;
     seen[count++] = key;
-    if (!on) Log("Game %d: layer 1 is off, so this is not a level and keeps the original view's black edges", game);
-    else Log("Game %d: layer 1 is set to 0x%04X, %s", game, control, level ? "a level" : "not a level, so it keeps the original view's black edges");
+    if (!on) Log("Game %d: layer 1 is off, so this is not a level and gets the original view", game);
+    else Log("Game %d: layer 1 is set to 0x%04X, %s", game, control, level ? "a level" : "not a level, so it gets the original view");
     return level;
+}
+
+// Clouds can use the memory of a layer from an earlier room. That one no longer moves with the picture.
+static const LoadedLayer* FindLoaded(const BYTE* video, const WORD* line, int layer)
+{
+    const BYTE* cells = video + ((line[CellBank] >> 11 & 7) << 16) + (line[LayerControl + layer] >> 8 & 31) * 0x800;
+    for (const LoadedLayer& loaded : g_loaded)
+    {
+        if (loaded.layer == nullptr || loaded.cells != cells) continue;
+        int across = (signed char)(line[LayerScrollAcross + layer * 2] - loaded.layer[0]);
+        int down = (signed char)(line[LayerScrollDown + layer * 2] - loaded.layer[1]);
+        return abs(across) <= RowHeight && abs(down) <= RowHeight ? &loaded : nullptr;
+    }
+    return nullptr;
+}
+
+// True for a place on the screen that is past the last of a layer's blocks. A layer that moves slower than the
+// level can end before the room does.
+static bool PastLayer(const LoadedLayer* loaded, const WORD* line, int layer, int across, int down)
+{
+    if (loaded == nullptr) return false;
+    // The screen can be a little away from where the layer counts when it shakes.
+    int x = loaded->layer[0];
+    int y = loaded->layer[1];
+    x += (signed char)(line[LayerScrollAcross + layer * 2] - x) + across;
+    y += (signed char)(line[LayerScrollDown + layer * 2] - y) + down;
+    return x < 0 || y < 0 || x >= loaded->width;
 }
 
 // Many backgrounds are pictures exactly as tall as the original view. Above and below one there is some other
 // picture, or tiles that were never filled in.
-static bool PictureEnds(const WORD* line, int number, int layer, const BYTE* video)
+static bool PictureEnds(const LoadedLayer* loaded)
 {
-    const BYTE* cells = video + ((line[CellBank] >> 11 & 7) << 16) + (line[LayerControl + layer] >> 8 & 31) * 0x800;
-    for (const auto& loaded : g_loaded)
-    {
-        if (loaded.layer != nullptr && loaded.cells == cells) return !loaded.moves && (loaded.layer[1] + BarLines) % BlockHeight == 0;
-    }
-    const WORD* row = (const WORD*)(cells + ((LayerDown(line, layer) + number) & 255) / 8 * 64);
+    return loaded != nullptr && !loaded->moves && (loaded->layer[1] + BarLines) % BlockHeight == 0;
+}
+
+static bool UnfilledLine(BYTE* video, const WORD* line, int layer, int number)
+{
+    const WORD* row = &At<WORD>(video, ((BYTE*)MapCell(video, line, layer, 0, number) - video) & ~63);
     return row[0] == UnfilledCell && row[31] == UnfilledCell;
 }
 
-// Shows the hidden lines by giving them the picture's brightness. Lines in another room stay black, and the
-// text layer has leftovers around its 160 lines. Text that scrolls through the picture has none and stays.
-static void ShowHiddenLines(void* chip, int game)
+// Clouds are a picture shorter than their map, and the rest of the map can hold leftovers of some other picture.
+// Those use none of the colour sets of the picture's own row at the edge of the original view.
+static bool OtherPicture(BYTE* video, const WORD* line, int layer, int edge, int number)
 {
-    const Rooms& rooms = g_rooms[game - 1];
-    const WORD* middle = ScreenLine(chip, MiddleLine);
-    int x = rooms.camera[0];
-    int y = rooms.camera[1] >> 8;
-    // The camera can be a frame ahead of the picture. Go by where the level is really drawn. Some levels are
-    // drawn whole blocks away from where the camera counts, and any number of blocks is a multiple of 32 lines.
-    y += ((LayerDown(middle, 1) + MiddleLine - y + BarLines) & 31) - BarLines;
-    int here = rooms.at(x, y << 8);
-    const BYTE* video = ChipMemory(ChipVideo);
-    int outside[2] = {};
-    int mirrored[2] = {};
-    for (int i = 0; i < BarLines * 2; i++)
+    int colours[2] = {};
+    for (int i = 0; i < 2; i++)
     {
-        bool below = i >= BarLines;
-        int number = below ? ScreenHeight - 1 - (i - BarLines) : i;
-        int there = rooms.at(x, (y - MiddleLine + number) << 8);
-        // The game joins rooms whose numbers are next to each other.
-        bool joined = (BYTE)(there - here + 1) <= 2 || (there >= rooms.open && there < OutsideMap);
-        if (here < rooms.open && !joined)
-        {
-            outside[below]++;
-            continue;
-        }
+        const WORD* row = &At<WORD>(video, ((BYTE*)MapCell(video, line, layer, 0, i == 0 ? edge : number) - video) & ~63);
+        for (int cell = 0; cell < 32; cell++) colours[i] |= 1 << (row[cell] >> 12);
+    }
+    return (colours[0] & colours[1]) == 0;
+}
 
-        WORD* line = ScreenLine(chip, number);
-        line[Brightness] = ScreenLine(chip, below ? ScreenHeight - 1 - BarLines : BarLines)[Brightness];
-        if (LayerDown(line, 0) == TextAtRest) line[LayersOn] &= ~FirstLayerOn;
-        // The line as far inside the picture as this one is outside it.
-        int inside = (below ? ScreenHeight - BarLines : BarLines) * 2 - 1 - number;
-        const WORD* from = ScreenLine(chip, inside);
-        bool ended = false;
+// Skies scroll differently on each line and don't follow the level's blocks. The top and bottom of one don't
+// match, so it ends where its map does.
+static bool SkyLayer(void* chip, const LoadedLayer* loaded, int layer)
+{
+    if (loaded != nullptr) return false;
+    const WORD* first = ScreenLine(chip, BarLines) + LayerScrollAcross + layer * 2;
+    for (int number = BarLines + 1; number < ScreenHeight - BarLines; number++)
+    {
+        if (memcmp(ScreenLine(chip, number) + LayerScrollAcross + layer * 2, first, 2 * sizeof(WORD)) != 0) return true;
+    }
+    return false;
+}
+
+static bool SkyEnds(const WORD* line, int layer, int edge, int number)
+{
+    int bits = line[LayerControl + layer] >> 15 ? 9 : 8;
+    int down = (short)line[LayerScrollDown + layer * 2];
+    return (down + edge) >> bits != (down + number) >> bits;
+}
+
+// The cells changed to fill the sides, as places in the video memory. They are only in there while a layer is
+// drawn. The game fills in its maps as the camera moves, so it must never find them or write over them.
+static struct { int at; WORD was, now; bool shown; } g_filled[1024];
+static int g_filledCount;
+
+static void ShowCells(BYTE* video)
+{
+    for (int i = 0; i < g_filledCount; i++)
+    {
+        auto& filled = g_filled[i];
+        filled.shown = At<WORD>(video, filled.at) == filled.was;
+        if (filled.shown) At<WORD>(video, filled.at) = filled.now;
+    }
+}
+
+static void PutCellsBack(BYTE* video)
+{
+    for (int i = g_filledCount - 1; i >= 0; i--)
+    {
+        auto& filled = g_filled[i];
+        if (filled.shown && At<WORD>(video, filled.at) == filled.now) At<WORD>(video, filled.at) = filled.was;
+        filled.shown = false;
+    }
+}
+
+typedef __int64 (*LayerDrawFn)(void* layer, void* draw);
+static LayerDrawFn g_layerDraw;
+
+static __int64 LayerDrawHook(void* layer, void* draw)
+{
+    // Layers can be drawn at the same time. The first one puts the cells in and the last one takes them out.
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static int drawing;
+    BYTE* video = ChipMemory(ChipVideo);
+    if (video == nullptr) return g_layerDraw(layer, draw);
+    AcquireSRWLockExclusive(&lock);
+    if (drawing++ == 0) ShowCells(video);
+    ReleaseSRWLockExclusive(&lock);
+    __int64 result = g_layerDraw(layer, draw);
+    AcquireSRWLockExclusive(&lock);
+    if (--drawing == 0) PutCellsBack(video);
+    ReleaseSRWLockExclusive(&lock);
+    return result;
+}
+
+static void MirrorCell(BYTE* video, WORD* to, const WORD* from, WORD flip)
+{
+    WORD now = *from ^ flip;
+    if (*to == now || g_filledCount == _countof(g_filled)) return;
+    g_filled[g_filledCount++] = { (int)((BYTE*)to - video), *to, now, true };
+    *to = now;
+}
+
+// True when a background picture that stands still has nothing in its outer column, all the way down, and is
+// complete in the one beside it.
+static bool PictureStops(void* chip, BYTE* video, int layer, int edge, int inward)
+{
+    for (int number = BarLines; number < ScreenHeight - BarLines; number += 8)
+    {
+        const WORD* line = ScreenLine(chip, number);
+        if (!LayerOn(line, layer) || !EmptyCell(video, line, layer, *MapCell(video, line, layer, edge, number))) return false;
+        if (EmptyCell(video, line, layer, *MapCell(video, line, layer, edge + inward, number))) return false;
+    }
+    return true;
+}
+
+// The original view stops 8 columns short of each side of the DS screen. Past the end of a room those columns
+// are empty or have pieces of some other room, so they mirror the room's own. Backgrounds can stop there too.
+static void FillSides(void* chip, BYTE* video, int game, const Place& place)
+{
+    static int lastGame, lastRoom = -1, logged;
+    static struct { int across; bool moves; } layers[4];
+    const WORD* middle = ScreenLine(chip, MiddleLine);
+    if (game != lastGame || place.room != lastRoom) logged = 0;
+    lastGame = game;
+    lastRoom = place.room;
+    int filled = 0;
+    for (int layer = 1; layer < 4; layer++)
+    {
+        int scroll = middle[LayerScrollAcross + layer * 2];
+        int moved = abs(((scroll - layers[layer].across + 256) & 511) - 256);
+        // A longer jump is a different picture.
+        if (moved != 0) layers[layer].moves = moved < RowHeight;
+        layers[layer].across = scroll;
+        const LoadedLayer* loaded = FindLoaded(video, middle, layer);
+        for (int right = 0; right < 2; right++)
+        {
+            int edge = right ? ScreenWidth - 1 : 0;
+            int inward = right ? -8 : 8;
+            bool stops = !layers[layer].moves && scroll % 8 == 0 && PictureStops(chip, video, layer, edge, inward);
+            int next;
+            for (int number = 0; number < ScreenHeight; number = next)
+            {
+                const WORD* line = ScreenLine(chip, number);
+                next = number + 8 - (line[LayerScrollDown + layer * 2] + number) % 8;
+                if (!LayerOn(line, layer)) continue;
+                int width = line[LayerControl + layer] >> 14 & 1 ? 511 : 255;
+                int room = place.RoomAt(ScreenWidth / 2, number);
+                bool withLevel = room < OutsideMap && ((line[LayerScrollAcross + layer * 2] - line[LayerScrollAcross + 2]) & width) == 0;
+                // A shaking screen can show a second column past the end.
+                int outside = 0;
+                while (outside < 3 && (PastLayer(loaded, line, layer, edge + inward * outside, number) || (withLevel && place.PastSide(room, place.RoomAt(edge + inward * outside, number))))) outside++;
+                if (outside == 3) continue;
+                const WORD* cell = MapCell(video, line, layer, edge, number);
+                const WORD* beside = MapCell(video, line, layer, edge + inward, number);
+                int why = outside > 0 ? 1 : *cell == UnfilledCell && *beside != UnfilledCell ? 2 : stops ? 4 : 0;
+                if (why == 0) continue;
+                if (outside == 0) outside = 1;
+                for (int i = 0; i < outside; i++)
+                {
+                    MirrorCell(video, MapCell(video, line, layer, edge + inward * i, number), MapCell(video, line, layer, edge + inward * (outside * 2 - 1 - i), number), FlipAcross);
+                }
+                filled |= why << right * 3;
+            }
+        }
+    }
+
+    if ((filled & ~logged) == 0) return;
+    logged |= filled;
+    static const char* const reasons[] = { "nothing", "the room or a layer ends", "the background has unfilled tiles", "the room or a layer ends and the background has unfilled tiles", "the background picture ends", "the room and the background picture end", "the background picture ends and has unfilled tiles", "the room and the background picture end, with unfilled tiles" };
+    Log("Game %d, room %d at %d,%d: filled the outer 8 columns with a mirror of the ones beside them. Left: %s. Right: %s",
+        game, place.room, place.x, place.y, reasons[logged & 7], reasons[logged >> 3]);
+}
+
+// Where the room ends above or below the picture. The camera stops where a block of the level does.
+struct RoomEnd
+{
+    int last;        // the room's last line on the screen
+    bool inView;     // it is in the 16 added lines, or a screen shake away from them
+    bool ends;       // the room ends for the whole width
+};
+
+// Water and clouds are a see-through layer in front of the level.
+static bool SeeThrough(const WORD* line, int layer)
+{
+    bool mixed = (line[LayerMixing] & 0xC0) == 0x40 && (line[LayerMixing] & 1 << layer) != 0;
+    return mixed && (line[LayerControl + layer] & 3) < (line[LayerControl + 1] & 3);
+}
+
+// True when no layer has anything at a place on the screen. See-through ones don't count.
+static bool EmptyPlace(void* chip, BYTE* video, int across, int number)
+{
+    const WORD* line = ScreenLine(chip, number);
+    for (int layer = 1; layer < 4; layer++)
+    {
+        if (LayerOn(line, layer) && !SeeThrough(line, layer) && !EmptyCell(video, line, layer, *MapCell(video, line, layer, across, number))) return false;
+    }
+    return true;
+}
+
+// The same from here to the edge of the screen.
+static bool EmptyColumn(void* chip, BYTE* video, int across, int number, int step)
+{
+    for (; number >= 0 && number < ScreenHeight; number += step * 8)
+    {
+        if (!EmptyPlace(chip, video, across, number)) return false;
+    }
+    return true;
+}
+
+// The picture furthest back can run out below the original view, with nothing but empty tiles from there on.
+// It has when the view's last line had nothing empty. Otherwise the empty tiles are part of the scenery.
+static bool BackEnds(void* chip, BYTE* video, int layer, int edge, int number)
+{
+    const WORD* line = ScreenLine(chip, number);
+    const WORD* last = ScreenLine(chip, edge);
+    if (layer != 3 || (line[LayerControl + layer] & 3) != 3) return false;
+    bool started = false;
+    for (int across = 0; across < ScreenWidth; across += 8)
+    {
+        if (!EmptyCell(video, line, layer, *MapCell(video, line, layer, across, number)) || EmptyPlace(chip, video, across, edge)) return false;
+        started |= !EmptyCell(video, last, layer, *MapCell(video, last, layer, across, edge));
+    }
+    return started;
+}
+
+static RoomEnd FindEnd(void* chip, BYTE* video, const Place& place, bool below)
+{
+    int step = below ? 1 : -1;
+    int edge = below ? ScreenHeight - 1 - BarLines : BarLines;
+    int down = (place.y + BlockHeight * 1000) % BlockHeight - BlockHeight / 2;
+    int beyond = below ? -down : down;
+    RoomEnd end = { edge + step * beyond, beyond >= -LongestShake && beyond < BarLines, false };
+    if (!end.inView || place.room >= place.rooms.open) return end;
+    // Two rooms can have numbers next to each other with nothing between them. The camera stops there too.
+    int empty = 0;
+    for (int across = 4; across < ScreenWidth; across += 8) empty += EmptyColumn(chip, video, across, end.last + step * 4, step);
+    end.ends = empty >= ScreenWidth / 8 * 3 / 4 || !place.Joined(place.room, place.RoomAt(ScreenWidth / 2, end.last + step));
+    return end;
+}
+
+// The room above or below can end for part of the width only. Each column of tiles past the end then mirrors
+// the ones on the other side of it.
+static int FillColumns(void* chip, BYTE* video, const Place& place, const RoomEnd& end, bool below)
+{
+    if (end.ends || !end.inView) return 0;
+    int step = below ? 1 : -1;
+    const WORD* last = ScreenLine(chip, end.last);
+    int shift = last[LayerScrollAcross + 2] & 7;
+    bool past[ScreenWidth / 8 + 1];
+    int count = 0;
+    for (int i = 0; i < _countof(past); i++)
+    {
+        int across = min(max(i * 8 + 4 - shift, 0), ScreenWidth - 1);
+        int inside = place.RoomAt(across, end.last);
+        int outside = place.RoomAt(across, end.last + step);
+        // A tall boss room can have walls that stop where the camera does, with nothing above them.
+        bool stops = outside >= place.rooms.open || (LayerOn(last, 1) && !EmptyCell(video, last, 1, *MapCell(video, last, 1, across, end.last)));
+        past[i] = inside < place.rooms.open && (!place.Joined(inside, outside) || (stops && EmptyColumn(chip, video, across, end.last + step * 4, step)));
+        count += past[i];
+    }
+    if (count == 0) return 0;
+    for (int number = end.last + step * 4; number > -4 && number < ScreenHeight + 4; number += step * 8)
+    {
+        const WORD* line = ScreenLine(chip, min(max(number, 0), ScreenHeight - 1));
         for (int layer = 1; layer < 4; layer++)
         {
-            if (video == nullptr || !(line[LayersOn] & FirstLayerOn << layer) || !PictureEnds(line, number, layer, video)) continue;
-            line[LayerScrollAcross + layer * 2] = from[LayerScrollAcross + layer * 2];
-            line[LayerScrollDown + layer * 2] = (from[LayerScrollDown + layer * 2] + inside - number) & 511;
-            ended = true;
+            if (!LayerOn(line, layer) || (line[LayerScrollDown + layer * 2] + end.last + below) % 8 != 0) continue;
+            for (int across = 4 - (line[LayerScrollAcross + layer * 2] & 7); across < ScreenWidth + 4; across += 8)
+            {
+                if (!past[min(max((across + shift) / 8, 0), ScreenWidth / 8)]) continue;
+                MirrorCell(video, MapCell(video, line, layer, across, number), MapCell(video, line, layer, across, end.last * 2 + step - number), FlipDown);
+            }
         }
-        if (ended) mirrored[below]++;
+    }
+    return count;
+}
+
+// Clouds and water scroll differently on every line, and the game only sets that for the original view. The
+// hidden lines are left at 0,0, so they carry on from the nearest line that was set.
+static void CarryScrollOn(void* chip)
+{
+    for (int number = 0; number < ScreenHeight; number++)
+    {
+        if (number == BarLines) number = ScreenHeight - BarLines;
+        WORD* line = ScreenLine(chip, number);
+        const WORD* edge = ScreenLine(chip, number < BarLines ? BarLines : ScreenHeight - 1 - BarLines);
+        for (int layer = 1; layer < 4; layer++)
+        {
+            WORD* scroll = line + LayerScrollAcross + layer * 2;
+            if (scroll[0] == 0 && scroll[1] == 0) memcpy(scroll, edge + LayerScrollAcross + layer * 2, 2 * sizeof(WORD));
+        }
+    }
+}
+
+// Shows the hidden lines by giving them the picture's brightness. Past the end of the room they mirror the
+// room's own last lines, and a layer that ends does the same. Sprites are never mirrored. The text layer has
+// leftovers around its 160 lines. Text that scrolls through the picture has none and stays.
+static void ShowHiddenLines(void* chip, BYTE* video, int game, const Place& place, const RoomEnd (&ends)[2], const int (&columns)[2])
+{
+    const WORD* middle = ScreenLine(chip, MiddleLine);
+    const LoadedLayer* loaded[4] = {};
+    bool sky[4] = {};
+    for (int layer = 1; layer < 4; layer++)
+    {
+        loaded[layer] = FindLoaded(video, middle, layer);
+        sky[layer] = LayerOn(middle, layer) && SkyLayer(chip, loaded[layer], layer);
+    }
+    int outside[2] = {};
+    int mirrored[2] = {};
+    for (int below = 0; below < 2; below++)
+    {
+        int step = below ? 1 : -1;
+        int edge = below ? ScreenHeight - 1 - BarLines : BarLines;
+        const RoomEnd& end = ends[below];
+        int lastInside = end.ends && (end.last - edge) * step < 0 ? end.last : edge;
+        // From the picture outwards, because a line can mirror one that is mirrored itself.
+        for (int number = lastInside + step; number >= 0 && number < ScreenHeight; number += step)
+        {
+            if (place.room < place.rooms.open && outside[below] == 0)
+            {
+                if (end.ends ? (number - end.last) * step <= 0 : place.Joined(place.room, place.RoomAt(ScreenWidth / 2, number))) lastInside = number;
+                else outside[below] = abs((below ? ScreenHeight : -1) - number);
+            }
+
+            WORD* line = ScreenLine(chip, number);
+            bool hidden = (number - edge) * step > 0;
+            if (hidden)
+            {
+                line[Brightness] = ScreenLine(chip, edge)[Brightness];
+                if (LayerDown(line, 0) == TextAtRest) line[LayersOn] &= ~FirstLayerOn;
+            }
+            bool ended = false;
+            for (int layer = 1; layer < 4; layer++)
+            {
+                if (!LayerOn(line, layer)) continue;
+                int last = outside[below] != 0 ? lastInside : number;
+                while ((last - edge) * step > 0 && (PastLayer(loaded[layer], line, layer, ScreenWidth / 2, last) || UnfilledLine(video, line, layer, last) || (loaded[layer] == nullptr && OtherPicture(video, line, layer, edge, last)) || (sky[layer] && SkyEnds(line, layer, edge, last)) || (below && BackEnds(chip, video, layer, edge, last)))) last -= step;
+                if (last == number && hidden && PictureEnds(loaded[layer])) last = edge;
+                if (last == number) continue;
+                // The line as far inside the end as this one is outside it.
+                int inside = last * 2 + step - number;
+                const WORD* from = ScreenLine(chip, inside);
+                line[LayerScrollAcross + layer * 2] = from[LayerScrollAcross + layer * 2];
+                line[LayerScrollDown + layer * 2] = (from[LayerScrollDown + layer * 2] + inside - number) & 511;
+                if (outside[below] == 0 || last != lastInside) ended = true;
+            }
+            if (ended) mirrored[below]++;
+        }
     }
 
     static int lastGame, lastRoom = -1;
-    if (game == lastGame && here == lastRoom) return;
+    if (game == lastGame && place.room == lastRoom) return;
     lastGame = game;
-    lastRoom = here;
-    Log("Game %d, room %d at %d,%d: 16 more lines above and below. %d above and %d below are outside the room and stay black. A background picture ends before %d above and %d below, so they mirror its last lines",
-        game, here, x >> 8, y, outside[0], outside[1], mirrored[0], mirrored[1]);
+    lastRoom = place.room;
+    Log("Game %d, room %d at %d,%d: 16 more lines above and below. %d above and %d below are past the end of the room and mirror its last lines. A background ends before %d above and %d below, so they mirror its last lines. The room ends above %d and below %d of the 33 columns of tiles",
+        game, place.room, place.x, place.y, outside[0], outside[1], mirrored[0], mirrored[1], columns[0], columns[1]);
+    for (int layer = 1; layer < 4; layer++)
+    {
+        if (loaded[layer] == nullptr || !LayerOn(middle, layer)) continue;
+        Log("Layer %d is %d wide, now at %d,%d", layer, loaded[layer]->width, loaded[layer]->layer[0], loaded[layer]->layer[1]);
+    }
 }
 
 // A laser is a hole cut in the level, moved on every line, that shows the screen's empty colour. The text
@@ -438,48 +833,39 @@ static void HideLaserColour(const WORD* line, int game)
     *empty = 0;
 }
 
-// A white flash only brightens the picture's own lines. The ones that stay black above and below brighten with it.
-static void BrightenBlackLines(void* chip, int game)
-{
-    WORD flash = ScreenLine(chip, MiddleLine)[Brightness];
-    const WORD* empty = (const WORD*)ChipMemory(ChipPalette);
-    if (flash >> 14 != Whiter || empty == nullptr) return;
-    // With nothing on it a line shows the screen's empty colour. The game often whitens that too, so the line only
-    // gets the part of the flash that is still missing.
-    int strength = min(flash & 31, FullBrightness);
-    int grey = *empty & 31;
-    bool usable = (*empty & 0x7FFF) == grey * 0x421 && (grey - 2) * FullBrightness <= strength * 31;
-    int missing = grey == 31 ? 0 : max(0, (strength * 31 - grey * FullBrightness + (31 - grey) / 2) / (31 - grey));
-    int count = 0;
-    for (int i = 0; i < BarLines * 2; i++)
-    {
-        WORD* line = ScreenLine(chip, i < BarLines ? i : ScreenHeight - BarLines * 2 + i);
-        if (line[Brightness] >> 14 != Darker) continue;
-        count++;
-        if (!usable) continue;
-        // Sprites are only kept off a line by a box that lets nothing through.
-        line[LayersOn] = (WORD)((line[LayersOn] & 0xFF) | FirstBoxOn);
-        line[InsideBoxes] = 0;
-        line[OutsideBoxes] = 0;
-        line[Brightness] = (WORD)(Whiter << 14 | missing);
-    }
-    static int lastGame[2];
-    if (count == 0 || game == lastGame[usable]) return;
-    lastGame[usable] = game;
-    if (usable) Log("Game %d: a white flash, now on the %d black lines above and below the picture too", game, count);
-    else Log("Game %d: a white flash, but the %d lines above and below stay black because the empty colour is 0x%04X", game, count, *empty);
-}
-
 static __int64 ScreenLinesHook(void* chip, BYTE secondPlayer)
 {
     __int64 result = g_screenLines(chip, secondPlayer);
-    if (secondPlayer || !FullWidthZero()) return result;
+    if (secondPlayer) return result;
+    g_filledCount = 0;
+    if (g_manager == nullptr || g_framed || g_zeroView == OriginalView) return result;
     int game = At<int>(g_manager, GameNumber);
-    g_level = LevelOnScreen(ScreenLine(chip, MiddleLine), game);
-    if (g_level) HideLaserColour(ScreenLine(chip, MiddleLine), game);
-    if (!FullHeightZero()) return result;
-    if (g_level) ShowHiddenLines(chip, game);
-    BrightenBlackLines(chip, game);
+    if (game < 1 || game > 4) return result;
+    const WORD* middle = ScreenLine(chip, MiddleLine);
+    bool level = LevelOnScreen(middle, game);
+    if (level != g_level)
+    {
+        g_level = level;
+        PictureSizeHook(g_manager);
+    }
+    if (!FullWidthZero()) return result;
+    HideLaserColour(middle, game);
+    if (!g_roomsReady) return result;
+    Place place = FindPlace(middle, g_rooms[game - 1]);
+    BYTE* video = ChipMemory(ChipVideo);
+    if (video == nullptr) return result;
+    if (!FullHeightZero())
+    {
+        FillSides(chip, video, game, place);
+        PutCellsBack(video);
+        return result;
+    }
+    CarryScrollOn(chip);
+    RoomEnd ends[2] = { FindEnd(chip, video, place, false), FindEnd(chip, video, place, true) };
+    int columns[2] = { FillColumns(chip, video, place, ends[0], false), FillColumns(chip, video, place, ends[1], true) };
+    FillSides(chip, video, game, place);
+    ShowHiddenLines(chip, video, game, place, ends, columns);
+    PutCellsBack(video);
     return result;
 }
 
@@ -516,8 +902,7 @@ static void HideScraps()
 }
 
 // The Zero games cover the 8 columns at each side of the DS screen with six black sprites, three
-// down each side. The wide view leaves them out in a level. Other screens keep them, because what is under
-// them was never meant to be seen.
+// down each side. The wider views leave them out.
 typedef __int64 (*SpriteDrawFn)(void* sprite, void* draw);
 static SpriteDrawFn g_spriteDraw;
 static const int SpriteEntry = 168;
@@ -543,14 +928,14 @@ static __int64 SpriteDrawHook(void* sprite, void* draw)
         if (CoverSprite(table + i * 4) && table[i * 4 + 2] == entry[2]) covers++;
     }
     // Zero 2 sometimes lists them twice in one frame.
-    bool leaveOut = covers >= 6 && g_level;
+    bool leaveOut = covers >= 6;
     static int lastGame;
     static bool lastLeftOut;
     if (game != lastGame || leaveOut != lastLeftOut)
     {
         lastGame = game;
         lastLeftOut = leaveOut;
-        Log("Game %d: %d black sprites at the sides of the picture, %s", game, covers, leaveOut ? "left out" : covers >= 6 ? "kept because this is not a level" : "at least 6 expected, left alone");
+        Log("Game %d: %d black sprites at the sides of the picture, %s", game, covers, leaveOut ? "left out" : "at least 6 expected, left alone");
     }
     if (!leaveOut) return g_spriteDraw(sprite, draw);
     HideScraps();
@@ -1429,7 +1814,7 @@ static const BYTE LogosFinished = 100;
 // The same two values the game writes itself once the logo screen has gone.
 static __int64 BootLogosHook(void* boot)
 {
-    if (g_skipIntro && At<BYTE>(boot, BootStep) == LogosNotStarted)
+    if (At<BYTE>(boot, BootStep) == LogosNotStarted)
     {
         At<const void*>(boot, BootScreen) = *g_noScreen;
         At<BYTE>(boot, BootStep) = LogosFinished;
@@ -1472,9 +1857,11 @@ static bool FindGameCode()
     InstallFeature("Sprites at the right edge", { Require("all 18 checks", FindEdgeChecks()), NativeChange{ "column 256 as the limit", true, nullptr, &MoveSpriteEdge, &RestoreSpriteEdge } });
     g_lowReady = FindLowChecks();
     bool lines = InstallFeature("Screen lines", { Require("place and size of a line", Field(ScreenLines, 0x3F, 0x9000, 0xA000, LinesStart) && Field(ScreenLines, 0xE2, 0x1120, 0x1120, LineSize)),
-        Detour(ScreenLines, &ScreenLinesHook, &g_screenLines) });
+        Detour(ScreenLines, &ScreenLinesHook, &g_screenLines), Detour(LayerDraw, &LayerDrawHook, &g_layerDraw) });
     bool layers = InstallFeature("Level layers", { Detour(LayerStep, &LayerStepHook, &g_layerStep), Detour(LayerFill, &LayerFillHook, &g_layerFill) });
-    g_fullReady = FindRooms() && g_lowReady && lines && layers;
+    g_roomsReady = FindRooms();
+    if (!g_roomsReady) Log("Room lookups not found: empty columns at the sides of some rooms stay");
+    g_fullReady = g_roomsReady && g_lowReady && lines && layers;
     Log(g_fullReady ? "The Full view is ready" : "The Full view is missing a part, so it shows the same as Wide");
     InstallFeature("DS screens", { Detour(ScreenLayout, &ScreenLayoutHook, &g_screenLayout) });
     g_renderer = (void**)AddressIn(Renderer, 3, sizeof(void*));

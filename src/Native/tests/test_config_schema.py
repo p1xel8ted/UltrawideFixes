@@ -229,6 +229,7 @@ HUDAspect=16:9
             self.assertNotIn(f'"{key}"', "\n".join(mvci))
         for key, index in [("WalkAreaPercent", 4), ("BattleFPS", 6), ("BattleVSync", 6)]:
             self.assertTrue(next(row for row in mvci if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'))
+        self.assertNotIn('"SkipIntro"', schema.generate(SRC / "MegaManZeroZX"))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
         self.assertNotIn("offline", midnight_suns.lower())
         self.assertIn('"Right Ctrl+U"', midnight_suns)
