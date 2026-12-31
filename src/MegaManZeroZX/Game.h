@@ -287,7 +287,11 @@ static const int LayerScrollDown = 9;
 static const int InsideBoxes = 36;
 static const int OutsideBoxes = 37;
 static const int Brightness = 54;
+static const int Whiter = 1;    // the top two bits of the brightness
+static const int Darker = 2;
+static const int FullBrightness = 16;
 static const WORD FirstLayerOn = 0x100;
+static const WORD FirstBoxOn = 0x2000;
 static const int TextAtRest = 256 - BarLines;
 static const WORD UnfilledCell = 0x1111;
 // The DS memory belongs to a different object than the lines.
@@ -434,6 +438,38 @@ static void HideLaserColour(const WORD* line, int game)
     *empty = 0;
 }
 
+// A white flash only brightens the picture's own lines. The ones that stay black above and below brighten with it.
+static void BrightenBlackLines(void* chip, int game)
+{
+    WORD flash = ScreenLine(chip, MiddleLine)[Brightness];
+    const WORD* empty = (const WORD*)ChipMemory(ChipPalette);
+    if (flash >> 14 != Whiter || empty == nullptr) return;
+    // With nothing on it a line shows the screen's empty colour. The game often whitens that too, so the line only
+    // gets the part of the flash that is still missing.
+    int strength = min(flash & 31, FullBrightness);
+    int grey = *empty & 31;
+    bool usable = (*empty & 0x7FFF) == grey * 0x421 && (grey - 2) * FullBrightness <= strength * 31;
+    int missing = grey == 31 ? 0 : max(0, (strength * 31 - grey * FullBrightness + (31 - grey) / 2) / (31 - grey));
+    int count = 0;
+    for (int i = 0; i < BarLines * 2; i++)
+    {
+        WORD* line = ScreenLine(chip, i < BarLines ? i : ScreenHeight - BarLines * 2 + i);
+        if (line[Brightness] >> 14 != Darker) continue;
+        count++;
+        if (!usable) continue;
+        // Sprites are only kept off a line by a box that lets nothing through.
+        line[LayersOn] = (WORD)((line[LayersOn] & 0xFF) | FirstBoxOn);
+        line[InsideBoxes] = 0;
+        line[OutsideBoxes] = 0;
+        line[Brightness] = (WORD)(Whiter << 14 | missing);
+    }
+    static int lastGame[2];
+    if (count == 0 || game == lastGame[usable]) return;
+    lastGame[usable] = game;
+    if (usable) Log("Game %d: a white flash, now on the %d black lines above and below the picture too", game, count);
+    else Log("Game %d: a white flash, but the %d lines above and below stay black because the empty colour is 0x%04X", game, count, *empty);
+}
+
 static __int64 ScreenLinesHook(void* chip, BYTE secondPlayer)
 {
     __int64 result = g_screenLines(chip, secondPlayer);
@@ -441,7 +477,9 @@ static __int64 ScreenLinesHook(void* chip, BYTE secondPlayer)
     int game = At<int>(g_manager, GameNumber);
     g_level = LevelOnScreen(ScreenLine(chip, MiddleLine), game);
     if (g_level) HideLaserColour(ScreenLine(chip, MiddleLine), game);
-    if (g_level && FullHeightZero()) ShowHiddenLines(chip, game);
+    if (!FullHeightZero()) return result;
+    if (g_level) ShowHiddenLines(chip, game);
+    BrightenBlackLines(chip, game);
     return result;
 }
 
