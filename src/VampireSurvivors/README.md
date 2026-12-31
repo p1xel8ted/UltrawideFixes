@@ -2,7 +2,7 @@
 
 Tested with the Steam version 1.17.129 (app 1794680).
 
-This version does not need BepInEx. The older BepInEx plugin is still in `VampireSurvivors-BepInEx`. Do not run both at once.
+This version does not need BepInEx. The older BepInEx plugin (0.2.6) is still in `VampireSurvivors-BepInEx`.
 
 Build with `./src/VampireSurvivors/build.ps1` from the repository root using PowerShell 7 and the x64 Visual Studio C++ tools.
 
@@ -12,7 +12,7 @@ Place these files beside `VampireSurvivors.exe`.
 - `VampireSurvivors.Ultrawide.ini`
 - Ultimate ASI Loader x64 as `winmm.dll` if a compatible loader is not already installed
 
-If the BepInEx version was installed, delete `winhttp.dll`, or just the `VampireSurvivors` plugin if you use other BepInEx mods.
+If the BepInEx version was installed, delete `winhttp.dll`. BepInEx 6.0.0-be.793, which came with it, crashes game version 1.17.129 at startup even with no plugins. BepInEx also does not start while Ultimate ASI Loader is installed as `winmm.dll`, so other BepInEx mods will not load beside this fix.
 
 ## Behaviour
 
