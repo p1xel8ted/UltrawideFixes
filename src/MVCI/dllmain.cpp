@@ -67,7 +67,9 @@ static volatile LONG g_windowHeight;
 #include "Pose.h"
 #include "Interpolation.h"
 #include "PostProcessing.h"
+#include "MenuBlur.h"
 static Target* const Targets[] = { &ConsoleCommand, &ResolutionChange, &ViewPoint, &LoadMap, &MenuAnchors, &NameListUse, &SetSlotAnchors,
+    &MenuBlur::Output, &MenuBlur::Swap,
     &FightStep, &FlowInstance, &LocalMode, &Replay, &OnlineReplay, &Spectator, &CameraDefaults, &FighterEdge,
     &BattleSettings, &TeamCPU, &AutoMatch,
     &Console::Spawn, &Console::CanSpawn, &Console::ViewportReset,
@@ -240,6 +242,7 @@ enum class MenuFit
     Training,
     Versus,
     Arcade,
+    Collection,
     CommandList,
     Controller,
     Centred,
@@ -249,6 +252,8 @@ enum class MenuFit
     Count,
 };
 
+static const char* const CollectionPages[] = { "WD_CollectionTop_C", "WD_ArtTop_New_C", "WD_MovisTop_C",
+    "WD_DBTop_C", "WD_VoiceTop_C", "WD_BgmTop_C" };
 static const char* const FullWidthMenus[] = { "WD_Fade_C", "WD_OnePoint_C", "WD_WindowBase_C" };
 // The start-up logos and the health warning, hidden when the intro is skipped.
 static const char* const IntroMenus[] = { "WD_EyeProtect_C", "WD_LogoCapcom_C", "WD_LogoMarvel_C", "WD_UE4_C", "WD_LogoCRIWare_C" };
@@ -306,6 +311,7 @@ static MenuFit FitOf(BYTE* widget, const float* anchors)
     if (strcmp(name, "WD_PauseMenu_Training_C") == 0) fit = MenuFit::Training;
     if (strcmp(name, "WD_PauseMenu_Versus_C") == 0) fit = MenuFit::Versus;
     if (strcmp(name, "WD_PauseMenu_Arcade_C") == 0) fit = MenuFit::Arcade;
+    if (NameIn(name, CollectionPages, _countof(CollectionPages))) fit = MenuFit::Collection;
     if (strcmp(name, "WD_CommandList_C") == 0) fit = MenuFit::CommandList;
     if (strcmp(name, "WD_KeyConfBranch_C") == 0) fit = MenuFit::Controller;
 
@@ -595,6 +601,8 @@ static void FitControllerBackground(BYTE* widget, float side)
     }
 }
 
+#include "Collection.h"
+
 // Centre full-screen menus inside the effective menu area.
 static float* MenuAnchorsHook(BYTE* widget, float* anchors)
 {
@@ -624,6 +632,25 @@ static float* MenuAnchorsHook(BYTE* widget, float* anchors)
     if (fit == MenuFit::FullWidth || fit == MenuFit::CornerPanel || height <= 0) return anchors;
 
     float side = MenuInset(width, height);
+    if (fit == MenuFit::Collection)
+    {
+        char name[128];
+        ClassName(widget, name, sizeof(name));
+        struct Placement { float side = -1; bool worked = false; };
+        static Placement pages[_countof(CollectionPages)];
+        for (int i = 0; i < _countof(CollectionPages); ++i)
+        {
+            if (strcmp(name, CollectionPages[i])) continue;
+            bool placed = PlaceCollection(widget, side, name);
+            if (pages[i].worked != placed || pages[i].side != side)
+            {
+                Log("%s: %s, control inset %.3f", name, placed ? "full-width Collection background" : "using menu width", side);
+                pages[i] = { side, placed };
+            }
+            if (placed) return anchors;
+            break;
+        }
+    }
     if (fit == MenuFit::Controller)
     {
         FitControllerBackground(widget, side);
@@ -657,6 +684,7 @@ static bool LoadMapHook(void* flow, FString* name, bool fullPath)
 {
     Interpolation::Reset();
     const wchar_t* map = name != nullptr && name->letters != nullptr ? name->letters : L"";
+    MenuBlur::Map(map);
     if (!g_introOver)
     {
         g_introOver = true;
@@ -782,6 +810,7 @@ static void InstallGameHooks()
     InstallWalkArea();
     Console::Install(g_enableConsole);
     Interpolation::Install();
+    MenuBlur::Install();
     Log("Wider picture: on. Monitor resolution: %s. Skip intro: %s", g_monitorResolution ? "on" : "off (setting)", g_skipIntro ? "on" : "off (setting)");
 
     bool on = Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);

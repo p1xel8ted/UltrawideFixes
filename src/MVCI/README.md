@@ -12,6 +12,16 @@ Press **F5** to open the settings panel. These three settings default to on.
   corners** (`DisableVignette`) are under `[Post-Processing]`. Both apply
   live. Turn either off to let the game control that effect again.
 
+## Menu backgrounds
+
+On ultrawide screens the fix fills black sides with blurred colours from the
+menu. This works automatically on the main menu, stage and character selection
+and the versus screen. The controls and artwork stay in the centre.
+
+In Collection, the game's own blur and shading span the window. Where the
+room ends on very wide screens, each side gets its own fill. Opening a
+Library profile can reveal more of the room on one side.
+
 ## Experimental walk area
 
 Edit `MVCI.Ultrawide.ini` beside the ASI and save during play.
@@ -68,9 +78,15 @@ below 60 FPS can still slow the fight.
 Run `pwsh -File src/MVCI/build.ps1` from the checkout root. The camera fixture
 checks both defaults' effective movement, five window sizes, mode transitions,
 special walls and restoration after a battle step. It also checks console
-ownership, both graphics controls and GPU particle timing. Run
+ownership, both graphics controls and GPU particle timing. The D3D11 WARP
+tests check the menu pixels, asymmetric room edges and graphics state. Run
 `pwsh -File src/MVCI/tests/Training.ps1` separately for the Training, Versus
-and Arcade pause menus, Command List and Controller Settings.
+and Arcade pause menus, Command List, Controller Settings and Collection.
+
+Resize the main menu, Artwork and character selection from 16:9 to ultrawide
+and back. Check the title logo stays centred on black, highlighted items stay
+aligned and the side blur has no readable text. Open a Library profile and
+check that the wall displays stay visible as the camera moves.
 
 Pause a local match and resize from 16:9 to ultrawide and back. The shading
 should reach both edges while the options, cursor and footer stay centred.

@@ -22,11 +22,19 @@ static Name names[] = {
     {{}, "WD_KeyboardConfMain_C"}, {{}, "WD_KeyConfMain_C"}, {{}, "WD_KeyboardConfMain"}, {{}, "WD_KeyConfMain"},
     {{}, "Image"}, {{}, "Image_BG"}, {{}, "BackgroundBlur"},
     {{}, "WD_PauseMenu_Versus_C"}, {{}, "WD_PauseMenu_Arcade_C"}, {{}, "WD_PauseMenu_Unknown_C"},
-    {{}, "WD_PauseCommon_C"}, {{}, "WD_PauseCommon"}, {{}, "CanvasPanel_Footer"}
+    {{}, "WD_PauseCommon_C"}, {{}, "WD_PauseCommon"}, {{}, "CanvasPanel_Footer"},
+    {{}, "WD_CollectionTop_C"}, {{}, "WD_ArtTop_New_C"}, {{}, "WD_MovisTop_C"},
+    {{}, "WD_DBTop_C"}, {{}, "WD_VoiceTop_C"}, {{}, "WD_BgmTop_C"},
+    {{}, "CanvasPanel_Menu1"}, {{}, "CanvasPanel_List"}, {{}, "WD_CollectCursor_C"}, {{}, "WD_CollectCursor"},
+    {{}, "CanvasPanelBox"}, {{}, "WD_ArtCursor_C"}, {{}, "DW_ArtCursor"}, {{}, "WD_ArtDetail_C"}, {{}, "WD_ArtDetail"},
+    {{}, "Image_ListBG"}, {{}, "WD_DB_ChaList_C"}, {{}, "WD_ChaList_DB"}
 };
 enum { PanelClass = 1, MenuName = 3, CursorName = 5, CommandListName = 7, PageNaviName, KeyBranchName, KeyboardName,
     CursorClass, KeyboardMainClass, KeyMainClass, KeyboardMainName, KeyMainName, ImageClass, BackgroundName, BlurClass,
-    VersusClass, ArcadeClass, UnknownPauseClass, CommonClass, CommonName, FooterName };
+    VersusClass, ArcadeClass, UnknownPauseClass, CommonClass, CommonName, FooterName,
+    CollectionClass, ArtClass, MoviesClass, DatabaseClass, VoiceClass, BgmClass,
+    CollectionMenuName, ListName, CollectCursorClass, CollectCursorName, ArtBoxName, ArtCursorClass, ArtCursorName,
+    ArtDetailClass, ArtDetailName, ListBgName, DbListClass, DbListName };
 struct Object { BYTE pad[16]; BYTE* type; int name; };
 struct Anchors { float left, top, right, bottom; };
 struct Child
@@ -83,6 +91,20 @@ struct Group
             slots[i].object.type = (BYTE*)&types[2];
             slots[i].child = (BYTE*)&children[i];
         }
+    }
+
+    void SetChild(int i, int cls, int name, float x, float y, float w, float h, Anchors anchors = {})
+    {
+        children[i].object.type = (BYTE*)&types[cls];
+        children[i].object.name = name;
+        Slot& slot = slots[i];
+        slot.x = x;
+        slot.y = y;
+        slot.width = w;
+        slot.height = h;
+        slot.anchors = live[i].anchors = anchors;
+        entries[i] = (BYTE*)&slot;
+        *(int*)(root + 0x120) = i + 1;
     }
 };
 
@@ -284,21 +306,11 @@ static void CheckMatchPause(int type)
     const bool versus = type == VersusClass;
     const int count = versus ? 5 : 4;
     Group group(type);
-    auto child = [&](int i, int cls, int name, float x, float y, float w, float h, Anchors anchors) {
-        group.children[i].object.type = (BYTE*)&types[cls];
-        group.children[i].object.name = name;
-        Slot& slot = group.slots[i];
-        slot.x = x;
-        slot.y = y;
-        slot.width = w;
-        slot.height = h;
-        slot.anchors = group.live[i].anchors = anchors;
-    };
-    child(Common, CommonClass, CommonName, 0, 0, 0, 0, { 0, 0, 1, 1 });
-    child(Footer, PanelClass, FooterName, -960, 914, 1920, 130, { .5f, 0, .5f, 0 });
-    child(Menu, PanelClass, MenuName, 0, 158, 1920, 756, {});
-    child(Cursor, CursorClass, CursorName, 104, 166, 100, 30, {});
-    if (versus) child(Extra, PanelClass, PanelClass, 0, 0, 1920, 1080, {});
+    group.SetChild(Common, CommonClass, CommonName, 0, 0, 0, 0, { 0, 0, 1, 1 });
+    group.SetChild(Footer, PanelClass, FooterName, -960, 914, 1920, 130, { .5f, 0, .5f, 0 });
+    group.SetChild(Menu, PanelClass, MenuName, 0, 158, 1920, 756);
+    group.SetChild(Cursor, CursorClass, CursorName, 104, 166, 100, 30);
+    if (versus) group.SetChild(Extra, PanelClass, PanelClass, 0, 0, 1920, 1080);
 
     auto check = [&](int width, int height, float edge, float slide = 0, bool fallback = false,
                      int missing = -1, bool setter = true) {
@@ -536,6 +548,81 @@ static void CheckControllerShading()
     puts("PASS Controller Settings nested shading, resize, ownership and independent restoration");
 }
 
+static void CheckCollection(int type)
+{
+    // Representative slots from blur31/run-110052. The database blur and Art tint already stretch.
+    const bool top = type == CollectionClass, art = type == ArtClass, database = type == DatabaseClass;
+    const Anchors full{ 0, 0, 1, 1 }, detail{ .5f, 0, .5f, 0 };
+    Group page(type), list(DbListClass);
+    if (art)
+    {
+        page.SetChild(0, PanelClass, ArtBoxName, 100, 200, 1720, 880);
+        page.SetChild(1, ArtCursorClass, ArtCursorName, 84, 184, 400, 290);
+        page.SetChild(2, ImageClass, BackgroundName, 0, 0, 0, 0, full);
+    }
+    else
+    {
+        page.SetChild(0, PanelClass, type == VoiceClass ? ListName : CollectionMenuName,
+            90, top ? 212.f : 250.f, top ? 1134.f : 1000.f, 708);
+        page.SetChild(1, CollectCursorClass, CollectCursorName, 24, top ? 200.f : 239.f, top ? 710.f : 100.f, top ? 84.f : 30.f);
+        page.SetChild(2, ImageClass, ListBgName, -68, -66, 884, 1220);
+    }
+    if (top)
+    {
+        page.SetChild(3, DbListClass, DbListName, 0, 0, 1920, 1080);
+        page.slots[3].child = list.widget;
+        *(BYTE**)(list.widget + 0x30) = page.entries[3];
+        *(int*)(list.widget + 0x18) = DbListName;
+        list.SetChild(0, PanelClass, ListName, 90, 250, 598, 708);
+        list.SetChild(1, ImageClass, ListBgName, -68, -66, 884, 1220);
+    }
+    else if (database) page.SetChild(3, BlurClass, BlurClass, 0, 0, 0, 0, full);
+    else page.SetChild(3, BlurClass, BlurClass, 0, 0, 1920, 1080);
+    constexpr float artOffset = -960.9609375f;
+    if (art) page.SetChild(4, ArtDetailClass, ArtDetailName, artOffset, 0, 1920, 1080, detail);
+
+    auto check = [&](int width, bool setter = true) {
+        g_windowWidth = width;
+        g_windowHeight = 1080;
+        SetSlotAnchors.at = setter ? (BYTE*)&MockSetter : nullptr;
+        SetSlotAnchors.matches = setter ? 1 : 0;
+        float root[4]{};
+        MenuAnchorsHook(page.widget, root);
+        float edge = (width - 1920) / 2.f;
+        float side = setter ? edge / width : 0;
+        float fallback = setter ? 0 : edge / width;
+        RequireTest(Near(root[0], fallback) && !root[1] && Near(root[2], 1 - fallback) && root[3] == 1,
+            "Collection parent bounds");
+        auto expect = [](const Slot& slot, Anchors expected) {
+            const Anchors& a = slot.anchors;
+            RequireTest(Near(a.left, expected.left) && a.top == expected.top && Near(a.right, expected.right) &&
+                a.bottom == expected.bottom && !memcmp(&a, &slot.live->anchors, sizeof(a)), "Collection child anchors");
+        };
+        // Stretched slots treat width as a right margin. Keep the list's right edge 816 units into the menu.
+        Anchors centred{ side, 0, side, 0 };
+        Anchors band{ 0, 0, side ? (edge + 816 + 884) / width : 0, 0 };
+        Anchors stretched{ 0, 0, side ? 1 + 1920.f / width : 0, 0 };
+        expect(page.slots[0], centred);
+        expect(page.slots[1], centred);
+        expect(page.slots[2], art ? full : band);
+        expect(page.slots[3], database ? full : stretched);
+        if (art) expect(page.slots[4], side ? Anchors{ -artOffset / width, 0, stretched.right, 0 } : detail);
+        if (top)
+        {
+            expect(list.slots[0], centred);
+            expect(list.slots[1], band);
+        }
+        RequireTest(!(art && page.slots[2].writes) && !(database && page.slots[3].writes),
+            "Collection existing stretch overwritten");
+    };
+    check(5760, false);
+    for (int width : { 1920, 2560, 3840, 5760, 2560 }) check(width);
+    check(5760, false);
+    check(5760);
+    check(1920);
+    printf("PASS %s shading, controls, resize and setter recovery\n", names[type].text);
+}
+
 static int differences;
 
 static void Check(Group& reused, int width, int missing = -1, bool setter = true)
@@ -640,6 +727,7 @@ int main(int argc, char** argv)
     CheckMatchPause(ArcadeClass);
     Submenus();
     CheckControllerShading();
+    for (int type : { CollectionClass, ArtClass, MoviesClass, DatabaseClass, VoiceClass, BgmClass }) CheckCollection(type);
     printf("PASS root bounds, no subset writes and recovery. Fallback differences: %d\n", differences);
     if (selfTest) puts("Self-test reports fallback differences without requiring or rejecting them.");
     else puts(differences ? "FAIL reused and fresh fallback anchors differ" : "PASS fallback parity");
