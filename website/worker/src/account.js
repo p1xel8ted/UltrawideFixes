@@ -1,0 +1,149 @@
+const sessionSeconds = 8 * 60 * 60;
+const utf8 = new TextEncoder();
+
+export class AccountError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function hash(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", utf8.encode(value));
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+}
+
+async function settings(env) {
+  const unavailable = new AccountError(503, "GitHub sign-in is unavailable.");
+  try {
+    const { clientId, clientSecret, encryptionKey } = JSON.parse(env.GITHUB_LOGIN);
+    const raw = Uint8Array.from(atob(encryptionKey), c => c.charCodeAt(0));
+    if (!clientId || !clientSecret || raw.length !== 32) throw unavailable;
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+    return { clientId, clientSecret, key };
+  } catch {
+    throw unavailable;
+  }
+}
+
+async function githubUser(env, { code, verifier }, { clientId, clientSecret }) {
+  if (typeof code !== "string" || !/^[!-~]{1,512}$/.test(code) ||
+      typeof verifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
+    throw new AccountError(400, "Sign in with GitHub again.");
+  }
+  const headers = { Accept: "application/json", "User-Agent": "UltrawideFixes" };
+  const options = { redirect: "manual", signal: AbortSignal.timeout(10000) };
+  const exchange = await fetch("https://github.com/login/oauth/access_token", {
+    ...options, method: "POST", headers,
+    body: new URLSearchParams({
+      client_id: clientId, client_secret: clientSecret, code, code_verifier: verifier,
+      redirect_uri: env.SITE_ORIGIN + "/",
+    }),
+  });
+  if (!exchange.ok) throw new AccountError(502, "GitHub sign-in is unavailable. Try again later.");
+  const { access_token: token, expires_in: lifetime = sessionSeconds } = await exchange.json();
+  if (typeof token !== "string" || !token || !Number.isSafeInteger(lifetime) || lifetime <= 0) {
+    throw new AccountError(401, "GitHub could not confirm your sign-in. Please try again.");
+  }
+  const expires = Math.floor(Date.now() / 1000) + Math.min(lifetime, sessionSeconds);
+
+  // Take identity only from the authenticated GitHub profile.
+  const profile = await fetch("https://api.github.com/user", {
+    ...options, headers: { ...headers, Authorization: "Bearer " + token },
+  });
+  if (!profile.ok) throw new AccountError(502, "GitHub could not load your profile. Please try again.");
+  const { id, login } = await profile.json();
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof login !== "string" || !login || login.length > 100) {
+    throw new AccountError(502, "GitHub returned an incomplete profile.");
+  }
+  return { login, voter: await hash("github/" + id), token, expires };
+}
+
+export async function accountData(db, { voter, login }) {
+  const [saved, following, votes, requests] = await db.batch([
+    db.prepare("SELECT page FROM account_saves WHERE voter = ? ORDER BY page").bind(voter),
+    db.prepare("SELECT page, updated FROM account_follows WHERE voter = ?").bind(voter),
+    db.prepare("SELECT request_id FROM votes WHERE voter = ? ORDER BY request_id").bind(voter),
+    db.prepare("SELECT id, name, status FROM requests WHERE owner = ? ORDER BY id DESC").bind(voter),
+  ]);
+  return {
+    login,
+    saved: saved.results.map(row => row.page),
+    following: Object.fromEntries(following.results.map(row => [row.page, row.updated])),
+    votes: votes.results.map(row => row.request_id),
+    requests: requests.results,
+  };
+}
+
+export async function signIn(env, data) {
+  const config = await settings(env);
+  const { voter, login, token: github, expires } = await githubUser(env, data, config);
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  const digest = await hash(token);
+  // Prefix the sealed token with its random 96-bit IV. Bind it to this one site session.
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({
+    name: "AES-GCM", iv, additionalData: utf8.encode(digest),
+  }, config.key, utf8.encode(github));
+  const sealed = new Uint8Array(iv.length + encrypted.byteLength);
+  sealed.set(iv);
+  sealed.set(new Uint8Array(encrypted), iv.length);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM account_sessions WHERE expires <= unixepoch()"),
+    env.DB.prepare("INSERT INTO account_sessions (digest, voter, login, github, expires) VALUES (?, ?, ?, ?, ?)")
+      .bind(digest, voter, login, sealed.buffer, expires),
+  ]);
+  return { token, account: await accountData(env.DB, { voter, login }) };
+}
+
+export async function authenticate(request, env) {
+  if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new AccountError(403, "Origin not allowed.");
+  const bearer = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") || "");
+  const session = bearer && await env.DB.prepare(`SELECT digest, voter, login, github FROM account_sessions
+    WHERE digest = ? AND expires > unixepoch()`).bind(await hash(bearer[1])).first();
+  if (!session) throw new AccountError(401, "Please sign in with GitHub again.");
+  return session;
+}
+
+// Only the Worker can use this credential, for reactions on the collection's public releases.
+export async function githubSession(request, env) {
+  const { digest, login, github, voter } = await authenticate(request, env);
+  const { key } = await settings(env);
+  const sealed = new Uint8Array(github);
+  try {
+    const plain = await crypto.subtle.decrypt({
+      name: "AES-GCM", iv: sealed.subarray(0, 12), additionalData: utf8.encode(digest),
+    }, key, sealed.subarray(12));
+    return { login, voter, token: new TextDecoder().decode(plain) };
+  } catch {
+    throw new AccountError(401, "Please sign in with GitHub again.");
+  }
+}
+
+export async function changeGame(env, voter, action, { page, active, updated }, checkGame) {
+  if (typeof page !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(page) || typeof active !== "boolean") {
+    throw new AccountError(400, "Choose a valid game and action.");
+  }
+  const db = env.DB;
+  if (!active) {
+    // Let visitors remove an old bookmark even if the game has left the catalog.
+    const remove = action === "save"
+      ? "DELETE FROM account_saves WHERE voter = ? AND page = ?"
+      : "DELETE FROM account_follows WHERE voter = ? AND page = ?";
+    await db.prepare(remove).bind(voter, page).run();
+    return;
+  }
+  await checkGame(env, page);
+  if (action === "save") {
+    await db.prepare("INSERT OR IGNORE INTO account_saves (voter, page) VALUES (?, ?)").bind(voter, page).run();
+    return;
+  }
+  if (typeof updated !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(updated) ||
+      !Number.isFinite(Date.parse(updated)) ||
+      new Date(updated).toISOString().replace(".000Z", "Z") !== updated.replace(".000Z", "Z")) {
+    throw new AccountError(400, "Choose a valid update date.");
+  }
+  await db.prepare(`INSERT INTO account_follows (voter, page, updated) VALUES (?, ?, ?)
+    ON CONFLICT(voter, page) DO UPDATE SET updated = excluded.updated`).bind(voter, page, updated).run();
+}

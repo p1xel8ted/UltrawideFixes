@@ -184,6 +184,130 @@ nav button[aria-pressed="true"]:after {
 .support svg {
   color: var(--sky);
 }
+#accountButton {
+  position: relative;
+  margin-left: 16px;
+  min-height: 40px;
+  gap: 8px;
+  white-space: nowrap;
+}
+#accountButton span {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#accountButton:has(#profileImage[hidden]) {
+  border-left: 1px solid var(--edge);
+  padding-left: 20px;
+}
+#profileImage {
+  border-radius: 50%;
+}
+#unread {
+  background: var(--sky);
+  color: var(--bg);
+  border-radius: 12px;
+  font-size: 12px;
+  min-width: 18px;
+  padding: 1px 4px;
+}
+#accountError:not([hidden]) {
+  color: #ffbbaa;
+  padding-block: 12px;
+}
+#accountDialog {
+  width: min(460px, 94%);
+}
+#signInPrompt, #signedInPanel {
+  padding: 0 24px 20px;
+  font-size: 15px;
+  color: var(--muted);
+}
+#signInPrompt strong, #signedInPanel h3 {
+  color: var(--fg);
+}
+#signInPrompt p + p {
+  margin-top: 16px;
+}
+#continueGithub {
+  background: var(--sky);
+  color: var(--bg);
+  margin-top: 24px;
+  min-height: 44px;
+  width: 100%;
+}
+#stayGuest, #signOut, #mySaved {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 8px;
+}
+#mySaved, #followingList a > div, #trackedRequests > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+#signedInPanel h3 {
+  margin: 14px 0 8px;
+  font-size: 17px;
+}
+#signedInPanel span {
+  font-size: 14px;
+  flex-shrink: 0;
+}
+#mySaved, #followingList .fresh span {
+  color: var(--sky);
+}
+#signOut {
+  border-top: 1px solid var(--edge);
+  margin-top: 22px;
+  padding-top: 12px;
+}
+#accountMessage:not(:empty) {
+  padding: 0 24px 20px;
+  color: #ffbbaa;
+}
+#githubNotice {
+  display: block;
+  color: var(--muted);
+  margin-top: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#followGame {
+  width: 100%;
+  min-height: 42px;
+  font-weight: 500;
+}
+#followGame[aria-pressed="true"] {
+  color: var(--sky);
+}
+@media (max-width: 1270px) {
+  #accountButton:has(#profileImage:not([hidden])) span, .links span {
+    display: none;
+  }
+  .links {
+    gap: 16px;
+  }
+  #accountButton {
+    min-width: 36px;
+    margin-left: 4px;
+  }
+  #accountButton:has(#profileImage[hidden]) {
+    padding-left: 12px;
+  }
+  #accountButton span {
+    max-width: 58px;
+  }
+  #unread {
+    position: absolute;
+    right: -4px;
+    top: 0;
+  }
+}
 .hero {
   isolation: isolate;
   position: relative;
@@ -1462,6 +1586,9 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   .brand svg {
     width: 32px;
   }
+  .bar:has(#accountButton:not([hidden])) nav {
+    gap: clamp(10px, 3.6vw, 16px);
+  }
   nav {
     margin: 0 0 0 auto;
     gap: 16px;
@@ -1626,6 +1753,15 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
     font-size: 20px;
   }
 }
+@media (max-width: 460px) {
+  .bar:has(#accountButton:not([hidden])) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .bar:has(#accountButton:not([hidden])) .brand svg {
+    display: block;
+  }
+}
 @media (max-width: 375px) {
   .views button {
     width: 32px;
@@ -1640,5 +1776,26 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
 @media (max-width: 350px) {
   .brand svg {
     display: none;
+  }
+}
+
+.card-reactions {
+  display: flex;
+  gap: 2px 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.card-reactions span {
+  white-space: nowrap;
+}
+@media (min-width: 741px) {
+  /* Keep the bookmark beside the title even when the metadata takes several lines. */
+  #cards:not(.rows) article .mark {
+    top: 0;
+    margin-top: calc(100% * 215 / 460 + 6px);
+    bottom: auto;
   }
 }

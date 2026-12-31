@@ -24,12 +24,12 @@ server, including Steam app IDs.
 
 ## Game reactions
 
+`GET /reactions` returns nonzero on-site totals for all cards in one request.
 `GET /reactions/<page>` returns the on-site totals for that game. Missing counts
-mean zero. The site adds these counts to the GitHub totals from the Pages build
-for display. Tapping a button only changes the on-site count.
+mean zero. The site adds these counts to the GitHub totals for display.
 Two games sharing a GitHub release each have their own on-site counts.
 
-Reactions work with one tap, without a Turnstile challenge. `POST` to the same
+Guest reactions work with one tap, without a Turnstile challenge. `POST` to the same
 path requires the configured site origin and a JSON body containing a browser
 ID (`voter`), a `reaction` key (`+1`, `heart`, `hooray` or `rocket`) and a boolean
 `active`. Setting the same state twice has no effect on the totals.
@@ -40,6 +40,33 @@ network address, counted separately from request votes.
 The Worker checks game IDs against `/UltrawideFixes/reaction-pages.json` on
 the configured site before saving changes. Workers cache this public list
 for five minutes. New games become eligible automatically after publication.
+
+## GitHub sign-in
+
+Register a GitHub App with the site root as its callback URL
+(`https://p1xel8ted.github.io/` in production). It needs no webhook, repository
+installation or private email permission. Set the public client ID in the
+repository variable `UW_LOGIN_CLIENT_ID`. Without it the Pages build omits
+sign-in. Set the Worker secret `GITHUB_LOGIN` with Wrangler using a JSON
+object containing `clientId`, `clientSecret` and `encryptionKey` (32 random
+bytes in standard Base64). Keep the secret out of Pages and Git.
+
+The browser checks OAuth state and sends the code and PKCE verifier to
+`POST /account/login`. The Worker exchanges the code, checks the GitHub
+profile and returns a tab session. D1 stores a digest of the session token
+and an encrypted GitHub credential. Sessions expire after at most eight hours.
+Logout deletes the session. Sign-in and the daily job remove expired sessions.
+
+Signed-in visitors use `/account/reactions/<page>` to read and change their
+public GitHub reactions. The Worker resolves the release ID using the site's
+`/UltrawideFixes/reaction-releases.json`. It compares GitHub user IDs before
+removing a reaction. A GitHub error never falls back to an anonymous write.
+
+Requests and request votes still require Turnstile. Signed-in submissions
+attach a stable account key to the request. Only the submitter sees their
+own request history through `GET /account`. Deleting a report or merging it
+into another removes the original from that list. Guests keep their local
+identity and their previous activity stays separate.
 
 ## Discord moderation
 
@@ -139,8 +166,9 @@ from Pages. For a new Worker, set `TURNSTILE_SECRET` and a randomly generated
 `ADMIN_TOKEN` as Worker secrets. Use a managed Turnstile widget restricted to
 `p1xel8ted.github.io`. Never publish either secret in Pages, logs or Git.
 
-The Pages workflow reads only two public GitHub repository variables,
-`REQUESTS_API` (the HTTPS Worker origin) and `TURNSTILE_SITE_KEY`.
+The Pages workflow reads three public GitHub repository variables,
+`REQUESTS_API` (the HTTPS Worker origin), `TURNSTILE_SITE_KEY` and
+`UW_LOGIN_CLIENT_ID` for optional GitHub sign-in.
 To return to GitHub-only requests, remove both variables and rebuild Pages.
 
 ## Older reports

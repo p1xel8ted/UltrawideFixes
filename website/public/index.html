@@ -54,8 +54,13 @@
             <span>Support on Ko-fi</span>
           </a>
         </div>
+        <button id="accountButton" aria-haspopup="dialog" aria-label="Sign in with GitHub" hidden>
+          <img id="profileImage" alt="" width="28" height="28" hidden />
+          <span>Sign in</span><b id="unread" hidden></b>
+        </button>
       </div>
     </header>
+    <p class="wrap" id="accountError" role="alert" hidden></p>
     <section class="hero" aria-label="Featured games">
       <img class="back" id="back" src="assets/landscape.svg" alt="" fetchpriority="high" />
       <div class="wrap stage">
@@ -222,11 +227,13 @@
         <p id="meta"></p>
         <div id="reactionPanel" hidden>
           <div id="siteTotals" role="group" aria-label="Reactions" aria-live="polite"></div>
+          <small id="githubNotice" hidden></small>
         </div>
       </div>
       <aside id="releaseTools" aria-label="Game fix">
         <div id="packages"></div>
         <a id="release" rel="noopener noreferrer"><i data-i="github"></i>View on GitHub<i data-i="external"></i></a>
+        <button id="followGame" aria-pressed="false" hidden><i data-i="bell"></i><span>Follow updates</span></button>
         <details id="contents" open hidden>
           <summary>On this page<i data-i="down"></i></summary>
           <div id="sections"></div>
@@ -253,6 +260,27 @@
         permitted by law. Use them at your own risk.
       </p>
     </footer>
+    <dialog id="accountDialog" aria-labelledby="accountTitle">
+      <div class="detailhead">
+        <h2 id="accountTitle">Sign in with GitHub</h2>
+        <button id="accountClose" aria-label="Close"><i data-i="x"></i></button>
+      </div>
+      <div id="signInPrompt">
+        <p>Sync saved games and votes across devices, follow fix updates and track your requests.</p>
+        <p><strong>Signed-in reactions are public.</strong> Tapping an emoji on a game page adds or removes your reaction on the GitHub release under your username.</p>
+        <button id="continueGithub" class="control"><i data-i="github"></i>Continue with GitHub</button>
+        <button id="stayGuest">Keep browsing as a guest</button>
+      </div>
+      <div id="signedInPanel" hidden>
+        <button id="mySaved">Saved games<i data-i="right"></i></button>
+        <h3>Following</h3>
+        <div id="followingList"></div>
+        <h3>My requests</h3>
+        <div id="trackedRequests"></div>
+        <button id="signOut">Sign out</button>
+      </div>
+      <p id="accountMessage" role="alert"></p>
+    </dialog>
     <dialog id="proposal" aria-labelledby="formTitle">
       <div class="detailhead">
         <h2 id="formTitle">Request a game</h2>

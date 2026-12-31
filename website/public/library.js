@@ -1,5 +1,11 @@
 const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const returning = params.has("state") && (params.has("code") || params.has("error"));
+// Keep temporary authorization parameters out of game links and browser history.
+if (returning) history.replaceState(null, "", location.pathname + location.hash);
+let profile;
 const paths = {
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
   link: "M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2m2 7a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2",
   bookmark: "M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4Z",
   thumb: "M7 10H3v11h4zm0 0 5-8a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2.5l-2 8A2 2 0 0 1 17 21H7",
@@ -114,19 +120,60 @@ hero(0);
 function setBookmark(button, game) {
   pressed(button, saved.has(game.name));
   button.setAttribute("aria-label", "Save " + game.name);
-  button.onclick = () => {
-    if (saved.has(game.name)) saved.delete(game.name);
-    else saved.add(game.name);
-    try {
-      localStorage.setItem(bookmarkKey, JSON.stringify([...saved]));
-    } catch {
-      // A disabled or full local store should not prevent browsing.
+  button.onclick = async () => {
+    const active = !saved.has(game.name);
+    if (profile?.account) {
+      button.disabled = true;
+      try {
+        await profile.save(game.page, active);
+      } catch (error) {
+        profile.report(error);
+        return;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    if (active) saved.add(game.name);
+    else saved.delete(game.name);
+    if (!profile?.account) {
+      try {
+        localStorage.setItem(bookmarkKey, JSON.stringify([...saved]));
+      } catch {
+        // A disabled or full local store should not prevent browsing.
+      }
     }
     $("total").textContent = saved.size || "";
-    pressed(button, saved.has(game.name));
-    pressed(cards.get(game).querySelector(".mark"), saved.has(game.name));
+    if (current === game) pressed($("saveFix"), active);
+    pressed(cards.get(game).querySelector(".mark"), active);
     if (view === "saved" && detail.hidden) refreshSaved();
   };
+}
+
+const emoji = {
+  "+1": ["👍", "Thumbs up"], heart: ["❤️", "Heart"], hooray: ["🎉", "Celebrate"], rocket: ["🚀", "Rocket"],
+  eyes: ["👀", "Eyes"], laugh: ["😄", "Laugh"], confused: ["😕", "Confused"], "-1": ["👎", "Thumbs down"],
+};
+
+function cardReactions(article, github = {}, local = {}) {
+  const link = article.querySelector(".game");
+  const totals = document.createElement("span");
+  totals.className = "card-reactions";
+  const labels = [];
+  for (const [key, [icon, name]] of Object.entries(emoji)) {
+    const count = (github[key] || 0) + (local[key] || 0);
+    if (!count) continue;
+    const item = document.createElement("span");
+    item.textContent = icon + " " + count.toLocaleString("en-US");
+    totals.append(item);
+    labels.push(name + " " + count);
+  }
+  link.querySelector(".card-reactions")?.remove();
+  if (labels.length) {
+    link.querySelector(".copy").append(totals);
+    link.setAttribute("aria-description", labels.join(", "));
+  } else {
+    link.removeAttribute("aria-description");
+  }
 }
 
 function card(game) {
@@ -152,12 +199,35 @@ function card(game) {
       date +
       (game.retired ? ", retired" : ""),
   );
+  if (game.reactions) cardReactions(article, game.reactions);
   setBookmark(article.querySelector(".mark"), game);
   return article;
 }
 
 // Reuse the same image elements when searching or sorting.
 const cards = new Map(games.map((game) => [game, card(game)]));
+let requestedCardCounts = false;
+const refreshedCards = new Set();
+
+async function loadCardReactions() {
+  const api = $("requestPanel").dataset.api;
+  if (requestedCardCounts || !api || location.protocol === "file:") return;
+  requestedCardCounts = true;
+  try {
+    const response = await fetch(api + "/reactions", { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return;
+    const { games: counts } = await response.json();
+    for (const [game, article] of cards) {
+      // A newer count from an opened game takes precedence over the library snapshot.
+      if (counts[game.page] && !refreshedCards.has(game)) {
+        cardReactions(article, game.reactions, counts[game.page]);
+      }
+    }
+  } catch {
+    // The GitHub totals are already in the catalog.
+  }
+}
+
 const orderBy = {
   name: (a, b) => a.name.localeCompare(b.name, "en", { numeric: true }),
   popular: (a, b) => Number(!!a.retired) - Number(!!b.retired) || b.downloads - a.downloads,
@@ -229,7 +299,8 @@ function drawRequests(term, matches) {
   $("requestList").replaceChildren(...matches.map(requestRow));
 
   let message = "To vote, add a thumbs-up to the original GitHub post. Vote counts refresh every six hours.";
-  if (board) message = "Vote for the games you’d like to play in ultrawide. Votes are saved per browser.";
+  if (board) message = "Vote for the games you’d like to play in ultrawide. " +
+    (profile?.account ? "Votes are saved to your account." : "Votes are saved per browser.");
   if (existing) message = "This game is already in the library.";
   else if (requests === undefined) message = "Loading requests…";
   else if (requests === null) message = "The request list is unavailable.";
@@ -255,6 +326,7 @@ function draw() {
   $("clear").hidden = !query.value;
   document.querySelector("kbd").hidden = !!query.value;
   catalog.replaceChildren(...matches.map((game) => cards.get(game)));
+  if (matches.length) loadCardReactions();
   $("options").hidden = !matches.length;
   $("empty").hidden = true;
   $("requestPanel").hidden = true;
@@ -280,7 +352,7 @@ function draw() {
   const none = onlySaved && !saved.size;
   $("empty").querySelector("h3").textContent = none ? "No saved games" : "No matching games";
   $("empty").querySelector("p").textContent = none
-    ? "Use the bookmark on a game to save it in this browser."
+    ? (profile?.account ? "Use the bookmark on a game to save it to your account." : "Use the bookmark on a game to save it in this browser.")
     : "Try another title or clear the search.";
 }
 
@@ -433,10 +505,6 @@ function downloadLinks({ files, external, retired }) {
   if (!files.length && external) download("Get on Nexus Mods", external);
 }
 
-const emoji = {
-  "+1": ["👍", "Thumbs up"], heart: ["❤️", "Heart"], hooray: ["🎉", "Celebrate"], rocket: ["🚀", "Rocket"],
-  eyes: ["👀", "Eyes"], laugh: ["😄", "Laugh"], confused: ["😕", "Confused"], "-1": ["👎", "Thumbs down"],
-};
 const reactionsByPage = new Map();
 
 function showCount(element, key, github, local) {
@@ -452,6 +520,9 @@ async function showReactions(game, github) {
   const row = $("siteTotals");
   const choices = ["+1", "heart", "hooray", "rocket"];
   const online = $("requestPanel").dataset.api && location.protocol !== "file:";
+  const signedIn = profile?.account;
+  $("githubNotice").hidden = !signedIn;
+  if (signedIn) $("githubNotice").textContent = "Public on GitHub as @" + signedIn.login;
   $("reactionPanel").hidden = false;
   row.setAttribute("aria-label", online ? "Reactions" : "GitHub reactions");
   function githubLinks(onlyExtras) {
@@ -473,24 +544,33 @@ async function showReactions(game, github) {
   row.textContent = "Loading…";
   const page = game.page;
   const key = "uwf-reactions-" + page;
-  let service, counts;
+  let service, counts, selected;
   try {
     service = await import("./requests.js");
-    ({ counts } = await service.getReactions(page));
-  } catch {
+    const [local, remote] = await Promise.all([
+      service.getReactions(page),
+      signedIn ? profile.githubReactions(page) : null,
+    ]);
+    counts = local.counts;
+    if (remote) {
+      github = remote.counts;
+      selected = remote.selected;
+    }
+  } catch (error) {
     if (current !== game) return;
     row.setAttribute("aria-label", "GitHub reactions");
     row.replaceChildren();
     githubLinks(false);
     const retry = document.createElement("button");
-    retry.textContent = "Retry site reactions";
+    retry.textContent = "Retry reactions";
     retry.onclick = () => showReactions(game, github);
     row.append(retry);
+    if (signedIn) $("githubNotice").textContent = error.message;
     return;
   }
   if (current !== game) return;
-  const mine = reactionsByPage.get(page) || new Set();
-  if (!reactionsByPage.has(page)) {
+  const mine = signedIn ? new Set(selected) : reactionsByPage.get(page) || new Set();
+  if (!signedIn && !reactionsByPage.has(page)) {
     try {
       for (const id of JSON.parse(localStorage.getItem(key) || "[]")) mine.add(id);
     } catch {
@@ -503,6 +583,7 @@ async function showReactions(game, github) {
   const buttons = choices.map((id) => {
     const button = document.createElement("button");
     button.dataset.reaction = id;
+    if (signedIn) button.setAttribute("aria-describedby", "githubNotice");
     button.onclick = async () => {
       if (saving) return;
       saving = true;
@@ -512,7 +593,8 @@ async function showReactions(game, github) {
       button.setAttribute("aria-busy", "true");
       let result;
       try {
-        result = await service.setReaction(page, id, active);
+        result = signedIn ? await profile.githubReactions(page, { reaction: id, active }) :
+          await service.setReaction(page, id, active);
       } catch (error) {
         pressed(button, mine.has(id));
         message.textContent = "Reaction not saved. " + error.message;
@@ -520,6 +602,13 @@ async function showReactions(game, github) {
       } finally {
         button.removeAttribute("aria-busy");
         saving = false;
+      }
+      if (signedIn) {
+        github = result.counts;
+        mine.clear();
+        for (const key of result.selected) mine.add(key);
+        update(counts);
+        return;
       }
       if (result.active) mine.add(id);
       else mine.delete(id);
@@ -533,6 +622,8 @@ async function showReactions(game, github) {
     return button;
   });
   function update(totals) {
+    refreshedCards.add(game);
+    cardReactions(cards.get(game), github, totals);
     for (const button of buttons) {
       const id = button.dataset.reaction;
       showCount(button, id, github[id] || 0, totals[id] || 0);
@@ -626,6 +717,7 @@ async function openGame(game) {
   $("share").querySelector("span").textContent = "Copy link";
   $("shareURL").hidden = $("contents").hidden = true;
   $("reactionPanel").hidden = true;
+  $("followGame").hidden = true;
   $("share").hidden = $("saveFix").hidden = $("releaseTools").hidden = !game;
   $("sections").replaceChildren();
   $("packages").replaceChildren();
@@ -651,6 +743,7 @@ async function openGame(game) {
   }
   if (current !== game) return;
   downloadLinks(release);
+  if (!release.retired) profile?.followControl(game);
   showReactions(game, release.reactions);
   $("notice").textContent = release.retired || (release.notes ? "" : "No release notes yet.");
   // Only the allowlisted markup emitted by release_html.py enters this container.
@@ -718,7 +811,27 @@ document.onkeydown = (event) => {
     query.focus();
   }
 };
-mode();
+async function startLibrary() {
+  if ($("requestPanel").dataset.client && location.protocol !== "file:") {
+    try {
+      profile = await import("./account.js");
+      await profile.initialize(games, returning ? params : null);
+      if (profile.account) {
+        saved.clear();
+        for (const [game, article] of cards) {
+          if (profile.account.saved.includes(game.page)) saved.add(game.name);
+          pressed(article.querySelector(".mark"), saved.has(game.name));
+        }
+      }
+    } catch {
+      $("accountError").hidden = false;
+      $("accountError").textContent = "Sign-in is unavailable. You’re browsing as a guest.";
+    }
+  }
+  $("total").textContent = saved.size || "";
+  mode();
+}
+startLibrary();
 if ($("requestPanel").dataset.api) {
   for (const id of ["newRequest", "requestGame", "suggest"]) {
     const link = $(id);

@@ -65,6 +65,7 @@ jobs:
           EARLY: ${{ inputs.from_edit || github.event_name == 'issues' }}
           REQUESTS_API: ${{ vars.REQUESTS_API }}
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          UW_LOGIN_CLIENT_ID: ${{ vars.UW_LOGIN_CLIENT_ID }}
         run: |
           args=()
           if [[ "$EARLY" == true ]]; then args+=(--defer-pending); fi

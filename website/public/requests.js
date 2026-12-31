@@ -1,3 +1,5 @@
+import { account, authorization } from "./account.js";
+
 const $ = (id) => document.getElementById(id);
 const { api, sitekey } = $("requestPanel").dataset;
 const form = $("gameForm");
@@ -22,6 +24,7 @@ function browserID() {
 function remember(id, voted) {
   if (voted) votes.add(id);
   else votes.delete(id);
+  if (account) return;
   try {
     localStorage.setItem("uwf-votes", JSON.stringify([...votes]));
   } catch {
@@ -34,7 +37,11 @@ async function send(path, body) {
   try {
     response = await fetch(api + path, {
       method: body ? "POST" : "GET",
-      headers: typeof body === "string" ? { "Content-Type": "application/json" } : {},
+      headers: {
+        ...(typeof body === "string" && { "Content-Type": "application/json" }),
+        ...(body && path.startsWith("/requests") && authorization()),
+      },
+      redirect: "error",
       body,
       signal: AbortSignal.timeout(15000),
     });
@@ -108,7 +115,7 @@ export async function connect(games, normalize, all, redraw) {
   const { requests: items } = await send("/requests");
   if (!Array.isArray(items)) throw new Error("No list available.");
   try {
-    for (const id of JSON.parse(localStorage.getItem("uwf-votes") || "[]")) votes.add(id);
+    for (const id of account?.votes || JSON.parse(localStorage.getItem("uwf-votes") || "[]")) votes.add(id);
   } catch {
     // Storage may be disabled.
   }

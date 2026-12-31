@@ -37,6 +37,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(entry["downloads"], 37)
         self.assertEqual(entry["updated"], "2026-01-03T00:00:00Z")
         self.assertEqual(entry["page"], "Game")
+        self.assertNotIn("reactions", entry)
         self.assertEqual(entry["hero"], generate.STEAM + "42/library_hero.jpg")
 
     def test_shared_release_preserves_both_titles_and_covers(self):
@@ -162,6 +163,7 @@ class GamePageTests(unittest.TestCase):
         self.assertNotIn("<img", self.detail("Another")["notes"])
         self.assertEqual(first["files"], self.detail("Another")["files"])
         self.assertEqual(generate.read_json(self.root / "reaction-pages.json"), ["Game", "Another"])
+        self.assertEqual(generate.read_json(self.root / "reaction-releases.json"), {"Game": 123, "Another": 123})
         self.assertEqual(first["reactions"], {})
         self.assertEqual([f["name"] for f in first["files"]], ["01.Linux.zip", "01.Windows.zip"])
         for file in first["files"]:
@@ -169,8 +171,12 @@ class GamePageTests(unittest.TestCase):
 
     def test_github_counts_only_include_populated_emoji(self):
         counts = {"+1": 7, "eyes": 1, "rocket": 0, "total_count": 8, "url": "https://api.github.com/"}
-        generate.write_game_pages(self.root, [game()], [release(reactions=counts)])
+        games = [game(), game(name="Another", page="Another")]
+        rows = [release(reactions=counts)]
+        generate.write_game_pages(self.root, games, rows)
         self.assertEqual(self.detail()["reactions"], {"+1": 7, "eyes": 1})
+        for entry in generate.build_catalog(games, rows):
+            self.assertEqual(entry["reactions"], self.detail(entry["page"])["reactions"])
 
     def test_retired_and_external_pages(self):
         generate.write_game_pages(self.root, [game(retired="See replacement")], [release()])
@@ -187,6 +193,15 @@ class GamePageTests(unittest.TestCase):
 
 
 class GameRequestTests(unittest.TestCase):
+    @patch.dict("os.environ", {"REQUESTS_API": "https://test.example.workers.dev", "TURNSTILE_SITE_KEY": "test-site-key",
+                               "UW_LOGIN_CLIENT_ID": "Iv1PublicClient", "GITHUB_LOGIN": "private"}, clear=True)
+    def test_expose_only_public_github_app_id(self):
+        page = generate.configure_requests('<div id="requestPanel" hidden>')
+        self.assertIn('data-client="Iv1PublicClient"', page)
+        self.assertNotIn("private", page)
+        with patch.dict("os.environ", {"UW_LOGIN_CLIENT_ID": 'invalid"attr'}), self.assertRaises(ValueError):
+            generate.configure_requests(page)
+
     @patch.dict("os.environ", {}, clear=True)
     def test_static_fallback_and_public_worker_settings(self):
         import os

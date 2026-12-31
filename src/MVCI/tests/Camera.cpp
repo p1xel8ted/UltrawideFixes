@@ -9,6 +9,7 @@
 #include "Console.h"
 #include "PostProcessing.h"
 #include "GpuParticles.h"
+#include "MenuBlur.h"
 
 alignas(16) static BYTE view[128];
 static BYTE gameView[sizeof view];
@@ -444,6 +445,7 @@ int main()
     TestConsole();
     CheckPostProcessing();
     CheckGpuParticles();
+    RunMenuBlurTests();
     g_viewPoint = GameCamera;
     Check(0, 0, 40, true, false, 40);
     Check(1920, 1080, 40, true, false, 40);

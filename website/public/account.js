@@ -1,0 +1,209 @@
+const $ = id => document.getElementById(id);
+const { api, client } = $("requestPanel").dataset;
+const dialog = $("accountDialog");
+const button = $("accountButton");
+const sessionKey = "uwf-session";
+const pendingKey = "uwf-github-login";
+let token;
+let catalog;
+export let account;
+
+export function authorization() {
+  return token ? { Authorization: "Bearer " + token } : {};
+}
+
+export function report(error) {
+  const region = dialog.open ? $("accountMessage") : $("accountError");
+  region.textContent = error.message;
+  region.hidden = false;
+}
+
+async function call(path, data) {
+  const response = await fetch(api + "/account" + path, {
+    method: data ? "POST" : "GET",
+    headers: { ...authorization(), ...(data && { "Content-Type": "application/json" }) },
+    body: data && JSON.stringify(data),
+    signal: AbortSignal.timeout(20000),
+    redirect: "error",
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    if (response.status === 401) sessionStorage.removeItem(sessionKey);
+    throw new Error(result.error || "Couldn’t load your account. Please try again.");
+  }
+  return result;
+}
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+async function signIn() {
+  const state = crypto.randomUUID();
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier, back: location.hash, start: Date.now() }));
+  const params = new URLSearchParams({
+    client_id: client,
+    redirect_uri: location.origin + "/",
+    state,
+    code_challenge: base64url(new Uint8Array(hash)),
+    code_challenge_method: "S256",
+  });
+  location.assign("https://github.com/login/oauth/authorize?" + params);
+}
+
+async function restore(params) {
+  if (params) {
+    const pending = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
+    sessionStorage.removeItem(pendingKey);
+    if (!pending || pending.state !== params.get("state") || Date.now() - pending.start > 600000) {
+      throw new Error("GitHub sign-in expired. Please start again.");
+    }
+    if (pending.back?.startsWith("#")) history.replaceState(null, "", location.origin + "/" + pending.back);
+    if (!params.get("code")) throw new Error("Sign-in cancelled. You’re browsing as a guest.");
+    const result = await call("/login", { code: params.get("code"), verifier: pending.verifier });
+    sessionStorage.setItem(sessionKey, result.token);
+    token = result.token;
+    return result.account;
+  }
+  token = sessionStorage.getItem(sessionKey);
+  if (token) return (await call("")).account;
+}
+
+function followed() {
+  return catalog.filter(game => Object.hasOwn(account.following, game.page))
+    .sort((a, b) => b.updated.localeCompare(a.updated));
+}
+
+function hasUpdate(game) {
+  return Date.parse(game.updated) > Date.parse(account.following[game.page]);
+}
+
+function badge() {
+  const count = followed().filter(hasUpdate).length;
+  $("unread").hidden = !count;
+  $("unread").textContent = count;
+  button.setAttribute("aria-label", "Account for " + account.login + (count ? ", " + count + " updates" : ""));
+}
+
+function listItem(name, status) {
+  const row = document.createElement("div");
+  const title = document.createElement("bdi");
+  const note = document.createElement("span");
+  title.textContent = name;
+  note.textContent = status;
+  row.append(title, note);
+  return row;
+}
+
+function showLists() {
+  const following = $("followingList");
+  const requests = $("trackedRequests");
+  following.replaceChildren();
+  requests.replaceChildren();
+  for (const game of followed()) {
+    const link = document.createElement("a");
+    link.href = new URL("#game/" + game.page, location.href);
+    link.target = "_self";
+    link.onclick = () => dialog.close();
+    const fresh = hasUpdate(game);
+    link.append(listItem(game.name, fresh ? "New update" : "View fix"));
+    if (fresh) link.className = "fresh";
+    following.append(link);
+  }
+  if (!following.childElementCount) following.textContent = "Choose Follow updates on a game page to see new versions here.";
+  for (const request of account.requests) requests.append(listItem(request.name, request.status));
+  if (!requests.childElementCount) requests.textContent = "No requests submitted while signed in.";
+}
+
+async function openAccount() {
+  $("accountMessage").textContent = "";
+  if (account) showLists();
+  dialog.showModal();
+  if (!account) return;
+  try {
+    const latest = (await call("")).account;
+    account.requests = latest.requests;
+    showLists();
+  } catch (error) {
+    if (dialog.open) report(error);
+  }
+}
+
+export async function initialize(games, params) {
+  catalog = games;
+  button.hidden = false;
+  button.onclick = openAccount;
+  $("accountClose").onclick = $("stayGuest").onclick = () => dialog.close();
+  $("continueGithub").onclick = () => signIn().catch(report);
+  $("signOut").onclick = async () => {
+    try {
+      await call("/logout", {});
+    } catch (error) {
+      if (sessionStorage.getItem(sessionKey)) return report(error);
+    }
+    sessionStorage.removeItem(sessionKey);
+    location.reload();
+  };
+  $("mySaved").onclick = () => {
+    dialog.close();
+    $("saved").click();
+  };
+  try {
+    account = await restore(params);
+  } catch (error) {
+    token = null;
+    report(error);
+  }
+  if (!account) return;
+  $("signInPrompt").hidden = true;
+  $("signedInPanel").hidden = false;
+  $("accountTitle").textContent = "@" + account.login;
+  button.querySelector("span").textContent = account.login;
+  const photo = $("profileImage");
+  photo.onload = () => photo.hidden = false;
+  photo.src = "https://github.com/" + encodeURIComponent(account.login) + ".png?size=64";
+  badge();
+}
+
+export async function save(page, active) {
+  await call("/save", { page, active });
+  account.saved = account.saved.filter(id => id !== page);
+  if (active) account.saved.push(page);
+}
+
+export function followControl(game) {
+  const control = $("followGame");
+  control.hidden = !game;
+  if (!game) return;
+  const page = game.page;
+  const active = account && Object.hasOwn(account.following, page);
+  control.setAttribute("aria-pressed", !!active);
+  control.querySelector("span").textContent = active ? "Following" : "Follow updates";
+  control.title = active ? "Stop following this game" : "Show new versions in your account";
+  if (!account) {
+    control.onclick = openAccount;
+    return;
+  }
+  const change = async follow => {
+    control.disabled = true;
+    try {
+      await call("/follow", { page, active: follow, updated: game.updated });
+      if (follow) account.following[page] = game.updated;
+      else delete account.following[page];
+      badge();
+      if (location.hash.split("/")[1] === page) followControl(game);
+    } catch (error) {
+      report(error);
+    } finally {
+      control.disabled = false;
+    }
+  };
+  control.onclick = () => change(!active);
+  if (active && hasUpdate(game)) change(true);
+}
+
+export function githubReactions(page, data) {
+  return call("/reactions/" + page, data);
+}

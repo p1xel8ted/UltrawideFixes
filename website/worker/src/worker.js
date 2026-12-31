@@ -1,4 +1,6 @@
+import { AccountError, accountData, authenticate, changeGame, hash, signIn } from "./account.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
+import { githubReactions } from "./github-reactions.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
 import { deleteScreenshot, getScreenshot, ScreenshotError } from "./screenshots.js";
 
@@ -13,11 +15,6 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
-}
-
-async function hash(value) {
-  const bytes = await crypto.subtle.digest("SHA-256", utf8.encode(value));
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
 }
 
 function field(value, label, limit) {
@@ -64,7 +61,7 @@ function requireBrowser(voter) {
   }
 }
 
-async function verify(request, env, action, voter, token) {
+async function verify(request, env, action, voter, token, session) {
   requireBrowser(voter);
   const secret = env.TURNSTILE_SECRET;
   const host = new URL(env.SITE_ORIGIN).hostname;
@@ -86,7 +83,7 @@ async function verify(request, env, action, voter, token) {
   }
 
   await limitChanges(request, env, action, voter);
-  return hash(voter.toLowerCase());
+  return session?.voter || hash(voter.toLowerCase());
 }
 
 async function limitChanges(request, env, action, voter) {
@@ -139,7 +136,8 @@ async function submit(request, env, ctx) {
   const problem = field(form.get("problem"), "description", 3000);
   const fixes = form.get("fixes")?.trim() || "";
   if (fixes.length > 2000) throw new HttpError(400, "Keep existing fixes under 2,001 characters.");
-  const voter = await verify(request, env, "request", form.get("voter"), form.get("token"));
+  const session = request.headers.has("Authorization") ? await authenticate(request, env) : null;
+  const voter = await verify(request, env, "request", form.get("voter"), form.get("token"), session);
   const db = env.DB;
   const existing = await db.prepare(`SELECT id FROM requests
     WHERE status <> 'Closed' AND (name_key = ? OR store_key = ?) LIMIT 1`).bind(nameKey, storeKey).first();
@@ -147,9 +145,9 @@ async function submit(request, env, ctx) {
 
   // Both writes commit together. Unique indexes also catch simultaneous requests.
   const [created] = await db.batch([
-    db.prepare(`INSERT INTO requests (name, name_key, store, store_key, resolution, anti_cheat, problem, fixes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
-      .bind(name, nameKey, store, storeKey, resolution, antiCheat, problem, fixes),
+    db.prepare(`INSERT INTO requests (name, name_key, store, store_key, resolution, anti_cheat, problem, fixes, owner)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+      .bind(name, nameKey, store, storeKey, resolution, antiCheat, problem, fixes, session?.voter ?? null),
     db.prepare(`INSERT INTO votes (request_id, voter)
       SELECT id, ? FROM requests WHERE name_key = ? AND status = 'Pending'`).bind(voter, nameKey),
   ]);
@@ -166,7 +164,8 @@ async function submit(request, env, ctx) {
 async function vote(request, env, id) {
   const { voter, token, voted } = await body(request);
   if (typeof voted !== "boolean") throw new HttpError(400, "Choose whether to vote.");
-  const user = await verify(request, env, "vote", voter, token);
+  const session = request.headers.has("Authorization") ? await authenticate(request, env) : null;
+  const user = await verify(request, env, "vote", voter, token, session);
   const db = env.DB;
   const eligible = `SELECT id FROM requests WHERE id = ? AND ${acceptingVotes}`;
   const update = voted
@@ -302,11 +301,42 @@ async function moderate(request, env, url) {
   return Response.json({ ok: true });
 }
 
+async function accountRoute(request, env, path) {
+  if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new HttpError(403, "Origin not allowed.");
+  if (request.method === "POST" && path === "/account/login") {
+    const data = await body(request);
+    await limitChanges(request, env, "login", "signin");
+    return Response.json(await signIn(env, data));
+  }
+  const release = path.match(/^\/account\/reactions\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/);
+  if (release && (request.method === "GET" || request.method === "POST")) {
+    if (request.method === "POST") await limitChanges(request, env, "reaction", "github");
+    return githubReactions(request, env, release[1], request.method === "POST" ? await body(request) : null);
+  }
+  const session = await authenticate(request, env);
+  if (request.method === "GET" && path === "/account") {
+    return Response.json({ account: await accountData(env.DB, session) });
+  }
+  if (request.method === "POST" && path === "/account/logout") {
+    await env.DB.prepare("DELETE FROM account_sessions WHERE digest = ?").bind(session.digest).run();
+    return Response.json({ ok: true });
+  }
+  if (request.method === "POST" && (path === "/account/save" || path === "/account/follow")) {
+    await limitChanges(request, env, "account", session.voter);
+    await changeGame(env, session.voter, path.slice("/account/".length), await body(request), checkGame);
+    return Response.json({ ok: true });
+  }
+  throw new HttpError(404, "Not found.");
+}
+
 async function route(request, env, url, ctx) {
   if (url.pathname === "/discord/interactions" && request.method === "POST") {
     return handleInteraction(request, env, await readBody(request, 65_536));
   }
   if (url.pathname.startsWith("/admin/")) return moderate(request, env, url);
+  if (url.pathname === "/account" || url.pathname.startsWith("/account/")) {
+    return accountRoute(request, env, url.pathname);
+  }
   if (url.pathname === "/requests") {
     if (request.method === "GET") {
       const { results } = await env.DB.prepare(`SELECT id, name, votes, status FROM requests
@@ -317,6 +347,12 @@ async function route(request, env, url, ctx) {
   }
   const match = url.pathname.match(/^\/requests\/([1-9]\d*)\/vote$/);
   if (match && request.method === "POST") return vote(request, env, Number(match[1]));
+  if (url.pathname === "/reactions" && request.method === "GET") {
+    const { results } = await env.DB.prepare("SELECT page, reaction, total FROM reaction_counts WHERE total > 0").all();
+    const games = Object.create(null);
+    for (const { page, reaction, total } of results) (games[page] ??= {})[reaction] = total;
+    return Response.json({ games });
+  }
   const game = url.pathname.match(/^\/reactions\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/);
   if (game && (request.method === "GET" || request.method === "POST")) return reactions(request, env, game[1]);
   throw new HttpError(404, "Not found.");
@@ -324,6 +360,7 @@ async function route(request, env, url, ctx) {
 
 export default {
   async scheduled(_event, env) {
+    await env.DB.prepare("DELETE FROM account_sessions WHERE expires <= unixepoch()").run();
     const config = steamConfig(env);
     if (!config || !await syncSteam(env.DB, config)) throw new Error("Steam library sync failed.");
   },
@@ -340,7 +377,7 @@ export default {
       response = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await route(request, env, url, ctx);
     } catch (error) {
       if (/UNIQUE constraint failed: requests\.(name_key|store_key)/.test(error.message)) error = duplicate();
-      if (error instanceof HttpError || error instanceof ScreenshotError) {
+      if (error instanceof HttpError || error instanceof ScreenshotError || error instanceof AccountError) {
         response = Response.json({ error: error.message }, { status: error.status });
       } else {
         response = Response.json({ error: "Requests are temporarily unavailable. Try again later." }, { status: 503 });
@@ -352,7 +389,8 @@ export default {
     if (publicSite) {
       response.headers.set("Access-Control-Allow-Origin", origin);
       response.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      response.headers.set("Access-Control-Allow-Headers", "Content-Type");
+      const authorized = /^\/(account(?:\/.*)?|requests(?:\/[1-9]\d*\/vote)?)$/.test(url.pathname);
+      response.headers.set("Access-Control-Allow-Headers", authorized ? "Content-Type, Authorization" : "Content-Type");
     }
     return response;
   },
