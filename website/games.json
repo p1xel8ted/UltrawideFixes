@@ -79,7 +79,7 @@
   {"name": "Lunacid", "tag": "Lunacid", "engine": "Unity", "loader": "BepInEx 5", "steam": 1745510, "packages": [877180361]},
   {"name": "Magenta Horizon", "tag": "MagentaHorizon", "engine": "Unity", "loader": "BepInEx 5", "steam": 2109060, "packages": [161734942, 877734069]},
   {"name": "MARVEL Cosmic Invasion", "tag": "MarvelCosmicInvasion", "engine": "Unity", "loader": "BepInEx 6", "steam": 2753970, "cover": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2753970/84079d361d6ca4d1298066a5f5d2355de4be5d68/header_alt_assets_2.jpg", "packages": [863764385]},
-  {"name": "Marvel vs. Capcom: Infinite", "tag": "MVCI", "engine": "Unreal Engine", "loader": "ASI", "steam": 493840, "packages": [956539495]},
+  {"name": "Marvel vs. Capcom: Infinite", "tag": "MVCI", "engine": "Unreal Engine", "loader": "ASI", "steam": 493840, "packages": [975148332]},
   {"name": "Marvel's Midnight Suns", "tag": "MarvelsMidnightSuns", "engine": "Unreal Engine", "loader": "ASI", "steam": 368260, "cover": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/368260/d196b7c7f06339695d602b59f654893bddb11085/header.jpg", "hero": true, "packages": [970978460]},
   {"name": "MEGA MAN X DiVE Offline", "tag": "MegaManDive", "engine": "Unity", "loader": "BepInEx 6", "steam": 2183650, "packages": [163247315]},
   {"name": "Metal Slug Tactics", "tag": "MetalSlugTactics", "engine": "Unity", "loader": "BepInEx 5", "steam": 1590760, "packages": [208625235]},
