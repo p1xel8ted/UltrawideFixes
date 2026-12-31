@@ -453,7 +453,7 @@ async function showReactions(game, github) {
   const choices = ["+1", "heart", "hooray", "rocket"];
   const online = $("requestPanel").dataset.api && location.protocol !== "file:";
   $("reactionPanel").hidden = false;
-  $("reactionLabel").textContent = online ? "Reactions" : "GitHub";
+  row.setAttribute("aria-label", online ? "Reactions" : "GitHub reactions");
   function githubLinks(onlyExtras) {
     for (const [id, count] of Object.entries(github)) {
       if (onlyExtras && choices.includes(id)) continue;
@@ -479,7 +479,7 @@ async function showReactions(game, github) {
     ({ counts } = await service.getReactions(page));
   } catch {
     if (current !== game) return;
-    $("reactionLabel").textContent = "GitHub";
+    row.setAttribute("aria-label", "GitHub reactions");
     row.replaceChildren();
     githubLinks(false);
     const retry = document.createElement("button");

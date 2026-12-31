@@ -964,10 +964,6 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   margin-top: 18px;
   font-size: 14px;
   color: var(--muted);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
 }
 #siteTotals {
   position: relative;
@@ -1011,6 +1007,10 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   box-shadow: 0 3px 12px #0006;
   pointer-events: none;
   z-index: 1;
+}
+#siteTotals [data-breakdown]:first-child:is(:hover, :focus-visible)::after {
+  left: 0;
+  transform: none;
 }
 #siteTotals:has([aria-busy]) button {
   cursor: progress;
@@ -1276,9 +1276,6 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   }
   #meta span + span::before {
     content: none;
-  }
-  #reactionPanel {
-    gap: 10px;
   }
   #siteTotals {
     gap: 6px;
