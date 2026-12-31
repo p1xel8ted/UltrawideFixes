@@ -26,7 +26,6 @@ HELP = {
             "settings. Turn off to use the game's selection.",
             "Fullscreen stays borderless either way.",
         ),
-        "skipintro": startup("the health warning, logos and 'Press any button' prompt"),
         "enableconsole": console(
             "Offline only. Unavailable during Fight Request, pending invitations, spectating and replays."
         ),

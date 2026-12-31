@@ -112,7 +112,7 @@ int main(int argc, char** argv)
     };
     if (mvci)
     {
-        assert(model.fields.size() == 10);
+        assert(model.fields.size() == 9);
         key(ImGuiKey_Tab);
         key(ImGuiKey_Tab);
         frame();
@@ -123,24 +123,24 @@ int main(int argc, char** argv)
         snapshot(surface, "pending.bmp");
         key(ImGuiKey_Space);
         assert(!model.restart() && GetPrivateProfileIntW(L"Display", L"MonitorResolution", 0, model.file.c_str()));
-        for (int i = 1; i < 10; ++i)
+        for (size_t i = 1; i < model.fields.size(); ++i)
         {
             key(ImGuiKey_Tab);
             for (int n = 0; n < 5; ++n) frame();
             assert(helpVisible());
-            if (i == 6) assert(model.blockedBy(model.fields[i]));
-            if (i == 7)
+            if (i == 5) assert(model.blockedBy(model.fields[i]));
+            if (i == 6)
             {
                 snapshot(surface, "motion.bmp");
-                assert(!model.blockedBy(model.fields[8]) && !model.blockedBy(model.fields[9]));
+                assert(!model.blockedBy(model.fields[7]) && !model.blockedBy(model.fields[8]));
                 key(ImGuiKey_Space);
                 assert(!GetPrivateProfileIntW(L"Experimental", L"VisualInterpolation", 1, model.file.c_str()));
-                assert(model.blockedBy(model.fields[9]));
+                assert(model.blockedBy(model.fields[8]));
             }
         }
         // The last two focus stops explain locked settings. Enable their
         // parent, then edit the newly available frame limit with the keyboard.
-        auto& limit = model.fields[8];
+        auto& limit = model.fields[7];
         assert(model.blockedBy(limit));
         io.AddKeyEvent(ImGuiMod_Shift, true);
         key(ImGuiKey_Tab);

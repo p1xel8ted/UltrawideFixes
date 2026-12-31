@@ -55,7 +55,6 @@ static MenuAnchorsFn g_menuAnchors;
 static volatile bool g_hooked;
 
 static bool g_monitorResolution;
-static bool g_skipIntro;
 static bool g_enableConsole;
 static volatile bool g_introOver;
 static volatile bool g_flatScenes;
@@ -255,7 +254,7 @@ enum class MenuFit
 static const char* const CollectionPages[] = { "WD_CollectionTop_C", "WD_ArtTop_New_C", "WD_MovisTop_C",
     "WD_DBTop_C", "WD_VoiceTop_C", "WD_BgmTop_C" };
 static const char* const FullWidthMenus[] = { "WD_Fade_C", "WD_OnePoint_C", "WD_WindowBase_C" };
-// The start-up logos and the health warning, hidden when the intro is skipped.
+// Hide the warning and logos while the game advances through startup.
 static const char* const IntroMenus[] = { "WD_EyeProtect_C", "WD_LogoCapcom_C", "WD_LogoMarvel_C", "WD_UE4_C", "WD_LogoCRIWare_C" };
 
 struct MenuKind
@@ -286,7 +285,7 @@ static bool NameIn(const char* name, const char* const* list, size_t count)
 // as soon as the fade or the main menu shows, so no press lands on the menu.
 static void WatchTitle(BYTE* widget)
 {
-    if (!g_skipIntro || g_titleOver || g_titleShownAt == 0) return;
+    if (g_titleOver || g_titleShownAt == 0) return;
 
     BYTE* type = *(BYTE**)(widget + 0x10);
     if (type == nullptr || (type != g_fadeType && type != g_mainMenuType)) return;
@@ -306,7 +305,7 @@ static MenuFit FitOf(BYTE* widget, const float* anchors)
     ClassName(widget, name, sizeof(name));
     MenuFit fit = MenuFit::Centred;
     if (NameIn(name, FullWidthMenus, _countof(FullWidthMenus))) fit = MenuFit::FullWidth;
-    if (g_skipIntro && NameIn(name, IntroMenus, _countof(IntroMenus))) fit = MenuFit::Hidden;
+    if (NameIn(name, IntroMenus, _countof(IntroMenus))) fit = MenuFit::Hidden;
     if (strncmp(name, "WD_BtnNavi", 10) == 0 || strcmp(name, "WD_KeyboardConf_C") == 0) fit = MenuFit::CornerPanel;
     if (strcmp(name, "WD_PauseMenu_Training_C") == 0) fit = MenuFit::Training;
     if (strcmp(name, "WD_PauseMenu_Versus_C") == 0) fit = MenuFit::Versus;
@@ -692,7 +691,7 @@ static bool LoadMapHook(void* flow, FString* name, bool fullPath)
     }
 
     // The "press any button" screen opens with the Title map.
-    if (g_skipIntro && g_titleShownAt == 0 && _wcsicmp(map, L"Title") == 0)
+    if (g_titleShownAt == 0 && _wcsicmp(map, L"Title") == 0)
     {
         g_titleShownAt = GetTickCount64();
         Log("Title screen: pressing Enter until the fade or the main menu shows");
@@ -766,7 +765,7 @@ static DWORD WINAPI WatchWindow(LPVOID)
         ULONGLONG titleShownAt = g_titleShownAt;
         bool titleUp = titleShownAt != 0 && !g_titleOver;
         bool onTitle = titleUp && GetTickCount64() - titleShownAt < 15000;
-        bool pressing = g_hooked && g_skipIntro && (!g_introOver || onTitle);
+        bool pressing = g_hooked && (!g_introOver || onTitle);
         if (titleUp && !onTitle && !gaveUp)
         {
             gaveUp = true;
@@ -811,7 +810,7 @@ static void InstallGameHooks()
     Console::Install(g_enableConsole);
     Interpolation::Install();
     MenuBlur::Install();
-    Log("Wider picture: on. Monitor resolution: %s. Skip intro: %s", g_monitorResolution ? "on" : "off (setting)", g_skipIntro ? "on" : "off (setting)");
+    Log("Wider picture and startup skip are automatic. Monitor resolution: %s", g_monitorResolution ? "on" : "off (setting)");
 
     bool on = Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
     Log("Borderless for the engine's own fullscreen: %s", on ? "on" : "off, the game's code was not found or could not be hooked");
@@ -847,11 +846,10 @@ static void Install(HMODULE self)
 
     bool iniThere = GetFileAttributesA(iniPath) != INVALID_FILE_ATTRIBUTES;
     g_monitorResolution = GetPrivateProfileIntA("Display", "MonitorResolution", 1, iniPath) != 0;
-    g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, iniPath) != 0;
     g_enableConsole = GetPrivateProfileIntA("General", "EnableConsole", 1, iniPath) != 0;
     PostProcessing::ReadSettings();
-    Log("Settings from MVCI.Ultrawide.ini (%s): MonitorResolution=%d, SkipIntro=%d", iniThere ? "found" : "missing, using defaults",
-        g_monitorResolution, g_skipIntro);
+    Log("Settings from MVCI.Ultrawide.ini (%s): MonitorResolution=%d", iniThere ? "found" : "missing, using defaults",
+        g_monitorResolution);
 
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);

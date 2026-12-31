@@ -224,7 +224,9 @@ HUDAspect=16:9
                 self.assertIn(expected, schema.generate(SRC / game))
         mvci = schema.generate(SRC / "MVCI").splitlines()
         self.assertIn('"MonitorResolution", "Use desktop resolution", "1"', mvci[2])
-        for key, index in [("WalkAreaPercent", 5), ("BattleFPS", 7), ("BattleVSync", 7)]:
+        for key in ("SkipIntro", "SkipLogos", "SkipIntroLogos", "RemoveCutsceneBars"):
+            self.assertNotIn(f'"{key}"', "\n".join(mvci))
+        for key, index in [("WalkAreaPercent", 4), ("BattleFPS", 6), ("BattleVSync", 6)]:
             self.assertTrue(next(row for row in mvci if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
         self.assertNotIn("offline", midnight_suns.lower())
