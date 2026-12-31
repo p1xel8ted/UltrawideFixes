@@ -59,7 +59,7 @@ PRESETS = {
     "LiveALive": RATIOS, "MarvelsMidnightSuns": RATIOS,
 }
 # Opt in only for fixed ratios that use the full client until a saved width fits again.
-FIT_WIDTHS = {"LiveALive"}
+FIT_WIDTHS = {"FateExtraRecord", "LiveALive", "VampireSurvivors"}
 # Require an earlier checkbox in the same section. The panel never writes a
 # different value to an inactive setting.
 REQUIRES = {
