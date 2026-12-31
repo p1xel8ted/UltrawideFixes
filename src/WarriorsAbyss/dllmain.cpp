@@ -332,7 +332,7 @@ static void ReadUIAspect()
     char text[32];
     float width = 0;
     float height = 0;
-    GetPrivateProfileStringA("Display", "UIAspect", "Auto", text, sizeof(text), g_iniPath);
+    GetPrivateProfileStringA("Display", "UIAspect", "16:9", text, sizeof(text), g_iniPath);
     g_uiAspect = sscanf_s(text, "%f:%f", &width, &height) == 2 && width > 0 && height > 0 ? width / height : 0;
     Log("UI aspect: %s", g_uiAspect > 0 ? text : "Auto");
 }

@@ -267,6 +267,13 @@ static void CheckDisplay()
     const NativeDisplay::Rect wide{0, 0, 3200, 600};
     const NativeDisplay::Rect tall{0, 0, 1920, 1200};
     const NativeDisplay::Rect stock{0, 0, 1920, 1080};
+    // An omitted key starts centred. Choosing Auto must still reach both edges.
+    strcpy_s(g_iniPath, ".\\warriors-test.ini");
+    ReadUIAspect();
+    assert(MakeLayout(wide, 5760, g_uiAspect).hud.width == 1920);
+    assert(WritePrivateProfileStringA("Display", "UIAspect", "Auto", g_iniPath));
+    ReadUIAspect();
+    assert(MakeLayout(wide, 5760, g_uiAspect).hud.width == 5760);
     auto update = [&](float ratio) {
         g_uiAspect = ratio;
         UpdateLayout(NativeSlot, 3200, 600, wide, owners);

@@ -61,9 +61,9 @@ static void Select(const char* key, const char* value)
 int main()
 {
     DWORD length = GetFullPathNameA("presets.ini", MAX_PATH, ini, nullptr);
-    if (!length || length >= MAX_PATH || !Saved("HUDAspect", "Auto") || !Saved("UIAspect", "Auto"))
+    if (!length || length >= MAX_PATH || !Saved("HUDAspect", "16:9") || !Saved("UIAspect", "16:9"))
     {
-        puts("FAIL shipped HUDAspect and UIAspect must both be Auto");
+        puts("FAIL shipped HUDAspect and UIAspect must both be 16:9");
         return 1;
     }
     strcpy_s(g_logPath, "presets.log");
@@ -87,13 +87,15 @@ int main()
     }
 
     hud = ui = -1; // Force the first Project call to read both shipped defaults.
-    Frame("shipped Auto", 5120, 1, 1);
-    Check(hud == 0 && ui == 0, "read both Auto defaults");
+    Frame("shipped 16:9", 5120, 1, 1);
+    Check(hud == 16 && ui == 16, "read both 16:9 defaults");
     for (int w : {5119, 5120, 5121})
     {
         const char* next = NextWidth(21, w, 1440);
-        Check(next && !strcmp(next, w == 5121 ? "32:9" : "Full"), "shortcut after 21:9");
+        Check(next && !strcmp(next, w == 5121 ? "32:9" : "Auto"), "shortcut after 21:9");
     }
+    for (int choice : {0, -1, 32})
+        Check(!strcmp(NextWidth(choice, 5120, 1440), "16:9"), "shortcut from full width");
     for (const char* key : {"HUDAspect", "UIAspect"})
     {
         printf("Testing %s\n", key);
@@ -103,7 +105,7 @@ int main()
         };
         Select(key, "32:9");
         frame("32:9 exact", 5120, 2);
-        frame("32:9 shrink", 5119, 1);
+        frame("32:9 shrink", 5119, 5119.f / 2560);
         bool retained = Saved(key, "32:9") && (title ? ui : hud) == 32;
         printf("%s retained 32:9 in memory and on disk: %s\n", key, retained ? "yes" : "no");
         Check(retained, "saved 32:9 after shrink");
@@ -114,14 +116,16 @@ int main()
         frame("Full", 5119, 5119.0f / 2560);
         Select(key, "21:9");
         frame("21:9 exact", 3360, 1.3125f);
-        frame("21:9 shrink", 3359, 1);
+        frame("21:9 shrink", 3359, 3359.f / 2560);
         frame("21:9 restore", 3360, 1.3125f);
         Select(key, "16:9");
         frame("16:9", 5120, 1);
         Check((title ? ui : hud) == 16, "read fixed 16:9");
         Select(key, "Auto");
-        frame("Auto", 5120, 1);
-        Check(hud == 0 && ui == 0, "return to Auto");
+        for (int width : {3440, 5120, 7680, 3440})
+            frame("Auto", width, width / 2560.f);
+        Check((title ? ui : hud) == 0, "return to Auto");
+        Select(key, "16:9");
     }
     printf("Kena preset failures: %d\n", failures);
     return failures ? 1 : 0;

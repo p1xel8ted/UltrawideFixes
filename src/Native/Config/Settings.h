@@ -21,6 +21,11 @@ namespace NativeConfig
         const char* options;
         bool live;
         const char* hint;
+        const char* detail = "";
+        int parent = -1;
+        bool experimental = false;
+        const char* shortcut = "";
+        const char* heading = "";
     };
 
     inline std::wstring wide(const char* text)
@@ -54,6 +59,8 @@ namespace NativeConfig
         if (kind == Kind::Boolean) return text == "0" || text == "1";
         if (kind == Kind::Text)
         {
+            if (!_stricmp(setting.key, "BattleFPS"))
+                return !_stricmp(text.c_str(), "Unlimited") || (text.size() <= 3 && number(text, false, 61, 500));
             if (!_stricmp(setting.key, "LobbyFPS"))
                 return !_stricmp(text.c_str(), "Unlimited") || (text.size() < 32 && number(text, false, 30, 1000));
             if (!_stricmp(setting.key, "FrameRateLimit"))
@@ -80,7 +87,8 @@ namespace NativeConfig
         const Setting& spec;
         std::vector<std::string> choices;
         char value[128]{};
-        bool editing = false, custom = false;
+        std::string initial;
+        bool editing = false, custom = false, pending = false;
 
         explicit Field(const Setting& setting) : spec(setting)
         {
@@ -94,16 +102,28 @@ namespace NativeConfig
             }
         }
 
-        void read(const wchar_t* file)
+        void read(const wchar_t* file, bool startup = false)
         {
             wchar_t data[129]{};
             // Older Granblue INIs lack this key. The game keeps its original rate until set.
             const char* missing = !_stricmp(spec.key, "LobbyFPS") ? "30" : spec.fallback;
+            // MVCI used Training keys before smoothing was available in other modes.
+            wchar_t legacy[32]{};
+            auto fallback = wide(missing);
+            if (!_stricmp(spec.key, "BattleFPS") || !_stricmp(spec.key, "BattleVSync"))
+            {
+                GetPrivateProfileStringW(wide(spec.section).c_str(),
+                    !_stricmp(spec.key, "BattleFPS") ? L"TrainingFPS" : L"TrainingVSync",
+                    fallback.c_str(), legacy, _countof(legacy), file);
+                fallback = legacy;
+            }
             auto length = GetPrivateProfileStringW(wide(spec.section).c_str(), wide(spec.key).c_str(),
-                wide(missing).c_str(), data, _countof(data), file);
+                fallback.c_str(), data, _countof(data), file);
             if (length == _countof(data)-1 || !WideCharToMultiByte(CP_UTF8, 0, data, -1, value,
                                                                   sizeof(value), nullptr, nullptr))
                 strcpy_s(value, spec.fallback);
+            if (startup) initial = value;
+            pending = !spec.live && initial != value;
         }
     };
 
@@ -113,7 +133,7 @@ namespace NativeConfig
         std::wstring file;
         std::vector<Field> fields;
         std::string message;
-        bool error = false, restart = false;
+        bool error = false;
         ULONGLONG nextRead = 0;
         FILETIME lastWrite{};
 
@@ -122,18 +142,30 @@ namespace NativeConfig
             for (; settings->key; ++settings)
             {
                 fields.emplace_back(*settings);
-                fields.back().read(path);
+                fields.back().read(path, true);
             }
         }
 
-        void refresh()
+        bool restart() const
+        {
+            return std::any_of(fields.begin(), fields.end(), [](const Field& f) { return f.pending; });
+        }
+
+        const Setting* blockedBy(const Field& field) const
+        {
+            for (int i = field.spec.parent; i >= 0; i = fields[i].spec.parent)
+                if (strcmp(fields[i].value, "1")) return &fields[i].spec;
+            return nullptr;
+        }
+
+        void refresh(bool force = false)
         {
             auto now = GetTickCount64();
-            if (now < nextRead) return;
+            if (!force && now < nextRead) return;
             nextRead = now + 500;
             WIN32_FILE_ATTRIBUTE_DATA info{};
             GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info);
-            if (CompareFileTime(&lastWrite, &info.ftLastWriteTime) == 0) return;
+            if (!force && CompareFileTime(&lastWrite, &info.ftLastWriteTime) == 0) return;
             for (auto& field : fields)
             {
                 if (field.editing) continue;
@@ -170,8 +202,7 @@ namespace NativeConfig
                 return false;
             }
             error = false;
-            restart |= !s.live;
-            message = restart ? "Saved. Restart the game to apply all changes." : "Saved";
+            message = "Saved";
             return true;
         }
 
@@ -183,7 +214,7 @@ namespace NativeConfig
                 field.read(file.c_str());
                 if (strcmp(field.value, field.spec.fallback) && !save(field, field.spec.fallback)) return;
             }
-            message = restart ? "Defaults restored. Restart the game." : "Defaults restored";
+            message = "Defaults restored";
             error = false;
         }
     };

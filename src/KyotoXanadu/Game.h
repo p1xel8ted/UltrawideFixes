@@ -3,7 +3,7 @@
 static wchar_t ini[MAX_PATH];
 static bool skipIntro = true;
 static std::atomic<int> clientWidth{0}, clientHeight{0};
-static std::atomic<int> hud{0}, ui{0}, fov{100};
+static std::atomic<int> hud{1}, ui{1}, fov{100};
 
 static int ScreenWidth() { return clientWidth.load(); }
 static int ScreenHeight() { return clientHeight.load(); }
@@ -132,7 +132,7 @@ static void ReadSettings(HMODULE module)
     if (size <= 4 || size >= _countof(ini))
     {
         *ini = 0;
-        Log("Could not locate the INI. Using Auto for both layouts, logo skip on and 1.00x FOV.");
+        Log("Could not locate the INI. Using 16:9 for both layouts, logo skip on and 1.00x FOV.");
         return;
     }
     wcscpy_s(ini + size - 4, 5, L".ini");

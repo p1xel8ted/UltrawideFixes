@@ -16,7 +16,7 @@ int main()
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     assert(fopen_s(&g_sessionLog, "settings.log", "w") == 0);
     ReadSettings(nullptr);
-    assert(!hud && !ui && fov == 100 && SkipIntro());
+    assert(hud == 1 && ui == 1 && fov == 100 && SkipIntro());
     Save(displaySection, L"HUDAspect", L"21:9");
     Save(displaySection, L"UIAspect", L"32:10");
     Save(cameraSection, L"FOVMultiplier", L"1.25");
@@ -47,6 +47,26 @@ int main()
     assert(hud == 3 && fov == 130);
     ReadSettings(nullptr);
     assert(!SkipIntro() && hud == 3 && !ui && fov == 130);
+    for (int width : {3839, 3840, 5760, 3839})
+    {
+        clientWidth = width;
+        assert(UiAspect() == width / 1080.f);
+        assert(HudAspect() == 21.5f/9);
+    }
+    clientWidth = 3840;
+    for (int choice : {1, 2, 3, 4, 5, 0})
+    {
+        CycleAspect(false);
+        assert(ui == choice && UiAspect() == (choice ? aspects[choice].ratio : 32.f/9));
+    }
+    hud = 0;
+    assert(HudAspect() == 32.f/9 && UiAspect() == 32.f/9);
+    CycleAspect(true);
+    assert(hud == 1 && !ui);
+    clientWidth = 5760;
+    ui = 6;
+    CycleAspect(false);
+    assert(!ui && UiAspect() == 48.f/9);
     puts("PASS live HUD, UI and FOV, invalid values, shortcut saves and startup-only logos");
 
     Controls::Gameplay game{};

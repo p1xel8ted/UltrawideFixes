@@ -1,5 +1,6 @@
 // Use the production window and software renderer. The HWND stays hidden.
 #include "../Config/Manager.cpp"
+#include <imgui_internal.h>
 #include <cassert>
 #include <cstdio>
 
@@ -43,6 +44,16 @@ int main(int argc, char** argv)
     Surface surface;
     Window window;
     int width = atoi(argv[2]), height = atoi(argv[3]);
+    float scale = float(atof(argv[4]));
+    const bool mvci = argc > 5 && !strcmp(argv[5], "mvci");
+    const bool layouts = argc > 5 && !strcmp(argv[5], "layouts");
+    if (mvci || layouts)
+    {
+        PanelSize dimensions(width, height, scale);
+        width = dimensions.width;
+        height = dimensions.height;
+        scale = dimensions.scale;
+    }
     bool fit = !height;
     if (fit) height = 1000;
     assert(window.create(GetModuleHandleW(nullptr), nullptr, 0, 0, width, height));
@@ -50,9 +61,13 @@ int main(int argc, char** argv)
     assert(surface.init(window.handle));
     SetWindowLongPtrW(window.handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&surface));
     Model model(L".\\preview.ini", Settings);
-    Panel panel(model, float(atof(argv[4])));
+    Panel panel(model, scale);
+    auto& io = GetIO();
+    ImVec2 mouse{-FLT_MAX, -FLT_MAX};
     auto frame = [&] {
         surface.begin();
+        io.DeltaTime = 1.f / 30;
+        if (mouse.x >= 0) io.AddMousePosEvent(mouse.x, mouse.y);
         NewFrame();
         auto close = panel.draw();
         surface.render();
@@ -75,18 +90,132 @@ int main(int argc, char** argv)
     }
     assert(GetDrawData()->TotalVtxCount > 100);
     snapshot(surface, argv[1]);
+    auto key = [&](ImGuiKey code) {
+        GetIO().AddKeyEvent(code, true);
+        frame();
+        GetIO().AddKeyEvent(code, false);
+        frame();
+        frame();
+    };
+    auto helpVisible = [&] {
+        for (auto* window : GetCurrentContext()->Windows)
+        {
+            if (!window->Active || window->Hidden || !(window->Flags & ImGuiWindowFlags_Tooltip)) continue;
+            assert(window->Pos.x >= 0 && window->Pos.y >= 0);
+            assert(window->Pos.x + window->Size.x <= width + 1);
+            assert(window->Pos.y + window->Size.y <= height + 1);
+            return true;
+        }
+        return false;
+    };
+    if (mvci)
+    {
+        assert(model.fields.size() == 10);
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Tab);
+        frame();
+        assert(helpVisible());
+        snapshot(surface, "keyboard.bmp");
+        key(ImGuiKey_Space);
+        assert(model.restart() && !GetPrivateProfileIntW(L"Display", L"MonitorResolution", 1, model.file.c_str()));
+        snapshot(surface, "pending.bmp");
+        key(ImGuiKey_Space);
+        assert(!model.restart() && GetPrivateProfileIntW(L"Display", L"MonitorResolution", 0, model.file.c_str()));
+        for (int i = 1; i < 10; ++i)
+        {
+            key(ImGuiKey_Tab);
+            for (int n = 0; n < 5; ++n) frame();
+            assert(helpVisible());
+            if (i == 6) assert(model.blockedBy(model.fields[i]));
+            if (i == 7) snapshot(surface, "motion.bmp");
+        }
+        // The last two focus stops explain locked settings. Enable their
+        // parent, then edit the newly available frame limit with the keyboard.
+        auto& limit = model.fields[8];
+        assert(model.blockedBy(limit));
+        io.AddKeyEvent(ImGuiMod_Shift, true);
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Tab);
+        io.AddKeyEvent(ImGuiMod_Shift, false);
+        key(ImGuiKey_Space);
+        assert(!model.blockedBy(limit) && !model.restart());
+        key(ImGuiKey_Tab);
+        if (!limit.editing) key(ImGuiKey_Enter);
+        assert(limit.editing);
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        key(ImGuiKey_A);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        io.AddInputCharactersUTF8("120");
+        frame();
+        key(ImGuiKey_Enter);
+        assert(GetPrivateProfileIntW(L"Experimental", L"BattleFPS", 0, model.file.c_str()) == 120);
+        assert(!model.restart());
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Enter);
+        assert(panel.confirming);
+        assert(model.save(model.fields[0], "0"));
+        mouse = {50*scale, height - 40*scale};
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+        frame();
+        assert(!panel.confirming && !model.restart());
+        assert(model.blockedBy(limit) && !strcmp(limit.value, "Unlimited"));
+        mouse = {100*scale, 140*scale};
+        for (int i = 0; i < 10; ++i) frame();
+        io.AddMouseWheelEvent(0, 20);
+        for (int i = 0; i < 20; ++i) frame();
+        assert(helpVisible());
+        snapshot(surface, "hover.bmp");
+        io.AddMouseWheelEvent(0, -20);
+        for (int i = 0; i < 5; ++i) frame();
+        snapshot(surface, "scroll.bmp");
+        bool scrolled = false;
+        for (auto* win : GetCurrentContext()->Windows)
+            if (win->Active && (win->Flags & ImGuiWindowFlags_ChildWindow) && win->Scroll.y > 0)
+                scrolled = true;
+        assert(scrolled);
+        puts("MVCI focus, help, persistence, revert, dependencies, reset and scrolling passed");
+    }
+    if (layouts)
+    {
+        auto& f = model.fields[0];
+        assert(!strcmp(f.value, "16:9"));
+        key(ImGuiKey_Tab);
+        key(ImGuiKey_Tab);
+        frame();
+        assert(helpVisible());
+        snapshot(surface, "keyboard.bmp");
+        key(ImGuiKey_Enter);
+        key(ImGuiKey_UpArrow);
+        key(ImGuiKey_Enter);
+        assert(!strcmp(f.value, "Auto") && !model.restart());
+        assert(io.DisplaySize.x == width && io.DisplaySize.y == height);
+        snapshot(surface, "auto.bmp");
+        model.reset();
+        assert(!strcmp(f.value, "16:9"));
+        for (float dpi : {1.f, 1.5f, 2.f, 1.f})
+        {
+            PanelSize resized(1920, 1080, dpi);
+            panel.setScale(resized.scale);
+            width = resized.width;
+            height = resized.height;
+            assert(SetWindowPos(window.handle, nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE));
+            for (int i = 0; i < 4; ++i) assert(!frame());
+            assert(io.DisplaySize.x == width && io.DisplaySize.y == height);
+            assert(GetStyle().WindowPadding.x == 22 * dpi);
+            assert(helpVisible());
+        }
+        puts("Layout focus, Auto selection, independent size, 16:9 reset and DPI changes passed");
+    }
     if (argc > 5 && !strcmp(argv[5], "test"))
     {
         assert(model.fields.size() == 1 && model.fields[0].spec.kind == Kind::Boolean);
         auto& field = model.fields[0];
         model.reset();
-        auto key = [&](ImGuiKey code) {
-            GetIO().AddKeyEvent(code, true);
-            frame();
-            GetIO().AddKeyEvent(code, false);
-            frame();
-            frame();
-        };
         key(ImGuiKey_Tab);
         key(ImGuiKey_Tab);
         key(ImGuiKey_Space);

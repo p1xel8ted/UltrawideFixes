@@ -89,7 +89,7 @@ def checked_build(project, bits):
     return output
 
 
-def check_settings(project, bits):
+def check_settings(project, bits, cases=(("548", "0", "1", "test"),)):
     native = project.parent / "Native"
     with tempfile.TemporaryDirectory(prefix="settings window ") as tmp:
         folder = Path(tmp)
@@ -106,12 +106,17 @@ def check_settings(project, bits):
             cmd.exe /d /c "$setup && $cc"
             exit $LASTEXITCODE
         """, cwd=folder, env={**os.environ, "NATIVE_ROOT": str(native), "TEST_ARCH": arch, "TEST_BITS": str(bits)})
-        run(folder / "SettingsWindow.exe", "window.bmp", "548", "0", "1", "test", cwd=folder, timeout=30)
+        for case in cases:
+            shutil.copyfile(project / f"{project.name}.Ultrawide.ini", folder / "preview.ini")
+            run(folder / "SettingsWindow.exe", "window.bmp", *case, cwd=folder, timeout=30)
 
 
 def exercise(fixture, packager):
     run(sys.executable, "-I", "-B", SRC / "Native/tests/test_config_schema.py")
     run(sys.executable, "-I", "-B", SRC / "Native/tests/MonitorHost.py")
+    check_settings(SRC / "MVCI", 64, (("1920", "1080", "1", "mvci"), ("1280", "720", "1.5", "mvci")))
+    check_settings(SRC / "MarvelsMidnightSuns", 64, (("5120", "1440", "2", "layouts"),
+                                                  ("3200", "600", "1.25", "layouts")))
     guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
     for folder in ("Native", "_Template", "Shared", "MVCI/minhook"):
@@ -229,7 +234,7 @@ extern "C" __declspec(dllexport) bool TryInstall(Target& target) {
     assert not record.exists()
     game.write_text(original)
     with (project / "Scratch.Ultrawide.ini").open("a") as ini:
-        ini.write("\n[Display]\nHUDAspect=Auto\n")
+        ini.write("\n[Display]\n; @label Status display width\n; @help Auto uses the full window. A narrower ratio brings the gauges closer together.\nHUDAspect=16:9\n")
     updated = checked_build(project, 64)
     assert "UMG slot" not in updated and asi.exists() and not notice.exists()
     assert "2 controls, F5" in updated

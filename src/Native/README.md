@@ -15,23 +15,44 @@ Press **F5** with the game in focus to open the fix's settings. Press F5 or Esca
 
 The shared build generates the panel from `<project>.Ultrawide.ini` on every build, including updates. Edit the **shipped** defaults in the project directory. Never generate the panel from a player's file. Keep the ASI and INI basenames identical. Only the listed public keys are editable. Internal, Online, Probe and Debug sections stay private.
 
-The generator recognises the current games' settings and treats new 0/1 values as checkboxes. Other unknown values get a text field. Add a comment immediately above a setting for a different control. Use `live` only when the fix already reads that value again while running. It labels the control and doesn't add a game-side reader.
+### Writing setting help
+
+Read the game's setting reader, where the fix applies it, and any reload or shortcut path. Describe the visible result and what turning it off restores. Use familiar language, include units and special values, and flag real limitations or costs. Skip generic performance advice. Mention multiplayer restrictions only where the game enforces them.
+
+Each public control needs an explicit label and description. The build rejects missing help and labels that just space out the key. Existing titles use the catalogues in `Config/`, keyed by project and normalised setting name. Reuse the labels and wording in `Config/common.py` for the same effect across games. Put differences such as the affected screens and shortcuts in the per-game details. Different effects can use the same INI key, particularly `UIAspect`.
+
+Keep equivalent controls in the same F5 section and order. The generator puts HUD width before menu width, groups camera and visual effects separately, and keeps dependent controls with their parent. It retains the original INI section and key for saving. Check the generated panels against `tests/test_config_schema.py` when adding a shared effect. A new project can supply help in comments before each key.
 
 ```ini
 [Display]
+; @label HUD width
+; @help 16:9 brings the HUD closer to the centre. Auto uses the full window.
+; @shortcut Ctrl+U
 ; @ui live aspect
-HUDAspect=Auto
-; @ui decimal 0.5 2
-FOVMultiplier=1.00
-; @ui integer 0 100
-Opacity=80
-; @ui choice Small|Medium|Large
-TextSize=Medium
+HUDAspect=16:9
+
+; @label Show the minimap
+; @help Shows the map during play. Turn off to hide it.
+; @ui live
+MapEnabled=1
+
+; @label Minimap opacity
+; @help Set visibility from 0% (invisible) to 100% (solid).
+; @detail Applies to the map background. Icons stay visible.
+; @requires MapEnabled
+; @experimental
+; @ui live integer 0 100
+MapOpacity=80
+
 ; @ui hidden
 FirstRun=0
 ```
 
-`@ui boolean` and `@ui text` are also available. Use `@ui live` alone to keep automatic control selection. Use `choice` when the game accepts only fixed ratios. For a new fix, reserve F5 and check the game's bindings. Check the final menu in the game, including focus, saving, restart labels and any existing shortcuts.
+- Default menu and HUD widths to 16:9 in the shipped file, the game reader and resets, regardless of screen shape. Auto uses the full window at every ratio. Keep existing choices. F5 itself follows the window and DPI independently.
+- Use `@detail` for additional context and `@shortcut` for an existing binding. Hover or Tab to see these and the shipped default. Use `@experimental` for unproven features and explain their limits. `@requires` names an earlier checkbox in the same section. Turning it off disables the dependent editor and preserves its value.
+- Use `@ui live` only if the running fix actually applies edits. The default is restart. Pending reminders compare saved settings against the launch values and clear when reverted, including after closing and reopening F5.
+- A new 0/1 key defaults to a checkbox and other unknown keys to text. Other controls include `@ui boolean`, `@ui text`, `@ui decimal 0.5 2` and `@ui choice Auto|16:9|21:9`. Use choice for fixed lists and aspect for custom ratios. The metadata does not implement game behaviour or shortcuts.
+- Reserve F5 and check game bindings. Check navigation, scrolling, focus return, live effects, persistence, restart indicators and existing shortcuts in the game.
 
 The ASI links [Dear ImGui v1.93.1](https://github.com/ocornut/imgui/releases/tag/v1.93.1) statically. The first build downloads a pinned archive and verifies its SHA-256. Later builds use the local cache. Distribute `Licenses/ImGui.txt` with the other notices. Players don't need a separate ImGui installation.
 
@@ -48,7 +69,7 @@ The manager starts from `StartLog` after the project's process guard. For a late
 - The same test checks that `NativeGraphics::DrawWithViewport` restores the original viewport after one draw and leaves declined, empty and multiple viewports alone. Each WARRIORS Abyss build also records the low-health glow draw and the next draw, then checks zero to three viewports on a Direct3D 11 software device (WARP).
 - `tests/DisplayTests.cpp` checks that menu drawing and pointer input agree after switching from a wide to a tall window in both fit and span modes. Hyper Light Drifter also checks both menu scales and withholds its pointer report while either measured dimension is stale.
 - `tests/Logging.py` builds a disposable starter directly with MSVC for the selected architecture. It checks normal and forced exits, then compares the previous log byte for byte after relaunch. It also checks the second log with a locked backup and with two and three copies running. It never loads the project's ASI. Check the project's startup path separately if the build warns about missing `StartLog`.
-- `tests/SettingsCheck.cpp` checks the generated defaults, validation, file edits, reset and read-only failures using a temporary INI. The separate `tests/workflow.py` run renders the actual panel on x86 and x64 and checks keyboard navigation, saving, unload and regeneration on update.
+- `tests/SettingsCheck.cpp` checks the generated defaults, validation, file edits, reset and read-only failures using a temporary INI. Run `tests/test_config_schema.py` for the full project catalogue. The separate `tests/workflow.py` run renders the production panel on x86 and x64. It exercises MVCI and Midnight Suns with simulated client sizes and DPI, hover, keyboard navigation, scrolling, saving, reset, restart reminders, unload and regeneration on update.
 - Package from the fresh ASI and adjacent `Licenses`. Keep `<name>.asi.build.json` beside the binary for package verification only. It records SHA-256, architecture, ImGui and mid-hook selection. Include the loader, clean settings and any other required notices in the distribution plan.
 
 ## Startup logs
@@ -98,6 +119,7 @@ python -B src/Native/tests/Logging.py
 python -I -B src/Native/tests/MonitorHost.py
 python -B src/Native/Unreal/test_slot.py -v
 python -I -B src/Native/tests/test_loader_inventory.py -v
+python -I -B src/Native/tests/test_config_schema.py
 python -B src/Native/tests/workflow.py
 ```
 

@@ -3,24 +3,20 @@
 
 namespace Framing
 {
-    // Auto retains FIST's fitted 1920x1080 title canvas and edge-aligned HUD.
     constexpr int ratios[] = { 0, 16, 21, 32 };
 
-    inline int Width(int width, int height, int choice, bool menu)
+    inline int Width(int width, int height, int choice)
     {
-        const int standard = (height * 16 + 4) / 9;
-        const int original = menu && width > standard ? standard : width;
-        if (choice < 1 || choice > 3 || height * ratios[choice] > width * 9) return original;
+        if (choice < 1 || choice > 3 || height * ratios[choice] > width * 9) return width;
         return (height * ratios[choice] + 4) / 9;
     }
 
-    inline int Next(int width, int height, int choice, bool menu)
+    inline int Next(int width, int height, int choice)
     {
-        int original = Width(width, height, 0, menu);
-        if (Width(width, height, choice, menu) == original) choice = 0;
+        if (Width(width, height, choice) == width) choice = 0;
         for (int i = choice + 1; i <= 3; ++i)
         {
-            if (Width(width, height, i, menu) != original) return i;
+            if (Width(width, height, i) != width) return i;
         }
         return 0;
     }

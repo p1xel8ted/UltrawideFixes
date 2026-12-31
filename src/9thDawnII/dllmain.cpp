@@ -362,7 +362,7 @@ static DWORD WINAPI Install(void* module)
     monitor.start(self, L"SDL_app", Log);
     g_enabled = GetPrivateProfileIntA("Display", "Enabled", 1, ini) != 0;
     g_nativeScale = GetPrivateProfileIntA("Display", "NativeScale", 0, ini) != 0;
-    bool hud = GetPrivateProfileIntA("Display", "CentredHud", 0, ini) != 0;
+    bool hud = GetPrivateProfileIntA("Display", "CentredHud", 1, ini) != 0;
     bool borderless = GetPrivateProfileIntA("Display", "BorderlessWindow", 1, ini) != 0;
     bool skip = GetPrivateProfileIntA("General", "SkipSplash", 1, ini) != 0;
     Log("At launch Enabled=%d, NativeScale=%d, CentredHud=%d, BorderlessWindow=%d, SkipSplash=%d.",

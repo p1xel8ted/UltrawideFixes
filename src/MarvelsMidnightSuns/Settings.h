@@ -16,7 +16,7 @@ static std::atomic<bool> lensInstalled;
 
 struct Settings
 {
-    std::atomic<int> hud, ui, fov{100};
+    std::atomic<int> hud{1}, ui{1}, fov{100};
     std::atomic<bool> bars{true}, skip{true};
     std::atomic<bool> disableFringe{true}, disableVignette{true};
     bool enableConsole = true;  // Only read at startup.
@@ -24,7 +24,7 @@ struct Settings
     static int ReadAspect(const wchar_t* key)
     {
         wchar_t text[32]{};
-        GetPrivateProfileStringW(displaySection, key, L"Auto", text, _countof(text), ini);
+        GetPrivateProfileStringW(displaySection, key, L"16:9", text, _countof(text), ini);
         for (int i = 1; i < _countof(aspects); ++i)
         {
             if (!_wcsicmp(text, aspects[i])) return i;
@@ -62,18 +62,16 @@ struct Settings
             remove ? "removed" : "kept", intro ? "on" : "off");
     }
 
-    // Auto centres menus at 32:9 and wider. HUD Auto always uses the full window.
-    static float InsetForChoice(bool menu, int choice, int width, int height)
+    static float InsetForChoice(int choice, int width, int height)
     {
-        if (width <= 0 || height <= 0) return 0;
-        if (!choice && menu && width * 9 >= height * 32) choice = 1;
+        if (!choice || width <= 0 || height <= 0) return 0;
         const float space = (width - height * shapes[choice]) * .5f;
-        return choice && space > 1 ? space : 0;
+        return space > 1 ? space : 0;
     }
 
     float Inset(bool menu) const
     {
-        return InsetForChoice(menu, menu ? ui : hud, screenWidth, screenHeight);
+        return InsetForChoice(menu ? ui : hud, screenWidth, screenHeight);
     }
 };
 static Settings settings;
@@ -95,16 +93,15 @@ static LRESULT CALLBACK FocusChanged(int code, WPARAM operation, LPARAM data)
     return CallNextHookEx(nullptr, code, operation, data);
 }
 
-static int NextAspect(bool menu, int index, int width, int height)
+static int NextAspect(int index, int width, int height)
 {
-    const float automatic = Settings::InsetForChoice(menu, 0, width, height);
-    const float current = Settings::InsetForChoice(menu, index, width, height);
+    const float current = Settings::InsetForChoice(index, width, height);
     // After a resize a saved width may now look like Auto. Start from there.
-    if (current == automatic) index = 0;
+    if (current == 0) index = 0;
     for (int i = index + 1; i < _countof(shapes); ++i)
     {
         if (height * shapes[i] > width) break;
-        if (Settings::InsetForChoice(menu, i, width, height) != automatic) return i;
+        if (Settings::InsetForChoice(i, width, height) != 0) return i;
     }
     return 0;
 }
@@ -141,7 +138,7 @@ static LRESULT CALLBACK Shortcuts(int code, WPARAM operation, LPARAM data)
     if (key == 'U' || key == 'I')
     {
         const bool menu = key == 'I';
-        const int next = NextAspect(menu, menu ? settings.ui : settings.hud, screenWidth, screenHeight);
+        const int next = NextAspect(menu ? settings.ui : settings.hud, screenWidth, screenHeight);
         saved = WritePrivateProfileStringW(displaySection, menu ? L"UIAspect" : L"HUDAspect", aspects[next], ini);
     }
     else if (effect)

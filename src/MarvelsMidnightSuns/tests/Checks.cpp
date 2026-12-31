@@ -2,12 +2,12 @@
 #include <cassert>
 #include "../dllmain.cpp"
 
-static void Cycle(bool menu, int width, int height, std::initializer_list<int> expected)
+static void Cycle(int width, int height, std::initializer_list<int> expected)
 {
     int current = 0;
     for (int next : expected)
     {
-        assert(NextAspect(menu, current, width, height) == next);
+        assert(NextAspect(current, width, height) == next);
         current = next;
     }
     assert(current == 0);
@@ -93,20 +93,24 @@ int main()
         assert(!SpawnSignature(function));
         function[offset] ^= 4;
     }
-    Cycle(true, 3200, 600, { 2, 3, 0 });
-    Cycle(true, 3200, 900, { 2, 3, 0 });
-    Cycle(true, 3198, 900, { 1, 2, 0 });
-    Cycle(false, 3200, 600, { 1, 2, 3, 0 });
-    Cycle(false, 3200, 900, { 1, 2, 0 });
-    for (bool menu : { false, true })
+    Cycle(3198, 900, { 1, 2, 0 });
+    Cycle(3200, 600, { 1, 2, 3, 0 });
+    Cycle(3200, 900, { 1, 2, 0 });
+    Cycle(1920, 1080, { 0 });
+    Cycle(1920, 1200, { 0 });
+    assert(NextAspect(3, 2560, 1080) == 1);
+    screenWidth = 3200;
+    screenHeight = 900;
+    assert(settings.Inset(true) == 800 && settings.Inset(false) == 800);
+    settings.ui = 0;
+    assert(settings.Inset(true) == 0 && settings.Inset(false) == 800);
+    settings.hud = 0;
+    for (int width : {3198, 3200, 4800, 3198})
     {
-        Cycle(menu, 1920, 1080, { 0 });
-        Cycle(menu, 1920, 1200, { 0 });
-        assert(NextAspect(menu, 3, 2560, 1080) == 1);
+        screenWidth = width;
+        assert(settings.Inset(true) == 0 && settings.Inset(false) == 0);
     }
-    assert(Settings::InsetForChoice(true, 0, 3200, 900) == 800);
-    assert(Settings::InsetForChoice(true, 0, 3198, 900) == 0);
-    assert(Settings::InsetForChoice(true, 3, 3200, 900) == 0);
+    assert(Settings::InsetForChoice(3, 3200, 900) == 0);
     for (bool redirect : { false, true })
     {
         CheckCall(viewCall, ProjectionOperand, projection, 32, 256, redirect);

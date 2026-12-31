@@ -4,11 +4,11 @@
 
 Press **F5** to open the settings panel. These three settings default to on.
 
-- **Enable console** (`EnableConsole` under `[General]`) applies on restart.
+- **Allow console commands** (`EnableConsole` under `[General]`) applies on restart.
   In local play, press **~** (the backtick key on a US keyboard) to open
   the Unreal console, again to expand it and again to close it. Set this
   to 0 to leave the game's console behaviour alone.
-- **Remove colour fringes** (`DisableChromaticAberration`) and **Remove dark
+- **Remove coloured outlines** (`DisableChromaticAberration`) and **Remove dark
   corners** (`DisableVignette`) are under `[Post-Processing]`. Both apply
   live. Turn either off to let the game control that effect again.
 
@@ -38,7 +38,7 @@ limit separately.
 
 ## Experimental visual interpolation
 
-Turn on **Visual interpolation** in the F5 panel or set
+Turn on **Smooth motion in local fights** in the F5 panel or set
 `VisualInterpolation=1` under `[Experimental]`. It applies during offline
 Versus (two players or CPU), Arcade and Training with Fight Request off.
 Online play, spectators, replays, pending invitations and other modes keep

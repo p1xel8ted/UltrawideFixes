@@ -2,6 +2,7 @@
 #include "Panel.h"
 #include "../NativeDisplay.h"
 #include <atomic>
+#include <memory>
 #include <d3d11.h>
 #include <shellapi.h>
 #include <wrl/client.h>
@@ -159,15 +160,27 @@ namespace NativeConfig
                IntersectRect(&r, &r, &info.rcMonitor) && r.right-r.left >= 300 && r.bottom-r.top >= 200;
     }
 
-    static bool Show(HMODULE module, HWND owner, const wchar_t* ini)
+    // The fix's own panel follows client bounds and DPI only. Game layouts
+    // (including a narrower menu or HUD) never constrain this window.
+    struct PanelSize
+    {
+        float scale;
+        int width, height;
+
+        PanelSize(int w, int h, float dpi) :
+            scale(std::min({dpi, w / 430.f, h / 420.f})),
+            width(std::min(w, int(548*scale))), height(std::min(h, int(820*scale))) {}
+    };
+
+    static bool Show(HMODULE module, HWND owner, const Model& startup)
     {
         RECT rect{};
         if (!bounds(owner, rect) || GetForegroundWindow() != owner) return true;
-        Model model(ini, Settings);
+        // Discard unfinished edits on close, but compare saved values with this launch.
+        Model model = startup;
+        model.refresh(true);
         const int width = rect.right - rect.left, height = rect.bottom - rect.top;
-        float scale = std::min({ImGui_ImplWin32_GetDpiScaleForHwnd(owner), width / 430.f, height / 310.f});
-        int w = std::min(width, int(548*scale));
-        int h = std::min(height, int(820*scale));
+        auto [scale, w, h] = PanelSize(width, height, ImGui_ImplWin32_GetDpiScaleForHwnd(owner));
         Surface surface;
         Window window;
         if (!window.create(module, owner, rect.left+(width-w)/2, rect.top+(height-h)/2, w, h)) return false;
@@ -199,10 +212,17 @@ namespace NativeConfig
             if (surface.closing || GetForegroundWindow() != hwnd || !IsWindow(hwnd)) break;
             RECT next{};
             if (!bounds(owner, next)) break;
-            if (!EqualRect(&next, &rect))
+            PanelSize fit(next.right-next.left, next.bottom-next.top, ImGui_ImplWin32_GetDpiScaleForHwnd(owner));
+            if (!EqualRect(&next, &rect) || fit.scale != panel.unit)
             {
                 rect = next;
-                int cx = std::min(w, int(rect.right - rect.left)), cy = std::min(h, int(rect.bottom - rect.top));
+                const int cx = fit.width;
+                const int cy = std::min(fit.height, int(panel.height * fit.scale / panel.unit));
+                if (fit.scale != panel.unit)
+                {
+                    panel.setScale(fit.scale);
+                    surface.grip = int(73 * fit.scale);
+                }
                 SetWindowPos(hwnd, nullptr, (rect.left+rect.right-cx)/2, (rect.top+rect.bottom-cy)/2,
                     cx, cy, SWP_NOACTIVATE | SWP_NOZORDER);
                 if (surface.closing) break;
@@ -226,6 +246,7 @@ namespace NativeConfig
         HMODULE module{};
         PTP_TIMER timer{};
         Logger log{};
+        std::unique_ptr<Model> startup;
         bool held = false;
         std::atomic<bool> open{false};
         SRWLOCK lock = SRWLOCK_INIT;
@@ -244,15 +265,12 @@ namespace NativeConfig
     {
         auto module = listener.module;
         menuThread = GetCurrentThreadId();
-        wchar_t path[MAX_PATH]{};
-        DWORD n = GetModuleFileNameW(module, path, MAX_PATH);
         HMODULE runtime = LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         HMODULE compiler = LoadLibraryExW(L"d3dcompiler_47.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         bool ok = false;
-        if (runtime && compiler && n > 4 && n < MAX_PATH)
+        if (runtime && compiler)
         {
-            wcscpy_s(path + n - 4, 5, L".ini");
-            try { ok = Show(module, static_cast<HWND>(owner), path); }
+            try { ok = Show(module, static_cast<HWND>(owner), *listener.startup); }
             catch (...) { ok = false; }
         }
         if (!ok) listener.log("Settings window unavailable. Edit the INI file instead.");
@@ -287,6 +305,12 @@ namespace NativeConfig
     void Start(HMODULE module, Logger log)
     {
         if (listener.timer) return;
+        wchar_t path[MAX_PATH]{};
+        DWORD n = GetModuleFileNameW(module, path, MAX_PATH);
+        if (n <= 4 || n >= MAX_PATH) return;
+        wcscpy_s(path + n - 4, 5, L".ini");
+        try { listener.startup = std::make_unique<Model>(path, Settings); }
+        catch (...) { log("Settings unavailable. Edit the INI file instead."); return; }
         listener.module = module;
         listener.log = log;
         TP_CALLBACK_ENVIRON env{};

@@ -31,7 +31,7 @@ struct Panel
     void Read()
     {
         char value[32];
-        GetPrivateProfileStringA("01. Display", key, "Auto", value, sizeof(value), g_iniPath);
+        GetPrivateProfileStringA("01. Display", key, "16:9", value, sizeof(value), g_iniPath);
         choice = 0;
         for (unsigned i = 1; i < _countof(options); ++i)
             if (!_stricmp(value, options[i].text)) choice = i;

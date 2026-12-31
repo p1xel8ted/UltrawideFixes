@@ -27,15 +27,15 @@ class NativeSettings(unittest.TestCase):
 
         self.assertIn('GameTitle = "Example Game"', build())
         self.assertIn("Settings[] = {\n    {}\n};", header.read_text(encoding="utf-8"))
-        self.ini.write_text('; Café "One" ultrawide fix\n[01. Display]\nSkipIntro=1\nName=A\\B=3\n',
+        self.ini.write_text('; Café "One" ultrawide fix\n[01. Display]\n; @label Skip startup movies\n; @help Turn off to watch the movies.\nSkipIntro=1\n; @label Player name\n; @help Appears in the results.\nName=A\\B=3\n',
                             encoding="utf-8-sig")
         first = build()
         self.assertIn('GameTitle = "Café \\"One\\""', first)
-        self.assertIn('"01. Display", "SkipIntro", "Skip intro", "1", Kind::Boolean', first)
+        self.assertIn('"01. Display", "SkipIntro", "Skip startup movies", "1", Kind::Boolean', first)
         self.assertIn('"A\\\\B=3", Kind::Text', first)
-        self.ini.write_text('[Display]\nUIAspect="21.5:9"\n', encoding="utf-8")
+        self.ini.write_text('[Display]\n; @label Menu width\n; @help Controls menu spacing.\nUIAspect="16:9"\n', encoding="utf-8")
         updated = build()
-        self.assertIn('"21.5:9", Kind::Aspect, 0, 1, "Auto|16:9|21:9|32:9", false', updated)
+        self.assertIn('"16:9", Kind::Aspect, 0, 1, "Auto|16:9|21:9|32:9", false', updated)
         self.assertNotIn("SkipIntro", updated)
 
     def test_private_state_never_becomes_a_control(self):
@@ -52,24 +52,38 @@ Offline=1
 MonitorResolutionSet=1
 ; @ui hidden
 LocalPath=device
+; @label Game window size
+; @help Leave blank for the usual size.
 WindowSize=
 """)
         result = schema.generate(self.project)
         self.assertEqual(result.count("Kind::"), 1)
-        self.assertIn('"WindowSize", "Window size", "", Kind::Text', result)
+        self.assertIn('"WindowSize", "Game window size", "", Kind::Text', result)
 
     def test_explicit_metadata_only_applies_to_the_next_key(self):
-        result = list(schema.rows("Example", """[Gameplay]
+        result = list(schema.rows("Example", """[General]
 ; @ui live integer 0 100
+; @label Glow strength
+; @help Sample explanation for Intensity.
 Intensity=0
 ; @ui choice Normal|High
+; @label Shadow detail
+; @help Sample explanation for Quality.
 Quality=High
 ; @ui live decimal 0.25 2
+; @label Camera distance
+; @help Sample explanation for Zoom.
 Zoom=1.0
 ; @ui text
+; @label Player name
+; @help Sample explanation for Name.
 Name=1
 ; @ui live
+; @label Skip studio logos
+; @help Sample explanation for SkipIntro.
 SkipIntro=0
+; @label Restart the level
+; @help Sample explanation for Restart.
 Restart=0
 """))
         self.assertIn('Kind::Integer, 0, 100, "", true', result[0])
@@ -79,12 +93,93 @@ Restart=0
         self.assertIn('true', result[4])
         self.assertIn('false', result[5])
 
+    def test_requires_player_help(self):
+        for tags in ("", "; @label Use desktop resolution", "; @help Pick a screen size.",
+                     "; @label Monitor resolution\n; @help Pick a screen size.",
+                     "; @label Monitor_Resolution\n; @help Pick a screen size.",
+                     "; @label Enabled\n; @help Pick a screen size.",
+                     "; @label Use desktop resolution\n; @help Use desktop resolution"):
+            with self.subTest(tags=tags), self.assertRaisesRegex(ValueError, "MonitorResolution"):
+                list(schema.rows("Example", f"[Display]\n{tags}\nMonitorResolution=1"))
+        with self.assertRaisesRegex(ValueError, "Other"):
+            list(schema.rows("Example", "[Display]\n; @label Show the map\n; @help Hides the map when off.\nMap=1\nOther=1"))
+
+    def test_dependencies_and_experimental(self):
+        text = """[Display]
+; @label Show the map
+; @help Hides the map when off.
+Map=1
+; @label Show nearby shops
+; @help Adds shop markers. Turn off to hide them.
+; @detail Only shops in town have markers.
+; @experimental
+; @shortcut Ctrl+S
+; @requires Map
+Shops=1
+"""
+        rows = list(schema.rows("Example", text))
+        self.assertIn('"Only shops in town have markers.", 0, true, "Ctrl+S", "Display"', rows[1])
+        with self.assertRaisesRegex(ValueError, "earlier checkbox"):
+            list(schema.rows("Example", text.replace("@requires Map", "@requires Missing")))
+        moved = list(schema.controls("Example", text + """
+; @label HUD width
+; @help Choose the width of the HUD.
+HUDAspect=16:9
+"""))
+        self.assertEqual([(c.key, c.parent) for c in moved], [("HUDAspect", -1), ("Map", -1), ("Shops", 1)])
+
+    def test_layout_defaults(self):
+        for key in ("HUD Aspect", "UIAspect"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "16:9"):
+                list(schema.rows("Example", f"[Display]\n{key}=Auto"))
+
+    @unittest.skipUnless((SRC / "WarriorsAbyss").is_dir(), "Disposable starter without game projects")
+    def test_shared_language(self):
+        labels = {
+            "skipintro": "Skip startup screens", "skipintrologos": "Skip startup screens",
+            "skiplogos": "Skip startup screens", "hudaspect": "HUD width",
+            "frameratelimit": "Maximum frames per second", "enableconsole": "Allow console commands",
+            "vsync": "Sync frames to the display", "battlevsync": "Sync frames to the display",
+            "widewalkarea": "Let fighters move farther apart", "walkareapercent": "Extra movement space (%)",
+            "disablevignette": "Remove dark corners", "disablechromaticaberration": "Remove coloured outlines",
+            "fovmultiplier": "Gameplay field of view",
+        }
+        # Some projects use UIAspect for different parts of the game.
+        special = {
+            "WarriorsAbyss": "HUD width", "HyperLightDrifter": "Button prompt spacing",
+            "LiveALive": "Button prompt spacing", "BladesAndBattles": "Menu and HUD width",
+            "DawnOfWar4": "Menu and HUD width",
+        }
+        shared = {}
+        for wrapper in SRC.glob("*/build.ps1"):
+            if "Build-Native.ps1" not in wrapper.read_text(encoding="utf-8-sig"):
+                continue
+            game = wrapper.parent.name
+            ini = wrapper.parent / f"{game}.Ultrawide.ini"
+            if not ini.exists():
+                continue
+            keys = []
+            for control in schema.controls(game, ini.read_text(encoding="utf-8-sig")):
+                key = schema.normalized(control.key)
+                keys.append(key)
+                label, hint = control.label, control.hint
+                expected = special.get(game, "Menu width") if key == "uiaspect" else labels.get(key)
+                if expected:
+                    self.assertEqual(label, expected, (game, key))
+                    # MVCI's VSync belongs to its experimental smoothing control.
+                    if control.parent < 0:
+                        self.assertEqual(control.heading, shared.setdefault((label, "heading"), control.heading), (game, key))
+                    if key in schema.WIDTHS | {"vsync", "battlevsync", "enableconsole", "fovmultiplier"}:
+                        self.assertEqual(hint, shared.setdefault(label, hint), (game, key))
+            if "uiaspect" in keys and "hudaspect" in keys:
+                self.assertLess(keys.index("hudaspect"), keys.index("uiaspect"), game)
+
     def test_invalid_definitions_fail_the_build(self):
         for data in ("Key=1\nKEY=0", "Key=" + "é" * 64, "; @ui choice High|Low\nKey=Unknown",
                      "; @ui integer 1 10\nKey=0", "; @ui decimal 1 2\nKey=nan",
                      "; @ui boolan\nKey=1", "MissingEquals", "UIAspect=0:9", "Aspect=21.5:9"):
             with self.subTest(data=data), self.assertRaises(ValueError):
-                list(schema.rows("Example", "[Display]\n" + data))
+                list(schema.rows("Example", "[Display]\n; @label Sample control\n; @help Explain the effect.\n" + data))
 
     @unittest.skipUnless((SRC / "WarriorsAbyss").is_dir(), "Disposable starter without game projects")
     def test_all_native_projects(self):
@@ -93,27 +188,34 @@ Restart=0
                 continue
             with self.subTest(project=wrapper.parent.name):
                 generated = schema.generate(wrapper.parent)
+                self.assertIn("Kind::", generated)
                 self.assertTrue(generated.endswith("    {}\n};\n"))
 
     @unittest.skipUnless((SRC / "WarriorsAbyss").is_dir(), "Disposable starter without game projects")
     def test_game_specific_readers(self):
         cases = {
-            "GranblueFantasyVersusRising": '"LobbyFPS", "Public lobby FPS", "Unlimited", Kind::Text, 0, 1, "", true',
-            "WarriorsAbyss": '"UIAspect", "HUD width", "Auto", Kind::Aspect',
-            "HyperLightDrifter": '"HUD Aspect", "HUD width", "Auto", Kind::Choice',
+            "GranblueFantasyVersusRising": '"LobbyFPS", "Public lobby frame limit", "Unlimited", Kind::Text, 0, 1, "", true',
+            "WarriorsAbyss": '"UIAspect", "HUD width", "16:9", Kind::Aspect',
+            "HyperLightDrifter": '"HUD Aspect", "HUD width", "16:9", Kind::Choice',
             "Kena": '"Auto|16:9|21:9|32:9|Full", true',
             "KyotoXanadu": '"Auto|16:9|21:9|21.5:9|24:10|32:10|32:9|48:9", true',
-            "FIST": '"FOVMultiplier", "Field of view", "1.00", Kind::Decimal, 0.5f, 2.0f, "", true',
-            "Lion": '"WalkAreaPercent", "Extra width (%)", "100", Kind::Integer, 0, 100, "", true',
+            "FIST": '"FOVMultiplier", "Gameplay field of view", "1.00", Kind::Decimal, 0.5f, 2.0f, "", true',
+            "Lion": '"WalkAreaPercent", "Extra movement space (%)", "100", Kind::Integer, 0, 100, "", true',
             "BladesAndBattles": '"Unlimited", Kind::Text',
             "MegaManZeroZX": '"Wide|Original", true',
         }
         for game, expected in cases.items():
             with self.subTest(game=game):
                 self.assertIn(expected, schema.generate(SRC / game))
+        mvci = schema.generate(SRC / "MVCI").splitlines()
+        self.assertIn('"MonitorResolution", "Use desktop resolution", "1"', mvci[2])
+        for key, index in [("WalkAreaPercent", 5), ("BattleFPS", 7), ("BattleVSync", 7)]:
+            self.assertTrue(next(row for row in mvci if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
-        self.assertIn('"DisableChromaticAberration", "Remove colour fringes (chromatic aberration)", "1", Kind::Boolean', midnight_suns)
-        self.assertIn('"DisableVignette", "Remove dark corners (vignette)", "1", Kind::Boolean', midnight_suns)
+        self.assertNotIn("offline", midnight_suns.lower())
+        self.assertIn('"Right Ctrl+U"', midnight_suns)
+        self.assertIn('"DisableChromaticAberration", "Remove coloured outlines", "1", Kind::Boolean', midnight_suns)
+        self.assertIn('"DisableVignette", "Remove dark corners", "1", Kind::Boolean', midnight_suns)
         self.assertNotIn("Offline", schema.generate(SRC / "DawnOfWar4"))
         self.assertNotIn("First Launch Done", schema.generate(SRC / "Conscript"))
 

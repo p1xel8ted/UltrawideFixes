@@ -25,7 +25,7 @@ The fix adds the monitor resolution to the video menu if needed and selects it o
 
 Shortcuts save to the INI. You can edit the file while playing. The number pad also works for Plus, Minus and 0. The game uses U for Fire.
 
-Auto keeps the HUD at the edges and the title menu centred within 16:9, including at 32:9 and wider. Shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping duplicates and widths that would exceed the window. The pause and map screens stay inside their television artwork.
+The HUD and title menu start centred at 16:9. Auto uses the full window. Shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping duplicates and widths that would exceed the window. The pause and map screens stay inside their television artwork.
 
 The multiplier applies while the camera follows the player. The title and separate scripted cameras keep their own field of view. Very wide views can reveal the ends of the scenery, especially at high multipliers.
 

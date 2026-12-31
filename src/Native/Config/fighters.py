@@ -1,0 +1,86 @@
+"""Player help for the native fighting game fixes."""
+from common import FRINGE, VIGNETTE, VSYNC, console, startup
+
+
+def movement(modes, details, shortcut=""):
+    return {
+        "widewalkarea": (
+            "Let fighters move farther apart",
+            f"Allows wider spacing in {modes}. Turn off to keep normal spacing and the wider view.",
+            details, shortcut,
+        ),
+        "walkareapercent": (
+            "Extra movement space (%)",
+            "Use 0% for normal spacing or 100% for all the extra room beyond 16:9. "
+            "The stage walls stay in place.",
+            "Only affects windows wider than 16:9.",
+        ),
+    }
+
+
+HELP = {
+    "MVCI": {
+        "monitorresolution": (
+            "Use desktop resolution",
+            "Uses your current desktop resolution, including ultrawide sizes missing from the game's "
+            "settings. Turn off to use the game's selection.",
+            "Fullscreen stays borderless either way.",
+        ),
+        "skipintro": startup("the health warning, logos and 'Press any button' prompt"),
+        "enableconsole": console(
+            "Offline only. Unavailable during Fight Request, pending invitations, spectating and replays."
+        ),
+        "disablechromaticaberration": FRINGE,
+        "disablevignette": VIGNETTE,
+        **movement(
+            "offline Training, Versus and Arcade",
+            "Turn off Fight Request. Online play, invitations, spectators, replays and special camera "
+            "angles keep the usual limits. Attacks still have the same reach. Reducing the space can "
+            "move fighters closer immediately.",
+        ),
+        "visualinterpolation": (
+            "Smooth motion in local fights",
+            "Smooths motion above 60 FPS in offline Training, Versus and Arcade. Adds up to 17 ms of "
+            "visual delay. Turn off to restore the game's frame limit and VSync.",
+            "Extra frames blend the last two positions. At 60 updates per second, the picture can trail "
+            "the fight by one update (16.7 ms). Fight Request must be off. Flashes can still jump. "
+            "Sustained drops below 60 FPS can slow the fight.",
+        ),
+        "battlefps": (
+            "Battle frame limit",
+            "Sets the frame limit during smoothing. Enter 61 to 500 FPS or Unlimited.",
+            "An invalid limit turns smoothing off.",
+        ),
+        "battlevsync": VSYNC,
+    },
+    "Lion": movement(
+        "local fights in disconnected tournament mode",
+        "Online sessions, "
+        "spectating and replays keep the original limits.", "F7",
+    ),
+    "GranblueFantasyVersusRising": {
+        "skipintro": startup("the autosave notice and logos"),
+        "lobbyfps": (
+            "Public lobby frame limit",
+            "Enter a whole number from 30 to 1000 frames per second, or Unlimited for no cap. "
+            "Use 30 for the game's original timing.",
+            "Jumps and dives still update 30 times per "
+            "second. Matches and private rooms keep their usual timing.",
+        ),
+        **movement(
+            "offline fights such as Arcade, Versus and Training",
+            "Also works in Survival. Online matches, replays, Story, tutorials and challenges keep "
+            "the original limits. Some shots travel farther and assists can start farther away. "
+            "Other attacks may fall short.",
+        ),
+    },
+    "GuiltyGearStrive": {
+        "skipintro": startup("the opening notice, logos and save warning"),
+        **movement(
+            "offline fights and practice modes",
+            "Works in Arcade, Versus, Survival, Training, Tutorial, Mission, Combo and local Team of 3 "
+            "practice. Online play, matchmaking, network training and replays keep normal spacing. "
+            "Attacks keep their usual reach. Reducing the space can move fighters closer immediately.",
+        ),
+    },
+}

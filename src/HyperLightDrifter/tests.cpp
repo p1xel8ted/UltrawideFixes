@@ -758,6 +758,20 @@ static void CheckPanels()
     CHECK(panel.Next(wide, 48./9) == 0 && panel.Next(wide, 21./9) == 1);
     CHECK(panel.Next({480,300}, 1.6) == 0 && panel.choice == 3);
 
+    char temp[MAX_PATH];
+    CHECK(GetTempPathA(MAX_PATH, temp) && GetTempFileNameA(temp, "hld", 0, g_iniPath));
+    for (Panel layout : { g_hud, g_ui })
+    {
+        layout.Read();
+        CHECK(layout.choice == 1 && layout.Margin(layout.choice, wide, 48./9) == 480);
+        CHECK(WritePrivateProfileStringA("01. Display", layout.key, "Auto", g_iniPath));
+        layout.Read();
+        CHECK(layout.choice == 0 && layout.Margin(layout.choice, {960,270}, 32./9) == 0);
+        CHECK(layout.Margin(layout.choice, wide, 48./9) == 0);
+    }
+    CHECK(DeleteFileA(g_iniPath));
+    g_iniPath[0] = 0;
+
     g_expected = wide;
     g_hud.inset = 480;
     g_ui.inset = 240;

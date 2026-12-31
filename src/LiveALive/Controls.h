@@ -14,12 +14,12 @@ static constexpr int units[] = { 0, 1920, 2520, 3840 };
 
 struct Settings
 {
-    int hud = 0, ui = 0, fov = 100;
+    int hud = 1, ui = 1, fov = 100;
 
     static int ReadAspect(const wchar_t* key)
     {
         wchar_t text[32]{};
-        GetPrivateProfileStringW(displaySection, key, L"Auto", text, _countof(text), ini);
+        GetPrivateProfileStringW(displaySection, key, L"16:9", text, _countof(text), ini);
         for (int i = 1; i < _countof(aspects); ++i)
         {
             if (!_wcsicmp(text, aspects[i])) return i;
@@ -52,26 +52,24 @@ struct Settings
         }
     }
 
-    static int Width(int choice, int span, bool centreAuto = false)
+    static int Width(int choice, int span)
     {
         if (choice && units[choice] <= span) return units[choice];
-        return centreAuto ? units[1] : span;
+        return span;
     }
 
-    static int NextAspect(int choice, int span, bool centreAuto)
+    static int NextAspect(int choice, int span)
     {
-        const int automatic = Width(0, span, centreAuto);
-        if (Width(choice, span, centreAuto) == automatic) choice = 0;
+        if (Width(choice, span) == span) choice = 0;
         for (int i = choice + 1; i < _countof(units); ++i)
         {
-            if (units[i] <= span && units[i] != automatic) return i;
+            if (units[i] < span) return i;
         }
         return 0;
     }
 };
 static Settings settings;
 static int available = 1920;
-static bool centreAutoUI;
 static thread_local unsigned ctrl;
 static thread_local bool shortcutHeld[256]{};
 
@@ -142,8 +140,7 @@ static LRESULT CALLBACK Controls(int code, WPARAM operation, LPARAM data)
                 }
                 else
                 {
-                    const int index = Settings::NextAspect(key == 'U' ? settings.hud : settings.ui,
-                        available, key == 'I' && centreAutoUI);
+                    const int index = Settings::NextAspect(key == 'U' ? settings.hud : settings.ui, available);
                     saved = WritePrivateProfileStringW(displaySection, key == 'U' ? L"HUDAspect" : L"UIAspect", aspects[index], ini);
                 }
                 if (!saved) { Log("Could not save setting (Windows error %lu).", GetLastError()); }

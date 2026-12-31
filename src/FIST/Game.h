@@ -76,8 +76,8 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, Framing::View* data
     const RECT fitted = data->fitted;
     Framing::Fit(*data, axis, constrained, percent);
 
-    const int hud = Framing::Width(width, height, Controls::hud, false);
-    const int menu = Framing::Width(width, height, Controls::menu, true);
+    const int hud = Framing::Width(width, height, Controls::hud);
+    const int menu = Framing::Width(width, height, Controls::menu);
     static thread_local NativeDisplay::Diagnostics display;
     NativeDisplay::Frame frame{};
     frame.viewport = {0, 0, double(width), double(height)};

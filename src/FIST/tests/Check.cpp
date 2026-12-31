@@ -61,12 +61,12 @@ static void TestFraming()
     }
     for (int width : {3198, 3200, 4800, 3200, 3198})
     {
-        assert(Width(width, 900, 0, true) == 1600);
-        assert(Width(width, 900, 2, true) == 2100);
-        assert(Width(width, 900, 0, false) == width);
+        assert(Width(width, 900, 1) == 1600);
+        assert(Width(width, 900, 2) == 2100);
+        assert(Width(width, 900, 0) == width);
     }
-    assert(Next(1920, 1200, 0, true) == 0 && Next(1920, 1080, 0, false) == 0);
-    assert(Next(3200, 600, 0, true) == 2 && Next(3200, 600, 0, false) == 1);
+    assert(Next(1920, 1200, 0) == 0 && Next(1920, 1080, 0) == 0);
+    assert(Next(3200, 600, 0) == 1 && Next(3200, 600, 1) == 2);
     puts("Framing, FOV and independent menu and HUD widths passed.");
 }
 
@@ -116,12 +116,13 @@ static void TestInput()
         assert(fov == 95);
         press('0');
         assert(fov == 100);
+        assert(hud == 1 && menu == 1);
         press('H');
-        assert(hud == 1 && menu == 0);
+        assert(hud == 2 && menu == 1);
         press('I');
-        assert(hud == 1 && menu == 2);
-        for (int i : {2, 3, 0}) { press('H'); assert(hud == i); }
-        for (int i : {3, 0}) { press('I'); assert(menu == i); }
+        assert(hud == 2 && menu == 2);
+        for (int i : {3, 0, 1}) { press('H'); assert(hud == i); }
+        for (int i : {3, 0, 1}) { press('I'); assert(menu == i); }
         assert(!HandleKey(VK_CONTROL, side, false, 3200, 600, false));
         assert(!HandleKey('I', 0, true, 3200, 600, false));
     }

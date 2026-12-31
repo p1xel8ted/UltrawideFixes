@@ -1,8 +1,18 @@
 """Build the native settings panel from the project's shipped INI, never the player's copy."""
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
 import sys
+from typing import Union
+
+# Build-Native invokes this script with -I (no implicit script directory).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import camera
+import display
+import fighters
+
+HELP = {**camera.HELP, **display.HELP, **fighters.HELP}
 
 
 # The local FIXES.md is absent from public checkouts. Most INIs name the game.
@@ -48,40 +58,13 @@ PRESETS = {
     "KyotoXanadu": "Auto|16:9|21:9|21.5:9|24:10|32:10|32:9|48:9",
     "LiveALive": RATIOS, "MarvelsMidnightSuns": RATIOS,
 }
-LABELS = {
-    "aspect": "Game aspect ratio",
-    "centredhud": "Centre the HUD",
-    "hudaspect": "HUD width",
-    "uiaspect": "Menu width",
-    "handsaspect": "Hand placement",
-    "fovmultiplier": "Field of view",
-    "vsync": "VSync",
-    "zeroview": "Game Boy Advance view",
-    "widewalkarea": "Wider movement",
-    "lobbyfps": "Public lobby FPS",
-    "walkareapercent": "Extra width (%)",
-    "wholebackgroundartwork": "Show full backgrounds",
-    "wholevideos": "Show full videos",
-    "largerlayouts": "Enlarge DS screens",
-    "skipsplash": "Skip startup logo",
-    "removecutscenebars": "Remove cutscene bars",
-    "disablechromaticaberration": "Remove colour fringes (chromatic aberration)",
-    "disablevignette": "Remove dark corners (vignette)",
-    "disabledepthoffield": "Disable depth of field",
+# Require an earlier checkbox in the same section. The panel never writes a
+# different value to an inactive setting.
+REQUIRES = {
+    "9thDawnII": {"nativescale": "Enabled", "centredhud": "Enabled"},
+    **{game: {"walkareapercent": "WideWalkArea"} for game in fighters.HELP},
 }
-HINTS = {
-    "showdescriptions": "Show extra help below each setting.",
-    "lobbyfps": "Experimental. Enter Unlimited or 30 to 1000. Matches and private rooms stay unchanged.",
-    "aspect": "Auto follows the shape of the game window.",
-    "fovmultiplier": "1.00 keeps the original field of view.",
-    "frameratelimit": "Set to 0 for no frame rate limit.",
-    "windowsize": "For windowed mode, enter a size like 2560x1080 or leave blank for the game default.",
-    "nativescale": "Show more of the world at the cost of smaller characters.",
-    "centredhud": "Keep the HUD and side panels in the middle 16:9 area.",
-    "zeroview": "Wide adds eight pixels on each side in Mega Man Zero 1 to 4.",
-    "widewalkarea": "Experimental. Allow fighters to move farther apart in supported offline modes.",
-    "walkareapercent": "How much extra space to use when wider movement is on.",
-}
+REQUIRES["MVCI"].update(battlefps="VisualInterpolation", battlevsync="VisualInterpolation")
 
 
 def words(name):
@@ -89,29 +72,20 @@ def words(name):
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name.replace("_", " "))
 
 
-def describe(game, name, key):
-    first, *rest = words(key).split()
-    label = " ".join([first] + [part if part.isupper() else part.lower() for part in rest])
-    label = LABELS.get(name, label)
-    hint = HINTS.get(name, "")
-    if name == "uiaspect":
-        label = {"WarriorsAbyss": "HUD width", "BladesAndBattles": "Menu and HUD width",
-                 "DawnOfWar4": "Menu and HUD width", "FIST": "Title menu width",
-                 "HyperLightDrifter": "Prompt width"}.get(game, label)
-    if name in WIDTHS | {"handsaspect"}:
-        if game == "Kena":
-            hint = "Auto keeps the original centred layout. Full uses the entire window."
-        elif name == "handsaspect":
-            hint = "Choose 16:9 to keep the cards close together. Auto moves them to the edges."
-        elif game == "DrunkenGoddessReflux" and name == "uiaspect":
-            hint = "Also sets the width of story pictures."
-        elif game == "SDGundamBA" and name == "uiaspect":
-            hint = "Applies to menus and conversations."
-        elif game not in PRESETS:
-            hint = "Auto uses the full screen. Choose a narrower ratio to bring the edges closer."
-    if game == "BladesAndBattles" and name == "frameratelimit":
-        hint = "Enter Unlimited or a frame rate. Turn off VSync in the game to use this limit."
-    return label, hint
+def normalized(text):
+    return re.sub(r"[\W_]", "", text).casefold()
+
+
+def describe(game, key, metadata):
+    label, hint, detail, *shortcut = HELP.get(game, {}).get(normalized(key), ("", "", ""))
+    label = metadata.get("@label", label)
+    hint = metadata.get("@help", hint)
+    detail = metadata.get("@detail", detail)
+    if not label or normalized(label) in {normalized(key), "", "enabled", "enable", "toggle", "setting"}:
+        raise ValueError(f"{game}: give {key} a descriptive @label instead of repeating the INI key")
+    if not hint or normalized(hint) in {"", normalized(label), normalized(key)}:
+        raise ValueError(f"{game}: explain {key} with @help")
+    return label, hint, detail, metadata.get("@shortcut", shortcut[0] if shortcut else "")
 
 
 def infer(game, name, value):
@@ -171,21 +145,64 @@ def quote(text):
     return json.dumps(text, ensure_ascii=False)
 
 
-def rows(game, text):
-    section = directive = ""
+@dataclass
+class Control:
+    section: str
+    key: str
+    label: str
+    value: str
+    kind: str
+    low: Union[int, str]
+    high: Union[int, str]
+    options: str
+    live: bool
+    hint: str
+    detail: str
+    parent: int
+    experimental: bool
+    shortcut: str
+    heading: str
+
+
+# Keep the same F5 layout across games without renaming or moving any INI keys.
+HEADINGS = ("Display", "General", "Camera", "Visual effects", "Experimental")
+
+
+def heading(section, name, experimental):
+    if experimental:
+        return "Experimental"
+    if name in WIDTHS:
+        return "Display"
+    if name == "fovmultiplier":
+        return "Camera"
+    if name in {"disabledepthoffield", "disablechromaticaberration", "disablevignette"}:
+        return "Visual effects"
+    if name in {"skipintro", "skiplogos", "skipintrologos", "enableconsole"}:
+        return "General"
+    title = section.lstrip("0123456789. ") or section
+    return "Visual effects" if title.casefold() == "post-processing" else title
+
+
+def controls(game, text):
+    section = ""
+    metadata = {}
+    checkboxes = {}
     seen = set()
+    items = []
+    positions = []
     for line in text.splitlines():
         line = line.strip()
         if not line:
             continue
         if line.startswith((";", "#")):
             comment = line[1:].strip()
-            if comment.startswith("@ui "):
-                directive = comment[4:].strip()
+            tag, _, body = comment.partition(" ")
+            if tag in {"@ui", "@label", "@help", "@detail", "@shortcut", "@requires", "@experimental"}:
+                metadata[tag] = body.strip()
             continue
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1].strip()
-            directive = ""
+            metadata = {}
             continue
         key, equals, value = line.partition("=")
         key, value = key.strip(), value.strip()
@@ -196,7 +213,8 @@ def rows(game, text):
             raise ValueError(f"expected [section] and key=value for {key!r}")
         group = re.sub(r"^\d+\.\s*", "", section).casefold()
         name = re.sub(r"[\s_-]", "", key).casefold()
-        spec, directive = directive, ""
+        current, metadata = metadata, {}
+        spec = current.get("@ui", "")
         if group in {"internal", "online", "probe", "debug"} or spec == "hidden":
             continue
         if name in {"firstlaunchdone", "monitorresolutionset", "nativeresolutionset", "offline"}:
@@ -210,13 +228,51 @@ def rows(game, text):
         live = name in LIVE.get(game, ())
         if spec.split()[:1] == ["live"]:
             live, spec = True, spec[4:].strip()
-        label, hint = describe(game, name, key)
         try:
             kind, low, high, options = control(spec or infer(game, name, value), key, value)
         except ValueError as error:
             raise ValueError(f"[{section}] {key} has {error}") from error
-        yield (f"    {{{quote(section)}, {quote(key)}, {quote(label)}, {quote(value)}, "
-               f"Kind::{kind}, {low}, {high}, {quote(options)}, {str(live).lower()}, {quote(hint)}}},")
+        if name in WIDTHS and value != "16:9":
+            raise ValueError(f"[{section}] {key} must default to 16:9. Auto uses the full window.")
+        label, hint, detail, shortcut = describe(game, key, current)
+        parent = current.get("@requires", REQUIRES.get(game, {}).get(name))
+        dependency = -1
+        if parent is not None:
+            dependency = checkboxes.get((identity[0], parent.casefold()), -1)
+            if dependency < 0:
+                raise ValueError(f"[{section}] {key} requires an earlier checkbox named {parent}")
+        if kind == "Boolean":
+            checkboxes[identity] = len(seen) - 1
+        experimental = (group == "experimental" or "@experimental" in current or
+                        (game in fighters.HELP and name in WALK | {"lobbyfps"}))
+        title = heading(section, name, experimental)
+        # Keep dependent settings beside their parent even when the parent moves.
+        if dependency >= 0:
+            title = items[dependency].heading
+            position = positions[dependency]
+        else:
+            group_index = HEADINGS.index(title) if title in HEADINGS else len(HEADINGS)
+            priority = {"aspect": 0, "hudaspect": 1, "uiaspect": 2}.get(name, 3)
+            position = (group_index, title, priority, len(items))
+        positions.append(position)
+        items.append(Control(section, key, label, value, kind, low, high, options, live,
+                             hint, detail, dependency, experimental, shortcut, title))
+
+    order = sorted(range(len(items)), key=positions.__getitem__)
+    indices = {old: new for new, old in enumerate(order)}
+    for index in order:
+        item = items[index]
+        if item.parent >= 0:
+            item.parent = indices[item.parent]
+        yield item
+
+
+def rows(game, text):
+    for c in controls(game, text):
+        yield (f"    {{{quote(c.section)}, {quote(c.key)}, {quote(c.label)}, {quote(c.value)}, "
+               f"Kind::{c.kind}, {c.low}, {c.high}, {quote(c.options)}, {str(c.live).lower()}, "
+               f"{quote(c.hint)}, {quote(c.detail)}, {c.parent}, {str(c.experimental).lower()}, "
+               f"{quote(c.shortcut)}, {quote(c.heading)}}},")
 
 
 def generate(project):

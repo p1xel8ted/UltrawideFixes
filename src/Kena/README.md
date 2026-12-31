@@ -22,16 +22,16 @@ The fix writes `Kena.Ultrawide.log` in the same folder. Remove the ASI to disabl
 
 Press **Right Ctrl+U** to cycle the gameplay HUD or **Right Ctrl+I** to cycle the title and pause controls. Kena binds Left Ctrl to Dodge. If you bind Right Ctrl, U or I in Kena, the affected shortcut yields to your saved binding.
 
-Each press saves one change. The cycle starts at Auto (16:9), then goes through 21:9, 32:9 and Full before returning to Auto. It skips duplicate widths and presets that don’t fit the current window. At 16:9 or narrower there’s only one layout.
+Each press saves one change. The cycle starts at 16:9, then goes through 21:9, 32:9 and Auto before returning to 16:9. It skips duplicate widths and presets that don’t fit the current window. At 16:9 or narrower there’s only one layout.
 
-Edit the INI and save it while the game is running to change either width. Auto keeps the original centred layout. Full uses the entire window. Fixed choices are 16:9, 21:9 and 32:9. A value wider than the window falls back to Auto.
+Edit the INI and save it while the game is running to change either width. Auto and Full both use the entire window. Fixed choices are 16:9, 21:9 and 32:9. A value wider than the window falls back to Auto.
 
 Use **Right Ctrl** with **+/=** or **-** to change the gameplay field of view in steps of 0.05. Use the unshifted key or the numpad plus and minus keys. **Right Ctrl+Numpad 0** resets the multiplier to 1.00 with Num Lock on or off. Kena binds the top-row 0 separately. The shortcuts save immediately and yield to conflicting saved bindings.
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| HUDAspect | Auto | Positions the gameplay HUD. |
-| UIAspect | Auto | Positions the title menu, pause buttons and Back prompt. The pause and Options backgrounds always fill the screen. |
+| HUDAspect | 16:9 | Positions the gameplay HUD. |
+| UIAspect | 16:9 | Positions the title menu, pause buttons and Back prompt. The pause and Options backgrounds always fill the screen. |
 | FOVMultiplier | 1.00 | Multiplies the current vertical gameplay FOV from 0.50 to 2.00. Changes apply live. |
 | SkipIntro | 1 | Skips the startup movie. Set to 0 before launch to keep it. |
 

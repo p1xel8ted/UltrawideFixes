@@ -16,6 +16,7 @@ namespace NativeConfig
         bool confirming = false;
         int height = 0;
         const ImVec4 accent{0.38f, 0.91f, 0.79f, 1};
+        const ImVec4 warning{1.f, 0.77f, 0.45f, 1};
         const ImVec4 muted{0.65f, 0.72f, 0.78f, 1};
 
         Panel(Model& data, float scale) : model(data), unit(scale)
@@ -33,9 +34,17 @@ namespace NativeConfig
                 };
                 if (load("segoeui.ttf")) bold = load("seguisb.ttf");
             }
+            setScale(scale);
+        }
+
+        void setScale(float scale)
+        {
+            unit = scale;
             auto& style = GetStyle();
+            // Always scale the original metrics, even after several monitor changes.
+            style = ImGuiStyle();
             style.WindowPadding = {22, 17};
-            style.ItemSpacing = {10, 8};
+            style.ItemSpacing = {10, 6};
             style.FramePadding = {10, 6};
             style.FrameRounding = style.PopupRounding = style.GrabRounding = 5;
             style.WindowBorderSize = 0;
@@ -60,7 +69,6 @@ namespace NativeConfig
 
         void text(Field& field)
         {
-            SetNextItemWidth(-1);
             bool enter = InputText("##editor", field.value, sizeof(field.value), ImGuiInputTextFlags_EnterReturnsTrue);
             field.editing = IsItemActive();
             if (enter || IsItemDeactivatedAfterEdit())
@@ -118,34 +126,100 @@ namespace NativeConfig
             }
         }
 
+        void tooltip(const Setting& s, float top, float bottom, bool descriptions)
+        {
+            const ImVec2 size = GetIO().DisplaySize;
+            const bool above = top > size.y - bottom;
+            // Anchor to the focused row even if the mouse is parked elsewhere.
+            SetNextWindowPos({size.x * 0.5f, above ? top - 6*unit : bottom + 6*unit},
+                             ImGuiCond_Always, {0.5f, above ? 1.f : 0.f});
+            SetNextWindowSize({std::min(size.x - 24*unit, 460*unit), 0});
+            PushStyleVar(ImGuiStyleVar_WindowPadding, {14*unit, 12*unit});
+            if (BeginTooltip())
+            {
+                PushFont(nullptr, 17*unit);
+                const char* fallback = s.kind == Kind::Boolean ? (*s.fallback == '1' ? "On" : "Off")
+                                                              : (*s.fallback ? s.fallback : "Blank");
+                TextColored(accent, "Default: %s", fallback);
+                if (!descriptions) TextWrapped("%s", s.hint);
+                if (*s.detail) TextWrapped("%s", s.detail);
+                if (*s.shortcut) TextWrapped("Shortcut: %s", s.shortcut);
+                if (s.kind == Kind::Aspect) TextWrapped("Custom ratio: width:height, e.g. 24:10.");
+                if (s.kind == Kind::Text) TextColored(muted, "Press Enter to save.");
+                PopFont();
+                EndTooltip();
+            }
+            PopStyleVar();
+        }
+
         void row(Field& field, bool descriptions)
         {
             const auto& s = field.spec;
+            const Setting* required = model.blockedBy(field);
             PushID(&field);
-            const float width = GetContentRegionAvail().x;
-            const float controls = s.kind == Kind::Boolean ? 75 * unit : std::min(width * 0.43f, 214 * unit);
-            bool stack = CalcTextSize(s.label).x + controls + 14 * unit > width;
+            BeginGroup();
+            const float width = GetContentRegionAvail().x - 8*unit;
+            const float controls = s.kind == Kind::Boolean ? 75 * unit : std::min(width * 0.40f, 198 * unit);
+            const float top = GetCursorScreenPos().y;
             AlignTextToFramePadding();
+            PushFont(bold, 19*unit);
+            const bool stack = CalcTextSize(s.label).x + controls + 12 * unit > width;
             TextWrapped("%s", s.label);
+            PopFont();
             if (!stack) SameLine(width - controls);
+            BeginDisabled(required != nullptr);
             control(field, stack ? width : controls);
+            bool focused = IsItemFocused();
+            bool hover = IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled);
             if (field.custom)
             {
                 TextDisabled("Custom ratio");
                 SameLine(width - controls);
+                SetNextItemWidth(controls);
                 text(field);
+                focused |= IsItemFocused();
             }
-            if (!s.live || (descriptions && *s.hint))
+            EndDisabled();
+            PushFont(nullptr, 17*unit);
+            PushStyleColor(ImGuiCol_Text, muted);
+            if (descriptions)
             {
-                PushFont(nullptr, 17 * unit);
-                PushStyleColor(ImGuiCol_Text, muted);
-                std::string description = descriptions ? s.hint : "";
-                if (!s.live) description += description.empty() ? "Applies on restart" : " Applies on restart.";
-                TextWrapped("%s", description.c_str());
-                PopStyleColor();
-                PopFont();
+                PushTextWrapPos(GetCursorPosX() + width);
+                TextUnformatted(s.hint);
+                PopTextWrapPos();
             }
-            Dummy({0, 1 * unit});
+            PopStyleColor();
+            if (s.experimental)
+            {
+                TextColored(warning, "Experimental");
+                SameLine();
+            }
+            if (field.pending) TextColored(warning, "Restart to apply");
+            else if (!s.live) TextColored(warning, "Applies on restart");
+            else TextColored(accent, required ? "Applies when enabled" : "Applies immediately");
+            if (required)
+            {
+                // A disabled widget is skipped by Tab. Keep the explanation focusable.
+                std::string reason = std::string("Requires: ") + required->label;
+                PushStyleColor(ImGuiCol_Text, muted);
+                Selectable(reason.c_str());
+                focused |= IsItemFocused();
+                PopStyleColor();
+            }
+            PopFont();
+            EndGroup();
+            if (focused && GetIO().NavVisible)
+            {
+                const auto bottom = GetItemRectMax().y;
+                const float y = GetWindowPos().y;
+                if (bottom - top <= GetWindowHeight() && (top < y || bottom > y + GetWindowHeight()))
+                    SetScrollHereY(0.5f);
+            }
+            hover |= IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled);
+            if ((hover || (focused && GetIO().NavVisible)) && IsItemVisible() &&
+                !IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && (!IsAnyItemActive() || field.editing))
+                tooltip(s, top, GetItemRectMax().y, descriptions);
+            Dummy({0, 3*unit});
             PopID();
         }
 
@@ -173,7 +247,7 @@ namespace NativeConfig
             PopTextWrapPos();
             PopFont();
             PushFont(nullptr, 17*unit);
-            TextColored(muted, "Ultrawide settings");
+            TextColored(muted, "Hover or press Tab for details");
             PopFont();
             EndGroup();
             SameLine();
@@ -185,23 +259,23 @@ namespace NativeConfig
             for (auto& f : model.fields)
                 if (!_stricmp(f.spec.section, "Configuration manager") && !_stricmp(f.spec.key, "ShowDescriptions"))
                     descriptions = strcmp(f.value, "0") != 0;
-            BeginChild("Settings", {0, -60*unit}, ImGuiChildFlags_NavFlattened);
-            const char* section = "";
+            const bool narrow = width < 466*unit;
+            BeginChild("Settings", {0, -(narrow ? 80 : 58)*unit}, ImGuiChildFlags_NavFlattened);
+            const char* heading = "";
             for (auto& f : model.fields)
             {
-                if (strcmp(f.spec.section, section))
+                if (strcmp(f.spec.heading, heading))
                 {
-                    section = f.spec.section;
-                    const char* title = section + strspn(section, "0123456789. ");
+                    heading = f.spec.heading;
                     Dummy({0,3*unit});
                     PushFont(bold, 18*unit);
-                    TextColored(accent, "%s", *title ? title : section);
+                    TextColored(accent, "%s", heading);
                     PopFont();
                 }
                 row(f, descriptions);
             }
             if (model.fields.empty()) TextWrapped("This fix has no adjustable settings.");
-            height = int(GetCursorScreenPos().y + GetScrollY() + 80*unit);
+            height = int(GetCursorScreenPos().y + GetScrollY() + (narrow ? 100 : 78)*unit);
             EndChild();
             Separator();
             const bool showMessage = !confirming;
@@ -217,19 +291,22 @@ namespace NativeConfig
                 if (Button("Reset all")) confirming = true;
                 EndDisabled();
             }
-            SameLine();
             PushFont(nullptr, 17*unit);
             const char* address = "p1xel8ted.github.io";
-            const float linkX = GetCursorPosX() + GetContentRegionAvail().x - CalcTextSize(address).x;
+            const float linkX = GetStyle().WindowPadding.x + width - CalcTextSize(address).x;
             if (showMessage)
             {
-                PushStyleColor(ImGuiCol_Text, model.error ? ImVec4{1,0.64f,0.54f,1} : muted);
-                PushTextWrapPos(linkX - GetStyle().ItemSpacing.x);
-                TextUnformatted(model.message.empty() ? "Changes save automatically" : model.message.c_str());
+                SameLine();
+                const bool pending = model.restart();
+                PushStyleColor(ImGuiCol_Text, model.error ? ImVec4{1,0.64f,0.54f,1} : pending ? warning : muted);
+                PushTextWrapPos(narrow ? 0 : linkX - GetStyle().ItemSpacing.x);
+                TextUnformatted(model.error ? model.message.c_str() : pending ? "Saved. Restart the game." :
+                                model.message.empty() ? "Changes save automatically" : model.message.c_str());
                 PopTextWrapPos();
                 PopStyleColor();
             }
-            SameLine(linkX);
+            if (narrow) SetCursorPosX(linkX);
+            else SameLine(linkX);
             TextLinkOpenURL(address, Website);
             PopFont();
             if (IsKeyPressed(ImGuiKey_Escape, false) && !GetIO().WantTextInput &&

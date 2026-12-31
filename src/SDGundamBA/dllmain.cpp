@@ -697,7 +697,7 @@ static void ReadSettings()
     char aspect[32] = {};
     char hud[32] = {};
     GetPrivateProfileStringA("Display", "UIAspect", "16:9", aspect, sizeof(aspect), g_iniPath);
-    GetPrivateProfileStringA("Display", "HUDAspect", "Auto", hud, sizeof(hud), g_iniPath);
+    GetPrivateProfileStringA("Display", "HUDAspect", "16:9", hud, sizeof(hud), g_iniPath);
     float shape = ReadAspect(aspect);
     float hudShape = ReadAspect(hud);
 

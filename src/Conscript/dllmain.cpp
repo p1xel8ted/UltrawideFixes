@@ -42,7 +42,7 @@ static int *v_gameWidth, *v_gameHeight, *v_renderW, *v_renderH, *v_zoom, *v_guiS
     *v_splashCount, *v_roomLock;
 
 static HWND g_window;
-static int g_hudChoice;
+static int g_hudChoice = 1;
 static bool g_skipIntro;
 static double g_presetWidth, g_presetHeight;
 static double g_clientWidth, g_clientHeight;
@@ -649,7 +649,7 @@ static Target t_resolutionSet, t_refresh, t_realign;
 static int ReadChoice(const char* key)
 {
     char value[32];
-    GetPrivateProfileStringA("01. Display", key, "Auto", value, sizeof(value), g_ini);
+    GetPrivateProfileStringA("01. Display", key, "16:9", value, sizeof(value), g_ini);
     for (int i = 0; i < AspectCount; i++)
     {
         if (!_stricmp(value, Aspects[i].text)) return i;

@@ -40,7 +40,7 @@ static int width, height;
 static float vertical = 1;
 static bool skip;
 static char ini[MAX_PATH];
-static int hud, ui;
+static int hud = 16, ui = 16;
 static int fovPercent = 100;
 static bool ReadDisplay()
 {
@@ -61,25 +61,23 @@ static bool ReadDisplay()
     {
         char value[32];
         const char* key = i ? "UIAspect" : "HUDAspect";
-        GetPrivateProfileStringA("Display", key, "Auto", value, sizeof(value), ini);
+        GetPrivateProfileStringA("Display", key, "16:9", value, sizeof(value), ini);
         if (!_stricmp(previous[i], value)) { continue; }
         strcpy_s(previous[i], value);
         int choice = !_stricmp(value, "Full") ? -1 : !strcmp(value, "32:9") ? 32 :
             !strcmp(value, "21:9") ? 21 : !strcmp(value, "16:9") ? 16 : 0;
         (i ? ui : hud) = choice;
-        Log("%s is %s. Using %s.", key, value, choice ? value : "the original 16:9 layout");
+        Log("%s is %s. Using %s.", key, value, choice ? value : "the full width");
         changed = true;
     }
     return changed;
 }
 
-// Auto and 16:9 have the same layout. Full also replaces any preset that
-// exactly fills this window. Compare integer dimensions at the boundaries.
+// Full is an alias for Auto. Skip any preset that fills the current window.
 static const char* NextWidth(int current, int w, int h)
 {
     if (w <= 0 || h <= 0 || w * 9 <= h * 16) { return nullptr; }
-    if (current == -1) { return "Auto"; }
-    if (current * h > w * 9) { current = 0; }
+    if (current <= 0 || current * h >= w * 9) { return "16:9"; }
     for (int preset : { 21, 32 })
     {
         if (preset > current && preset * h < w * 9)
@@ -87,7 +85,7 @@ static const char* NextWidth(int current, int w, int h)
             return preset == 21 ? "21:9" : "32:9";
         }
     }
-    return current * h == w * 9 ? "Auto" : "Full";
+    return "Auto";
 }
 
 // Kena saves remaps in the Settings struct. Recheck on a shortcut press so a
@@ -184,9 +182,8 @@ static LRESULT CALLBACK AspectKeys(int code, WPARAM operation, LPARAM data)
 static float Scale(int choice)
 {
     float maximum = max(1.0f, width * 9.0f / (height * 16.0f));
-    if (choice < 0) { return maximum; }
     // Match the shortcut boundary even when a saved preset is only one pixel too wide.
-    return choice >= 16 && 1LL * choice * height <= 9LL * width ? choice / 16.0f : 1.0f;
+    return choice >= 16 && 1LL * choice * height <= 9LL * width ? choice / 16.0f : maximum;
 }
 
 // These links are in the reflected UE 4.27 widget classes. Validate the actual blueprint

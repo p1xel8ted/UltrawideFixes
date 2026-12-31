@@ -10,14 +10,14 @@ namespace Controls
     static constexpr auto display = L"01. Display";
     static constexpr auto camera = L"02. Camera";
     static constexpr const wchar_t* values[] = { L"Auto", L"16:9", L"21:9", L"32:9" };
-    static int hud, menu, fov = 100;
+    static int hud = 1, menu = 1, fov = 100;
     static unsigned ctrl;
     static bool held[256];
 
     static int ReadChoice(const wchar_t* key)
     {
         wchar_t text[32]{};
-        GetPrivateProfileStringW(display, key, values[0], text, _countof(text), ini);
+        GetPrivateProfileStringW(display, key, values[1], text, _countof(text), ini);
         for (int i = 1; i <= 3; ++i)
         {
             if (!_wcsicmp(text, values[i])) return i;
@@ -87,7 +87,7 @@ namespace Controls
         {
             // U is Fire in FIST.
             const bool title = key == 'I';
-            const int choice = Framing::Next(width, height, title ? menu : hud, title);
+            const int choice = Framing::Next(width, height, title ? menu : hud);
             saved = WritePrivateProfileStringW(display, title ? L"UIAspect" : L"HUDAspect", values[choice], ini);
         }
         if (!saved) Log("Saving the shortcut setting failed with Windows error %lu.", GetLastError());

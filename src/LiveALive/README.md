@@ -26,7 +26,7 @@ Press F5 in the game to open the fix's settings. Changes save to the INI. The st
 
 The shortcuts save to the INI. You can also edit these settings while playing. The number pad works for Plus, Minus and 0.
 
-On Auto, the HUD uses the available width. Fighter selection and tutorial prompts use the available width below 32:9 and stay centred at 16:9 on wider windows, including 32:9. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. Menu backdrops fill the screen.
+The HUD, fighter selection and tutorial prompts default to 16:9. Auto uses the available width. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. Menu backdrops fill the screen.
 
 The same FOV setting applies while the field camera follows the player and during normal battle turns. The game keeps its own field of view for event cameras, scripted attacks and the main menu. The multiplier resumes when the gameplay camera returns.
 

@@ -17,7 +17,7 @@ Hold **Right Ctrl** and press one key. Left Ctrl stays available for dodging and
 
 The FOV controls also work on the numeric keypad. The multiplier runs from 0.50× to 2.00×. Story cameras keep their own angles.
 
-Auto uses the window width. The shortcuts cycle through narrower sizes that fit, then return to Auto. The fix remembers both widths and the FOV in `KyotoXanadu.Ultrawide.ini`. Set `SkipIntro=0` to watch the two studio logos.
+Both widths default to 16:9. Auto uses the window width. The shortcuts cycle through narrower sizes that fit, then return to Auto. The fix remembers both widths and the FOV in `KyotoXanadu.Ultrawide.ini`. Set `SkipIntro=0` to watch the two studio logos.
 
 The fix checks the game's current key bindings. If a shortcut conflicts, check `KyotoXanadu.Ultrawide.log` for the replacement.
 
