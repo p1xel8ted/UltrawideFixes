@@ -144,10 +144,23 @@ namespace Lobby
     // Limit the override to the engine's time calculation on this thread.
     // Leave all other queries, game settings and fixed rates alone.
     static thread_local BYTE* timingEngine;
+    static thread_local int timingRate;
     static float LimitHook(BYTE* engine, float delta, bool smoothing)
     {
         float normal = limit(engine, delta, smoothing);
-        return engine && engine == timingEngine ? (float)applied : normal;
+        return engine && engine == timingEngine ? (float)timingRate : normal;
+    }
+
+    // Use elapsed time even if a frame misses its target. Raising the
+    // fixed rate instead would slow play on machines below that rate.
+    static void UpdateAt(BYTE* engine, int rate)
+    {
+        timingEngine = engine;
+        timingRate = rate;
+        engine[flags] &= ~useFixed;
+        update(engine);
+        engine[flags] |= useFixed;
+        timingEngine = nullptr;
     }
 
     static bool Active(BYTE* engine)
@@ -197,7 +210,9 @@ namespace Lobby
         if (!Active(engine))
         {
             applied = -1;
-            return update(engine);
+            const bool fights = engine && engine == *engineSlot && (engine[flags] & useFixed) && *(float*)(engine + fixed) == 60;
+            const int rate = Battle::FrameLimit(*(BYTE**)World, fights);
+            return rate < 0 ? update(engine) : UpdateAt(engine, rate);
         }
         const int rate = setting;
         if (rate != applied)
@@ -208,14 +223,7 @@ namespace Lobby
             Log("Public lobby timing: %d FPS (0 = Unlimited), original fixed rate %.2f.", rate, *(float*)(engine + fixed));
         }
         if (rate == stock) return update(engine);
-
-        // Use elapsed time even if a frame misses its target. Raising the
-        // fixed rate instead would slow play on machines below that rate.
-        timingEngine = engine;
-        engine[flags] &= ~useFixed;
-        update(engine);
-        engine[flags] |= useFixed;
-        timingEngine = nullptr;
+        UpdateAt(engine, rate);
     }
 
     // Count viewport draws for a bounded period after each setting change.

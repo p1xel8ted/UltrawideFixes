@@ -37,7 +37,7 @@ LIVE = {
     "DawnOfWar4": {"uiaspect"},
     "DrunkenGoddessReflux": WIDTHS | {"handsaspect", "frameratelimit", "vsync"},
     "FIST": CAMERA,
-    "GranblueFantasyVersusRising": WALK | {"lobbyfps"},
+    "GranblueFantasyVersusRising": WALK | {"lobbyfps", "enableconsole", "disablechromaticaberration", "disablevignette"},
     "GuiltyGearStrive": WALK,
     "HyperLightDrifter": WIDTHS,
     "Kena": CAMERA,
@@ -66,7 +66,8 @@ REQUIRES = {
     "9thDawnII": {"nativescale": "Enabled", "centredhud": "Enabled"},
     **{game: {"walkareapercent": "WideWalkArea"} for game in fighters.HELP},
 }
-REQUIRES["MVCI"].update(battlefps="VisualInterpolation", battlevsync="VisualInterpolation")
+for game in ("GranblueFantasyVersusRising", "MVCI"):
+    REQUIRES[game].update(battlefps="VisualInterpolation", battlevsync="VisualInterpolation")
 
 
 def words(name):

@@ -1,6 +1,7 @@
 // clang++ -std=c++17 -I../Native -I../MVCI/minhook/include tests.cpp -o tests.exe -luser32 -ladvapi32 -lversion -lpsapi
 #include <cassert>
 #include <limits>
+#include <thread>
 #include "dllmain.cpp"
 
 MH_STATUS WINAPI MH_Initialize() { abort(); }
@@ -11,8 +12,8 @@ const char* WINAPI MH_StatusToString(MH_STATUS) { abort(); }
 
 static int mode;
 static int Mode() { return mode; }
-static BYTE kind[128], state[0x2580], world[512], fight[8192], view[512], actor[0x4500];
-static BYTE* Battle() { return kind; }
+static BYTE kind[128], state[0x2580], world[0x600], fight[8192], view[512], actor[0x4500];
+static BYTE* FightKind() { return kind; }
 static int expected;
 static void CheckNetworkCall(int offset)
 {
@@ -51,7 +52,7 @@ static void Callbacks()
     World = (BYTE*)&w;
     *(BYTE**)(world + WorldGameState) = state;
     *(BYTE**)(state + ObjectClass) = kind;
-    BattleStateClass.at = (BYTE*)Battle;
+    BattleStateClass.at = (BYTE*)FightKind;
     GameMode.at = (BYTE*)Mode + GameModeStart;
     FightView = 0xA68;
     NetworkFlags = 0xB20;
@@ -395,6 +396,9 @@ static void CheckLobby(int offset)
     }
 }
 
+#include "BattleTests.h"
+#include "ExtraTests.h"
+
 int main()
 {
     using namespace WalkArea;
@@ -408,6 +412,8 @@ int main()
     CheckNetworkCall(32);
     CheckNetworkCall(205);
     Callbacks();
+    BattleTests::All();
+    ExtraTests::All();
     for (int mode = 0; mode <= 255; ++mode)
     {
         assert(!Offline(mode, true));
