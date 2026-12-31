@@ -11,6 +11,9 @@ static Target SpriteDraw = { "sprite draw", "40 53 41 57 48 81 EC 98 00 00 00 4C
 static Target LayerBoxes = { "layer boxes", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 40 48 8B 41 58 48 8B F9 0F 29 74 24 30 BE 01 00 00 00 0F 29 7C 24 20 8B 18 0F B6 C3 24 07" };
 static Target SpriteBoxes = { "sprite boxes", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 83 EC 40 0F 29 74 24 30 0F B7 DA 0F 29 7C 24 20 48 8B F9 E8 ? ? ? ? 44 0F B6 8F" };
 static Target ChipLookup = { "DS memory", "48 8B 0D ? ? ? ? 85 D2 0F 85 ? ? ? ? 45 84 C0 74 09 48 8B 81 ? ? ? ? EB 04 48 8B 41 40 0F B6 80 44 02 00 00 24 87 3C 84" };
+static Target ScreenLines = { "screen lines", "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 20 0F B6 F2 48 8B F9 E8 ? ? ? ? 48 8B C8 40 0F B6 D6 E8 ? ? ? ? 48 8B D8 B9 ? ? ? ? 33 C0 41 BD ? ? ? ? 40 84 F6 44 0F 45 E9" };
+static Target LayerStep = { "layer step", "48 89 5C 24 ? 48 89 54 24 ? 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 30 33 DB" };
+static Target LayerFill = { "layer fill", "48 89 5C 24 ? 48 89 54 24 ? 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 30 8B 02" };
 static Target ScreenLayout = { "screen layout", "48 8B C4 48 89 58 18 48 89 68 20 57 48 81 EC 80 00 00 00 48 8B 15 ? ? ? ? 33 FF 0F 29 70 E8 48 8B E9" };
 static Target MenuDraw = { "menu draw", "48 89 5C 24 08 57 48 81 EC 30 03 00 00 8B 82 34 01 00 00 48 8B DA 89 44 24 20 48 8B F9 8B 82 38 01 00 00" };
 static Target RectangleDraw = { "rectangle draw", "48 89 5C 24 20 57 48 83 EC 30 8B 81 EC 00 00 00 48 8B FA C1 E8 17 48 8B D9 A8 01 75 32 48 8D 91 E8 00 00 00 41 B8 60 00 00 00" };
@@ -30,7 +33,7 @@ static Target SaveMode = { "save mode", "89 91 ? ? ? ? C3 CC CC CC CC CC CC CC C
 static Target BootLogos = { "boot logos", "40 53 48 83 EC 30 0F B6 41 08 48 8B D9 85 C0 74 3F 83 E8 01 74 11 83 F8 63 75 63 48 8B 01 48 83 C4 30 5B 48 FF 60 68 48 8B 51 68 48 8B 0D ? ? ? ? E8 ? ? ? ? 84 C0 75 43 48 8B 05 ? ? ? ? 48 89 43 68 C6 43 08 64" };
 
 static Target* const Targets[] = {
-    &PictureSize, &PictureTable, &PictureCrop, &SpriteDraw, &LayerBoxes, &SpriteBoxes, &ChipLookup, &ScreenLayout, &MenuDraw, &RectangleDraw, &PictureDraw, &PieceDraw, &SideArt, &SideArtSetup, &MovieDraw, &ResolutionList, &ResolutionLookup,
+    &PictureSize, &PictureTable, &PictureCrop, &SpriteDraw, &LayerBoxes, &SpriteBoxes, &ChipLookup, &ScreenLines, &LayerStep, &LayerFill, &ScreenLayout, &MenuDraw, &RectangleDraw, &PictureDraw, &PieceDraw, &SideArt, &SideArtSetup, &MovieDraw, &ResolutionList, &ResolutionLookup,
     &ApplyResolution, &BootSettings, &SavedSettings, &Renderer, &SaveSize, &SaveMode, &BootLogos
 };
 
@@ -43,7 +46,10 @@ static T& At(void* object, int offset)
 // ---- Settings ----
 
 static char g_iniPath[MAX_PATH];
-static bool g_wideZero = true;
+enum ZeroView { OriginalView, WideView, FullView, ViewCount };
+static const char* const ViewNames[ViewCount] = { "Original", "Wide", "Full" };
+static const int ViewSizes[ViewCount][2] = { { 240, 160 }, { 256, 160 }, { 256, 192 } };
+static int g_zeroView = WideView;
 static bool g_skipIntro = true;
 static bool g_nativeDone;
 
@@ -51,10 +57,14 @@ static void ReadSettings()
 {
     char view[32];
     GetPrivateProfileStringA("Display", "ZeroView", "Wide", view, sizeof(view), g_iniPath);
-    g_wideZero = _stricmp(view, "Original") != 0;
+    g_zeroView = WideView;
+    for (int i = 0; i < ViewCount; i++)
+    {
+        if (_stricmp(view, ViewNames[i]) == 0) g_zeroView = i;
+    }
     g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
     g_nativeDone = GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath) != 0;
-    Log("Settings: Zero view %s, skip intro %s, native resolution %s", g_wideZero ? "Wide (256x160)" : "Original (240x160)",
+    Log("Settings: Zero view %s (%dx%d), skip intro %s, native resolution %s", ViewNames[g_zeroView], ViewSizes[g_zeroView][0], ViewSizes[g_zeroView][1],
         g_skipIntro ? "on" : "off", g_nativeDone ? "already set on an earlier start" : "not set yet");
 }
 
@@ -79,23 +89,24 @@ static PictureSizeFn g_pictureSize;
 static void* g_manager;
 static bool g_framed;
 static int* g_zeroSize;
-static const int OriginalZero[2] = { 240, 160 };
-static const int WideZero[2] = { 256, 160 };
-// How far the 256x192 picture is drawn past its box, which is what cuts it down.
+// How far the 256x192 picture is drawn past its box, across and down, which is what cuts it to size.
 static float* g_zeroCrop;
-static const float OriginalCrop = 1.07f;
-static const float WideCrop = 1.0f;
+static const float ViewCrops[ViewCount][2] = { { 1.07f, 1.2f }, { 1, 1.2f }, { 1, 1 } };
 static const int DisplayMode = 0xF3;
 static const int PictureWidth = 0x508;
 static const int PictureHeight = 0x50C;
 static const int GameNumber = 0x530;
 
+static bool g_fullReady;
+static void SetLowChecks(bool full);
+
 // Z Chaser's two displays sit in frames drawn for the original size.
 static void SetZeroSize()
 {
-    bool wide = g_wideZero && !g_framed;
-    memcpy(g_zeroSize, wide ? WideZero : OriginalZero, sizeof(OriginalZero));
-    *g_zeroCrop = wide ? WideCrop : OriginalCrop;
+    int view = g_framed ? OriginalView : g_zeroView == FullView && !g_fullReady ? WideView : g_zeroView;
+    memcpy(g_zeroSize, ViewSizes[view], sizeof(ViewSizes[view]));
+    memcpy(g_zeroCrop, ViewCrops[view], sizeof(ViewCrops[view]));
+    SetLowChecks(view == FullView);
 }
 
 static void PictureSizeHook(void* manager)
@@ -116,33 +127,336 @@ static void PictureSizeHook(void* manager)
     lastHeight = height;
     static const char* const names[] = { "no game", "Mega Man Zero", "Mega Man Zero 2", "Mega Man Zero 3", "Mega Man Zero 4", "Mega Man ZX", "Mega Man ZX Advent", "launcher" };
     Log("Game %d (%s), display mode %d: picture is %dx%d%s", game, game >= 0 && game < _countof(names) ? names[game] : "unknown",
-        mode, width, height, game < 1 || game > 4 ? "" : width == WideZero[0] ? ", the game's own is 240x160" : g_framed ? ", to fit Z Chaser's frames" : "");
+        mode, width, height, game < 1 || game > 4 ? "" : width == ViewSizes[WideView][0] ? ", the game's own is 240x160" : g_framed ? ", to fit Z Chaser's frames" : "");
 }
 
 static bool FullWidthZero()
 {
     if (g_manager == nullptr) return false;
     int game = At<int>(g_manager, GameNumber);
-    return game >= 1 && game <= 4 && At<int>(g_manager, PictureWidth) == WideZero[0];
+    return game >= 1 && game <= 4 && At<int>(g_manager, PictureWidth) == ViewSizes[WideView][0];
 }
 
-// Zero 1's first room has two scraps of unfinished art in its first column, on the bright green the artists
-// used for "nothing here". The original view never showed that column.
+static bool FullHeightZero()
+{
+    return FullWidthZero() && At<int>(g_manager, PictureHeight) == ViewSizes[FullView][1];
+}
+
+// Each level is a grid of 240x160 blocks, and each block has the number of the room it is part of. The
+// lookup is in the game twice, for the game itself and for Z Chaser's second player further on.
+typedef BYTE (*RoomAtFn)(int x, int y);
+struct RoomLookup
+{
+    Target code;
+    int games[2];
+    int operand;
+};
+struct Rooms
+{
+    RoomAtFn at;
+    const int* camera;    // the middle of the picture, in 1/256 pixels
+    int open;             // numbers from here to 14 are open space around a room
+};
+static RoomLookup RoomLookups[] = {
+    { { "Zero 1 rooms", "85 C9 0F 88 ? ? ? ? 85 D2 0F 88 ? ? ? ? 81 F9 00 10 77 00 0F 8D ? ? ? ? 81 FA 00 60 4F 00 0F 8D ? ? ? ? 4C 8D 1D ? ? ? ? 48 63 C1 48 C1 F8 0C 46 0F B6 94 18 ? ? ? ? 48 63 C2 48 C1 F8 0C 46 0F B6 8C 18 ? ? ? ? 41 8B C1 48 C1 E0 07 49 03 C2 42 0F B6 8C 18 ? ? ? ? 0F B6 C1 24 F0 3C F0 74 ? 8B 15" }, { 1 }, 109 },
+    { { "Zero 2 and 3 rooms", "4C 63 C9 85 C9 78 ? 85 D2 78 ? 41 81 F9 00 10 77 00 7D ? 81 FA 00 60 4F 00 7D ? 48 8B 05 ? ? ? ? 4C 8D 15 ? ? ? ? 83 E0 7F 49 8B 84 C2" }, { 2, 3 }, 31 },
+    { { "Zero 4 rooms", "4C 63 D1 0F B7 0D ? ? ? ? 0F B6 C1 4C 63 CA 24 7F 3C 04 0F 85" }, { 4 }, 6 }
+};
+static Rooms g_rooms[4] = { { nullptr, nullptr, 15 }, { nullptr, nullptr, 14 }, { nullptr, nullptr, 14 }, { nullptr, nullptr, 13 } };
+static const int OutsideMap = 15;    // unused blocks are 240
+
+static bool FindRooms()
+{
+    IMAGE_NT_HEADERS* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
+    BYTE* lowest = nullptr;
+    BYTE* highest = nullptr;
+    for (RoomLookup& lookup : RoomLookups)
+    {
+        int games = lookup.games[1] != 0 ? 2 : 1;
+        BYTE* found[4] = {};
+        int count = 0;
+        IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(headers) + headers->FileHeader.NumberOfSections;
+        for (int i = 0; i < headers->FileHeader.NumberOfSections; i++)
+        {
+            section--;
+            DWORD size = section->Misc.VirtualSize;
+            if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE) || !ReadableImageRange(section->VirtualAddress, size)) continue;
+            BYTE* start = g_base + section->VirtualAddress;
+            BYTE* end = start + size;
+            for (;;)
+            {
+                // This gives the last match, so the list comes out from the highest address down.
+                lookup.code.matches = 0;
+                CountMatches(lookup.code, start, end);
+                if (lookup.code.at == nullptr) break;
+                if (count < _countof(found)) found[count] = lookup.code.at;
+                count++;
+                end = lookup.code.at;
+            }
+        }
+        Log("\"%s\": %d found, %d expected", lookup.code.name, count, games * 2);
+        if (count != games * 2) return false;
+        for (int i = 0; i < games; i++)
+        {
+            BYTE* at = found[count - 1 - i];
+            // The camera sits right before the stage number the lookup reads.
+            BYTE* stage = NativeReference(at, lookup.operand, sizeof(int));
+            if (stage == nullptr) return false;
+            Rooms& rooms = g_rooms[lookup.games[i] - 1];
+            rooms.at = (RoomAtFn)at;
+            rooms.camera = (const int*)stage - 2;
+            Log("Game %d: room lookup at +0x%llX, camera at +0x%llX", lookup.games[i], (unsigned long long)(at - g_base), (unsigned long long)((BYTE*)rooms.camera - g_base));
+            if (lowest == nullptr || at < lowest) lowest = at;
+            if (highest == nullptr || at > highest) highest = at;
+        }
+    }
+    // The four games' own copies sit close together, well away from the second player's.
+    bool together = highest - lowest < 0x10000;
+    if (!together) Log("The four room lookups are 0x%llX bytes apart, too far to be the games' own", (unsigned long long)(highest - lowest));
+    return together;
+}
+
+// A level has up to two more layers behind or in front of it, loaded in rows of 16 lines as they move. The
+// game keeps one row ready above the DS screen, where it is never seen, and can be one short at the bottom.
+// Loading them one row further down covers all 192 lines.
+typedef __int64 (*LoadLayerFn)(int* layer, const int* place, BYTE* cells);
+static LoadLayerFn g_layerStep;
+static LoadLayerFn g_layerFill;
+static const int RowHeight = 16;
+static const int BlockHeight = 160;
+static const int LayerPlaceDown = 10;
+static struct { const int* layer; const BYTE* cells; bool moves; } g_loaded[16];
+
+// Remembers where each layer's tiles are, and whether it has moved up or down in this room.
+static void NoteLayer(const int* layer, const BYTE* cells, int moved)
+{
+    int free = -1;
+    for (int i = _countof(g_loaded) - 1; i >= 0; i--)
+    {
+        auto& loaded = g_loaded[i];
+        if (loaded.layer == layer && loaded.cells == cells)
+        {
+            if (moved != 0) loaded.moves = abs(moved) < RowHeight;
+            return;
+        }
+        if (loaded.layer == layer || loaded.cells == cells) loaded = {};
+        if (loaded.layer == nullptr) free = i;
+    }
+    if (free >= 0) g_loaded[free] = { layer, cells, false };
+}
+
+static __int64 LoadLower(LoadLayerFn load, int* layer, const int* place, BYTE* cells)
+{
+    int down = place[1];
+    int moved = (int)max(min((__int64)down - layer[1], RowHeight), -RowHeight);
+    int lower[2] = { place[0], down + RowHeight };
+    layer[1] += RowHeight;
+    load(layer, lower, cells);
+    layer[1] = down;
+    At<WORD>(layer, LayerPlaceDown) = down & 511;
+    NoteLayer(layer, cells, moved);
+    return down;
+}
+
+static __int64 LayerStepHook(int* layer, const int* place, BYTE* cells)
+{
+    return LoadLower(g_layerStep, layer, place, cells);
+}
+
+static __int64 LayerFillHook(int* layer, const int* place, BYTE* cells)
+{
+    return LoadLower(g_layerFill, layer, place, cells);
+}
+
+// Once a frame the game notes the DS screen's settings for each of its 192 lines, then draws from those. The
+// Zero games black out the 16 lines above and below their picture through the brightness in there.
+typedef __int64 (*ScreenLinesFn)(void* chip, BYTE secondPlayer);
+static ScreenLinesFn g_screenLines;
+static int LinesStart;
+static int LineSize;
+static const int LineMain = 8;
+static const int ScreenHeight = 192;
+static const int MiddleLine = 96;
+static const int BarLines = 16;
+// Words in a line's settings. Each layer has its own control, then its own scroll across and down.
+static const int LayersOn = 0;
+static const int CellBank = 1;
+static const int LayerControl = 4;
+static const int LayerScrollAcross = 8;
+static const int LayerScrollDown = 9;
+static const int InsideBoxes = 36;
+static const int OutsideBoxes = 37;
+static const int Brightness = 54;
+static const WORD FirstLayerOn = 0x100;
+static const int TextAtRest = 256 - BarLines;
+static const WORD UnfilledCell = 0x1111;
+// The DS memory belongs to a different object than the lines.
 static void** g_chip;
 static const int ChipRegisters = 64;
 static const int ChipPalette = 72;
 static const int ChipVideo = 80;
+// True until the lines say otherwise, so the side sprites still work without them.
+static bool g_level = true;
+
+static WORD* ScreenLine(void* chip, int line)
+{
+    return &At<WORD>(chip, LinesStart + LineSize * line + LineMain);
+}
+
+static BYTE* ChipMemory(int kind)
+{
+    BYTE* chip = g_chip != nullptr ? (BYTE*)*g_chip : nullptr;
+    return chip != nullptr ? At<BYTE*>(chip, kind) : nullptr;
+}
+
+static int LayerDown(const WORD* line, int layer)
+{
+    return line[LayerScrollDown + layer * 2] & 255;
+}
+
+// Levels are always on layer 1, set up the same way in all four games. Title screens, story pictures and
+// status screens use other settings. They are drawn for the original view, with leftovers around them.
+static bool LevelOnScreen(const WORD* line, int game)
+{
+    WORD control = line[LayerControl + 1];
+    bool on = (line[LayersOn] & FirstLayerOn << 1) != 0;
+    bool level = on && (control & 0xFFFC) == 0x4240;
+    static DWORD seen[64];
+    static int count;
+    DWORD key = 1u << 31 | game << 20 | (on ? 1 << 16 | control : 0);
+    for (int i = 0; i < count; i++)
+    {
+        if (seen[i] == key) return level;
+    }
+    if (count == _countof(seen)) return level;
+    seen[count++] = key;
+    if (!on) Log("Game %d: layer 1 is off, so this is not a level and keeps the original view's black edges", game);
+    else Log("Game %d: layer 1 is set to 0x%04X, %s", game, control, level ? "a level" : "not a level, so it keeps the original view's black edges");
+    return level;
+}
+
+// Many backgrounds are pictures exactly as tall as the original view. Above and below one there is some other
+// picture, or tiles that were never filled in.
+static bool PictureEnds(const WORD* line, int number, int layer, const BYTE* video)
+{
+    const BYTE* cells = video + ((line[CellBank] >> 11 & 7) << 16) + (line[LayerControl + layer] >> 8 & 31) * 0x800;
+    for (const auto& loaded : g_loaded)
+    {
+        if (loaded.layer != nullptr && loaded.cells == cells) return !loaded.moves && (loaded.layer[1] + BarLines) % BlockHeight == 0;
+    }
+    const WORD* row = (const WORD*)(cells + ((LayerDown(line, layer) + number) & 255) / 8 * 64);
+    return row[0] == UnfilledCell && row[31] == UnfilledCell;
+}
+
+// Shows the hidden lines by giving them the picture's brightness. Lines in another room stay black, and the
+// text layer has leftovers around its 160 lines. Text that scrolls through the picture has none and stays.
+static void ShowHiddenLines(void* chip, int game)
+{
+    const Rooms& rooms = g_rooms[game - 1];
+    const WORD* middle = ScreenLine(chip, MiddleLine);
+    int x = rooms.camera[0];
+    int y = rooms.camera[1] >> 8;
+    // The camera can be a frame ahead of the picture. Go by where the level is really drawn. Some levels are
+    // drawn whole blocks away from where the camera counts, and any number of blocks is a multiple of 32 lines.
+    y += ((LayerDown(middle, 1) + MiddleLine - y + BarLines) & 31) - BarLines;
+    int here = rooms.at(x, y << 8);
+    const BYTE* video = ChipMemory(ChipVideo);
+    int outside[2] = {};
+    int mirrored[2] = {};
+    for (int i = 0; i < BarLines * 2; i++)
+    {
+        bool below = i >= BarLines;
+        int number = below ? ScreenHeight - 1 - (i - BarLines) : i;
+        int there = rooms.at(x, (y - MiddleLine + number) << 8);
+        // The game joins rooms whose numbers are next to each other.
+        bool joined = (BYTE)(there - here + 1) <= 2 || (there >= rooms.open && there < OutsideMap);
+        if (here < rooms.open && !joined)
+        {
+            outside[below]++;
+            continue;
+        }
+
+        WORD* line = ScreenLine(chip, number);
+        line[Brightness] = ScreenLine(chip, below ? ScreenHeight - 1 - BarLines : BarLines)[Brightness];
+        if (LayerDown(line, 0) == TextAtRest) line[LayersOn] &= ~FirstLayerOn;
+        // The line as far inside the picture as this one is outside it.
+        int inside = (below ? ScreenHeight - BarLines : BarLines) * 2 - 1 - number;
+        const WORD* from = ScreenLine(chip, inside);
+        bool ended = false;
+        for (int layer = 1; layer < 4; layer++)
+        {
+            if (video == nullptr || !(line[LayersOn] & FirstLayerOn << layer) || !PictureEnds(line, number, layer, video)) continue;
+            line[LayerScrollAcross + layer * 2] = from[LayerScrollAcross + layer * 2];
+            line[LayerScrollDown + layer * 2] = (from[LayerScrollDown + layer * 2] + inside - number) & 511;
+            ended = true;
+        }
+        if (ended) mirrored[below]++;
+    }
+
+    static int lastGame, lastRoom = -1;
+    if (game == lastGame && here == lastRoom) return;
+    lastGame = game;
+    lastRoom = here;
+    Log("Game %d, room %d at %d,%d: 16 more lines above and below. %d above and %d below are outside the room and stay black. A background picture ends before %d above and %d below, so they mirror its last lines",
+        game, here, x >> 8, y, outside[0], outside[1], mirrored[0], mirrored[1]);
+}
+
+// A laser is a hole cut in the level, moved on every line, that shows the screen's empty colour. The text
+// layer stays on inside it.
+static bool HoleInLevel(const WORD* line)
+{
+    int layers = line[LayersOn] >> 8 & 14;
+    int boxes = line[LayersOn] >> 13;
+    return (boxes & 1 && !(line[InsideBoxes] & layers)) || (boxes & 2 && !(line[InsideBoxes] >> 8 & layers)) || (boxes != 0 && !(line[OutsideBoxes] & layers));
+}
+
+// Zero 3 leaves the magenta of a boss's laser behind as the empty colour. The original view never shows an
+// empty spot after that, but the wider ones do at the ends of some rooms. Fades can change its strength.
+static void HideLaserColour(const WORD* line, int game)
+{
+    WORD* empty = (WORD*)ChipMemory(ChipPalette);
+    if (empty == nullptr) return;
+    static WORD hidden;
+    if (HoleInLevel(line))
+    {
+        if (hidden != 0 && *empty == 0) *empty = hidden;
+        hidden = 0;
+        return;
+    }
+    int red = *empty & 31;
+    int green = *empty >> 5 & 31;
+    int blue = *empty >> 10 & 31;
+    if (red != blue || green >= red) return;
+    static int lastGame;
+    if (game != lastGame) Log("Game %d: a laser's magenta (0x%04X) is still the empty colour of this level, now black", game, *empty);
+    lastGame = game;
+    hidden = *empty;
+    *empty = 0;
+}
+
+static __int64 ScreenLinesHook(void* chip, BYTE secondPlayer)
+{
+    __int64 result = g_screenLines(chip, secondPlayer);
+    if (secondPlayer || !FullWidthZero()) return result;
+    int game = At<int>(g_manager, GameNumber);
+    g_level = LevelOnScreen(ScreenLine(chip, MiddleLine), game);
+    if (g_level) HideLaserColour(ScreenLine(chip, MiddleLine), game);
+    if (g_level && FullHeightZero()) ShowHiddenLines(chip, game);
+    return result;
+}
+
+// Zero 1's first room has two scraps of unfinished art in its first column, on the bright green the artists
+// used for "nothing here". The original view never showed that column.
 static const WORD ScrapCells[2] = { 0x803F, 0x8054 };
 static const BYTE ScrapTile[4] = { 0xBB, 0xCB, 0x19, 0x52 };
 static const int ScrapGreen = 139;
 
 static void HideScraps()
 {
-    BYTE* chip = g_chip != nullptr ? (BYTE*)*g_chip : nullptr;
-    if (chip == nullptr || At<int>(g_manager, GameNumber) != 1) return;
-    BYTE* registers = At<BYTE*>(chip, ChipRegisters);
-    const WORD* palette = At<const WORD*>(chip, ChipPalette);
-    BYTE* video = At<BYTE*>(chip, ChipVideo);
+    if (At<int>(g_manager, GameNumber) != 1) return;
+    BYTE* registers = ChipMemory(ChipRegisters);
+    const WORD* palette = (const WORD*)ChipMemory(ChipPalette);
+    BYTE* video = ChipMemory(ChipVideo);
     if (registers == nullptr || palette == nullptr || video == nullptr || palette[ScrapGreen] != 0x03E0) return;
 
     // The level is layer 2, a map 64 tiles wide.
@@ -164,14 +478,13 @@ static void HideScraps()
 }
 
 // The Zero games cover the 8 columns at each side of the DS screen with six black sprites, three
-// down each side. The wide view draws them behind everything, so they only show past the end of a room.
+// down each side. The wide view leaves them out in a level. Other screens keep them, because what is under
+// them was never meant to be seen.
 typedef __int64 (*SpriteDrawFn)(void* sprite, void* draw);
 static SpriteDrawFn g_spriteDraw;
 static const int SpriteEntry = 168;
 static const int SpriteTable = 176;
 static const int SpriteCount = 128;
-static const int SpriteOrder = 132;
-static const int BehindAll = 7 << 19;    // the game goes up to 4 << 19 and a bit
 
 static bool CoverSprite(const WORD* entry)
 {
@@ -192,23 +505,18 @@ static __int64 SpriteDrawHook(void* sprite, void* draw)
         if (CoverSprite(table + i * 4) && table[i * 4 + 2] == entry[2]) covers++;
     }
     // Zero 2 sometimes lists them twice in one frame.
-    bool behind = covers >= 6;
+    bool leaveOut = covers >= 6 && g_level;
     static int lastGame;
-    static bool lastBehind;
-    if (game != lastGame || behind != lastBehind)
+    static bool lastLeftOut;
+    if (game != lastGame || leaveOut != lastLeftOut)
     {
         lastGame = game;
-        lastBehind = behind;
-        Log("Game %d: %d black sprites at the sides of the picture, %s", game, covers, behind ? "now behind everything" : "at least 6 expected, left alone");
+        lastLeftOut = leaveOut;
+        Log("Game %d: %d black sprites at the sides of the picture, %s", game, covers, leaveOut ? "left out" : covers >= 6 ? "kept because this is not a level" : "at least 6 expected, left alone");
     }
-    if (!behind) return g_spriteDraw(sprite, draw);
+    if (!leaveOut) return g_spriteDraw(sprite, draw);
     HideScraps();
-    int& order = At<int>(sprite, SpriteOrder);
-    int own = order;
-    order = BehindAll;
-    __int64 result = g_spriteDraw(sprite, draw);
-    order = own;
-    return result;
+    return 0;
 }
 
 // The Zero games drop a piece of a sprite once it starts past column 248, the right side of the original
@@ -219,9 +527,10 @@ static const int SpriteLimit = 0x171;
 static const int EdgeChecks[2] = { 14, 4 };
 static BYTE* g_edgeChecks[2][16];
 
-static bool FindEdgeChecks()
+// Goes through every "is it below this limit, or else jump past" in the game's code.
+template<class Look>
+static void EachCheck(int limit, Look look)
 {
-    int found[2] = {};
     IMAGE_NT_HEADERS* headers = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
     IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(headers);
     for (int i = 0; i < headers->FileHeader.NumberOfSections; i++, section++)
@@ -230,18 +539,27 @@ static bool FindEdgeChecks()
         if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE) || size < 32 || !ReadableImageRange(section->VirtualAddress, size)) continue;
         BYTE* start = g_base + section->VirtualAddress;
         BYTE* end = start + size - 8;
-        for (BYTE* at = start + 8; at < end && (at = (BYTE*)memchr(at, SpriteLimit & 0xFF, end - at)) != nullptr; at++)
+        for (BYTE* at = start + 8; at < end && (at = (BYTE*)memchr(at, limit & 0xFF, end - at)) != nullptr; at++)
         {
-            if (*(int*)at != SpriteLimit) continue;
-            // cmp eax or cmp ecx, after adding 120 or 128, then a jump past the piece.
+            if (*(int*)at != limit) continue;
+            // cmp eax or cmp ecx, then a jump past the piece.
             BYTE* before = at[-1] == 0x3D ? at - 1 : at[-2] == 0x81 && at[-1] == 0xF9 ? at - 2 : nullptr;
-            if (before == nullptr || (at[4] != 0x73 && (at[4] != 0x0F || at[5] != 0x83))) continue;
-            int turning = *(int*)(before - 4) == 128 ? 1 : 0;
-            if (!turning && before[-1] != 120) continue;
-            if (found[turning] < _countof(g_edgeChecks[0])) g_edgeChecks[turning][found[turning]] = at;
-            found[turning]++;
+            if (before != nullptr && (at[4] == 0x73 || (at[4] == 0x0F && at[5] == 0x83))) look(before, at);
         }
     }
+}
+
+static bool FindEdgeChecks()
+{
+    int found[2] = {};
+    EachCheck(SpriteLimit, [&found](BYTE* before, BYTE* at)
+    {
+        // The number added first is 120, or 128 for turning sprites.
+        int turning = *(int*)(before - 4) == 128 ? 1 : 0;
+        if (!turning && before[-1] != 120) return;
+        if (found[turning] < _countof(g_edgeChecks[0])) g_edgeChecks[turning][found[turning]] = at;
+        found[turning]++;
+    });
     Log("Right edge checks for sprites: %d plain and %d turning found, %d and %d expected", found[0], found[1], EdgeChecks[0], EdgeChecks[1]);
     return found[0] == EdgeChecks[0] && found[1] == EdgeChecks[1];
 }
@@ -283,6 +601,57 @@ static bool RestoreSpriteEdge(void*)
     return SetEdgeChecks(false);
 }
 
+// The same code drops a piece that starts below line 176 or is more than 48 lines above the screen. The full
+// view needs everything that touches the DS screen's 192 lines. Only 128 pieces fit in a frame, so the
+// other views keep the game's own numbers.
+struct LowCheck
+{
+    BYTE* add;
+    int* limit;
+    BYTE ownAdd;
+};
+static const int LowLimit = 0xE0;
+static const int LowChecks = 18;
+static const BYTE FullAdd = 64;
+static const int FullLimit = 256;
+static LowCheck g_lowChecks[LowChecks];
+static bool g_lowReady;
+
+static bool FindLowChecks()
+{
+    int found = 0;
+    EachCheck(LowLimit, [&found](BYTE* before, BYTE* at)
+    {
+        // lea with 48 or 64 added to the line, right before the compare.
+        if (before[-3] != 0x8D || before[-2] >> 6 != 1 || (before[-1] != 48 && before[-1] != 64)) return;
+        if (found < LowChecks) g_lowChecks[found] = { before - 1, (int*)at, before[-1] };
+        found++;
+    });
+    Log("Top and bottom checks for sprites: %d found, %d expected", found, LowChecks);
+    return found == LowChecks;
+}
+
+static void SetLowChecks(bool full)
+{
+    static LONG now;
+    if (!g_lowReady || InterlockedExchange(&now, full) == (LONG)full) return;
+    for (const LowCheck& check : g_lowChecks)
+    {
+        DWORD protection;
+        SIZE_T size = (BYTE*)(check.limit + 1) - check.add;
+        if (!VirtualProtect(check.add, size, PAGE_EXECUTE_READWRITE, &protection))
+        {
+            Log("Sprite check at +0x%llX could not be changed (Windows error %lu)", (unsigned long long)(check.add - g_base), GetLastError());
+            continue;
+        }
+        *check.add = full ? FullAdd : check.ownAdd;
+        *check.limit = full ? FullLimit : LowLimit;
+        VirtualProtect(check.add, size, protection, &protection);
+        FlushInstructionCache(GetCurrentProcess(), check.add, size);
+    }
+    Log("Sprites are now kept %s", full ? "on all 192 lines, for the full view" : "to the game's own lines, 16 to 175");
+}
+
 // Levels show or hide layers inside a box: clouds above a certain height, a boss's laser. A box over the
 // whole screen can only end at 255, one column short, and others stop at the sides of the original view,
 // 8 and 248. The wide view takes both out to its own sides.
@@ -296,6 +665,9 @@ static int SpriteBoxRight[2];
 // Each new edge has its own number, because the game compares its next box with the last one and has to
 // find what it left there.
 static const float BoxEdges[][2] = { { 255, 256 }, { 248, 257 }, { 8, -1 } };
+// The full view does the same with a box that stops at the top or bottom of the original view.
+static const float BoxTop[2] = { 16, -1 };
+static const float BoxBottom[2] = { 176, 193 };
 
 static void RestoreBoxes(void* owner, const int (&rights)[2])
 {
@@ -306,6 +678,10 @@ static void RestoreBoxes(void* owner, const int (&rights)[2])
         if (left == BoxEdges[2][1]) left = BoxEdges[2][0];
         if (right == BoxEdges[0][1]) right = BoxEdges[0][0];
         if (right == BoxEdges[1][1]) right = BoxEdges[1][0];
+        float& top = At<float>(owner, edge + 8);
+        float& bottom = At<float>(owner, edge + 16);
+        if (top == BoxTop[1]) top = BoxTop[0];
+        if (bottom == BoxBottom[1]) bottom = BoxBottom[0];
     }
 }
 
@@ -315,7 +691,14 @@ static void WidenBoxes(void* owner, const int (&rights)[2])
     {
         float& left = At<float>(owner, edge - 8);
         float& right = At<float>(owner, edge);
+        float& top = At<float>(owner, edge + 8);
+        float& bottom = At<float>(owner, edge + 16);
         if (left >= right) continue;
+        if (FullHeightZero() && top < bottom)
+        {
+            if (top == BoxTop[0]) top = BoxTop[1];
+            if (bottom == BoxBottom[0]) bottom = BoxBottom[1];
+        }
         if (left == BoxEdges[2][0]) left = BoxEdges[2][1];
         if (right == BoxEdges[0][0]) right = BoxEdges[0][1];
         if (right == BoxEdges[1][0]) right = BoxEdges[1][1];
@@ -1034,21 +1417,27 @@ static bool FindGameCode()
     if (!Found(PictureSize) && !Found(MenuDraw) && !Found(ApplyResolution)) return false;
     LogTargets(Targets, _countof(Targets));
 
-    g_zeroSize = (int*)AddressIn(PictureTable, 40, sizeof(OriginalZero));
+    g_zeroSize = (int*)AddressIn(PictureTable, 40, sizeof(ViewSizes[OriginalView]));
     bool table = g_zeroSize != nullptr && AddressIn(PictureTable, 52, sizeof(int)) == (BYTE*)(g_zeroSize + 1)
-        && memcmp(g_zeroSize, OriginalZero, sizeof(OriginalZero)) == 0;
+        && memcmp(g_zeroSize, ViewSizes[OriginalView], sizeof(ViewSizes[OriginalView])) == 0;
     if (g_zeroSize != nullptr && !table) Log("Zero picture size is %dx%d, 240x160 expected", g_zeroSize[0], g_zeroSize[1]);
     g_zeroCrop = (float*)AddressIn(PictureCrop, 33, 2 * sizeof(float));
-    bool crop = g_zeroCrop != nullptr && fabsf(g_zeroCrop[0] - OriginalCrop) < 0.001f && fabsf(g_zeroCrop[1] - 1.2f) < 0.001f;
+    bool crop = g_zeroCrop != nullptr && fabsf(g_zeroCrop[0] - ViewCrops[OriginalView][0]) < 0.001f && fabsf(g_zeroCrop[1] - ViewCrops[OriginalView][1]) < 0.001f;
     if (g_zeroCrop != nullptr && !crop) Log("Zero picture is drawn %.3f by %.3f times its box, 1.07 by 1.2 expected", g_zeroCrop[0], g_zeroCrop[1]);
     InstallFeature("Zero view", { Require(PictureTable), Require("a 240x160 entry", table), Require("a 1.07x1.2 crop", crop), Detour(PictureSize, &PictureSizeHook, &g_pictureSize),
         Detour(SpriteDraw, &SpriteDrawHook, &g_spriteDraw) });
     g_chip = (void**)AddressIn(ChipLookup, 3, sizeof(void*));
-    if (g_chip == nullptr) Log("DS memory not found: the green scrap in Mega Man Zero's first room stays");
+    if (g_chip == nullptr) Log("DS memory not found: the green scrap in Mega Man Zero's first room, magenta at the ends of some rooms and the wrong pictures behind some levels stay");
     InstallFeature("Level boxes", { Require("layer edges", Field(LayerBoxes, 0x44E, 0x100, 0x180, LayerBoxRight[0]) && Field(LayerBoxes, 0x47B, 0x100, 0x180, LayerBoxRight[1])),
         Require("sprite edges", Field(SpriteBoxes, 0x23A, 0x180, 0x200, SpriteBoxRight[0]) && Field(SpriteBoxes, 0x25A, 0x180, 0x200, SpriteBoxRight[1])),
         Detour(LayerBoxes, &LayerBoxesHook, &g_layerBoxes), Detour(SpriteBoxes, &SpriteBoxesHook, &g_spriteBoxes) });
     InstallFeature("Sprites at the right edge", { Require("all 18 checks", FindEdgeChecks()), NativeChange{ "column 256 as the limit", true, nullptr, &MoveSpriteEdge, &RestoreSpriteEdge } });
+    g_lowReady = FindLowChecks();
+    bool lines = InstallFeature("Screen lines", { Require("place and size of a line", Field(ScreenLines, 0x3F, 0x9000, 0xA000, LinesStart) && Field(ScreenLines, 0xE2, 0x1120, 0x1120, LineSize)),
+        Detour(ScreenLines, &ScreenLinesHook, &g_screenLines) });
+    bool layers = InstallFeature("Level layers", { Detour(LayerStep, &LayerStepHook, &g_layerStep), Detour(LayerFill, &LayerFillHook, &g_layerFill) });
+    g_fullReady = FindRooms() && g_lowReady && lines && layers;
+    Log(g_fullReady ? "The Full view is ready" : "The Full view is missing a part, so it shows the same as Wide");
     InstallFeature("DS screens", { Detour(ScreenLayout, &ScreenLayoutHook, &g_screenLayout) });
     g_renderer = (void**)AddressIn(Renderer, 3, sizeof(void*));
     InstallFeature("Menus", { Require("renderer", g_renderer != nullptr), Detour(MenuDraw, &MenuDrawHook, &g_menuDraw) });
@@ -1079,7 +1468,7 @@ static bool FindGameCode()
     return true;
 }
 
-// Ctrl+V swaps the Zero games between the wide and the original picture and saves the choice.
+// Ctrl+V takes the Zero games to the next view and saves the choice.
 static void CheckViewKey()
 {
     static bool wasDown;
@@ -1089,7 +1478,7 @@ static void CheckViewKey()
     bool pressed = down && !wasDown;
     wasDown = down;
     if (!pressed) return;
-    WritePrivateProfileStringA("Display", "ZeroView", g_wideZero ? "Original" : "Wide", g_iniPath);
+    WritePrivateProfileStringA("Display", "ZeroView", ViewNames[(g_zeroView + 1) % ViewCount], g_iniPath);
     Log("Ctrl+V pressed");
 }
 
@@ -1101,7 +1490,7 @@ static void CheckIni()
     bool first = saved.dwLowDateTime == 0 && saved.dwHighDateTime == 0;
     saved = info.ftLastWriteTime;
     if (first) return;
-    bool wide = g_wideZero;
+    int view = g_zeroView;
     ReadSettings();
-    if (wide != g_wideZero && g_manager != nullptr && g_pictureSize != nullptr) PictureSizeHook(g_manager);
+    if (view != g_zeroView && g_manager != nullptr && g_pictureSize != nullptr) PictureSizeHook(g_manager);
 }

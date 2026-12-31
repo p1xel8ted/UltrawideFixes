@@ -130,8 +130,9 @@ HELP = {
     "MegaManZeroZX": {
         "zeroview": (
             "View in Mega Man Zero 1 to 4",
-            "Wide reveals 8 extra pixels on each side. Original keeps the Game Boy Advance view.",
-            "Wide is 256x160 and Original is 240x160. "
+            "Wide reveals 8 extra pixels on each side. Full also reveals 16 above and below. "
+            "Original keeps the Game Boy Advance view.",
+            "Original is 240x160, Wide is 256x160 and Full is 256x192, drawn a little smaller to fit. "
             "Z Chaser keeps the original size to fit its frames. The ZX games are unaffected.", "Ctrl+V",
         ),
         "skipintro": SKIP_LOGOS,
