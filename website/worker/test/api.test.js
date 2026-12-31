@@ -12,6 +12,11 @@ const authorization = "Bearer " + moderator;
 const syncToken = crypto.randomUUID();
 const syncAuth = "Bearer " + syncToken;
 const voter = crypto.randomUUID();
+const signInConfig = {
+  clientId: "test-app", clientSecret: crypto.randomUUID(), encryptionKey: crypto.getRandomValues(Buffer.alloc(32)).toString("base64"),
+};
+const loginSettings = { GITHUB_LOGIN: JSON.stringify(signInConfig) };
+const grant = { code: "test-code", verifier: "a".repeat(64) };
 const migrations = new URL("../migrations/", import.meta.url);
 const migration = readdirSync(migrations).filter(file => file.endsWith(".sql")).sort()
   .map(file => readFileSync(new URL(file, migrations), "utf8")).join("\n");
@@ -23,11 +28,13 @@ const example = {
 async function setup(t, discordStatus, bindings = {}) {
   const messages = [];
   const challenges = [];
+  const github = { id: 54, login: "example", token: crypto.randomUUID(), lifetime: 7200, calls: 0 };
   const pages = { calls: 0, ids: ["LiveALive", "BeautifulMysticSurvivors", "SexyMysticSurvivors"] };
   const steam = { calls: [], games: [{ appid: 42, name: "A different title", playtime_forever: 123 }] };
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
-    modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js"]
+    modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js",
+      "src/account.js", "src/github-reactions.js"]
       .map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
@@ -37,6 +44,30 @@ async function setup(t, discordStatus, bindings = {}) {
       ...bindings,
     },
     async outboundService(request) {
+      if (request.url === "https://github.com/login/oauth/access_token") {
+        github.calls++;
+        assert.equal(request.method, "POST");
+        const form = new URLSearchParams(await request.text());
+        assert.equal(form.get("client_id"), signInConfig.clientId);
+        assert.equal(form.get("client_secret"), signInConfig.clientSecret);
+        assert.equal(form.get("redirect_uri"), site + "/");
+        if (form.get("code") !== grant.code || form.get("code_verifier") !== grant.verifier) {
+          return Response.json({ error: "bad_verification_code" });
+        }
+        return Response.json({ access_token: github.token, expires_in: github.lifetime });
+      }
+      if (request.url === "https://api.github.com/user") {
+        assert.equal(request.headers.get("Authorization"), "Bearer " + github.token);
+        return Response.json({ login: github.login, id: github.id, email: "private@example.org" });
+      }
+      if (request.url === site + "/UltrawideFixes/reaction-releases.json") {
+        assert.equal(request.headers.has("Authorization"), false);
+        return Response.json({ LiveALive: 123 });
+      }
+      if (request.url === "https://api.github.com/repos/p1xel8ted/UltrawideFixes/releases/123/reactions?per_page=100&page=1") {
+        assert.equal(request.headers.get("Authorization"), "Bearer " + github.token);
+        return Response.json([{ id: 17, content: "heart", user: { id: github.id } }]);
+      }
       if (request.url === site + "/UltrawideFixes/reaction-pages.json") {
         pages.calls++;
         return Response.json(pages.ids, { status: pages.status ?? 200 });
@@ -72,16 +103,16 @@ async function setup(t, discordStatus, bindings = {}) {
     assert.equal(response.status, expected, text);
     return JSON.parse(text);
   }
-  function submit(data = {}, status = 201) {
+  function submit(data = {}, status = 201, headers = {}) {
     const body = new FormData();
     for (const [name, value] of Object.entries({ ...example, ...data })) {
       if (value !== undefined) body.set(name, value);
     }
-    return call("/requests", { method: "POST", headers: { origin: site }, body }, status);
+    return call("/requests", { method: "POST", headers: { origin: site, ...headers }, body }, status);
   }
-  function vote(id, voted, user = voter, status = 200) {
+  function vote(id, voted, user = voter, status = 200, headers = {}) {
     return call(`/requests/${id}/vote`, {
-      method: "POST", headers: { "Content-Type": "application/json", origin: site },
+      method: "POST", headers: { "Content-Type": "application/json", origin: site, ...headers },
       body: JSON.stringify({ voted, voter: user, token: "vote" }),
     }, status);
   }
@@ -105,8 +136,120 @@ async function setup(t, discordStatus, bindings = {}) {
   }
   const syncSteam = (status = 200, auth = authorization) =>
     call("/admin/library/steam", { method: "POST", headers: { authorization: auth } }, status);
-  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam, react, pages, challenges };
+  function account(path = "", headers = {}, data, status = 200) {
+    return call("/account" + path, {
+      method: data ? "POST" : "GET", headers: { "Content-Type": "application/json", origin: site, ...headers },
+      body: JSON.stringify(data),
+    }, status);
+  }
+  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam, react, pages, challenges, github, account };
 }
+
+const bearer = ({ token }) => ({ authorization: "Bearer " + token });
+
+test("GitHub sign-in returns only a temporary site session and the visitor's own account", async (t) => {
+  const { account, db, github, mf } = await setup(t, null, loginSettings);
+  await account("/login", { origin: "https://other.example" }, grant, 403);
+  await account("/login", {}, { code: "a", verifier: "short" }, 400);
+  assert.equal(github.calls, 0);
+  await account("/login", {}, { ...grant, code: "unknown" }, 401);
+  await account("/login", {}, { ...grant, verifier: "b".repeat(64) }, 401);
+  const result = await account("/login", {}, grant);
+  const auth = bearer(result);
+  assert.deepEqual(result.account, { login: "example", saved: [], following: {}, votes: [], requests: [] });
+  assert.match(result.token, /^[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(result).includes(github.token), false);
+  assert.deepEqual(await account("", auth), { account: result.account });
+  const session = await db.prepare("SELECT *, expires - unixepoch() AS remaining FROM account_sessions").first();
+  assert.notEqual(session.digest, result.token);
+  assert.equal(Buffer.from(session.github).includes(github.token), false);
+  assert.ok(session.remaining <= github.lifetime && session.remaining > github.lifetime - 10);
+  await account("", {}, undefined, 401);
+  await account("", { ...auth, origin: "https://other.example" }, undefined, 403);
+  for (const path of ["/account", "/account/save", "/requests", "/requests/45/vote"]) {
+    const options = await mf.dispatchFetch(api + path, { method: "OPTIONS", headers: { origin: site } });
+    assert.match(options.headers.get("Access-Control-Allow-Headers"), /Authorization/);
+  }
+  await account("/logout", auth, {});
+  await account("", auth, undefined, 401);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM account_sessions").first("n"), 0);
+  github.lifetime = 86400;
+  const later = bearer(await account("/login", {}, grant));
+  assert.ok(await db.prepare("SELECT expires - unixepoch() AS n FROM account_sessions").first("n") <= 28800);
+  await db.prepare("UPDATE account_sessions SET expires = 0").run();
+  await account("", later, undefined, 401);
+});
+
+test("GitHub sign-in is optional when the Worker has no app settings", async (t) => {
+  const { account, github, submit } = await setup(t);
+  await account("/login", {}, grant, 503);
+  assert.equal(github.calls, 0);
+  assert.equal((await submit()).status, "Pending");
+});
+
+test("signed-in reactions use the server-side GitHub session until sign-out", async (t) => {
+  const { account } = await setup(t, null, loginSettings);
+  const auth = bearer(await account("/login", {}, grant));
+  const path = "/reactions/LiveALive";
+  assert.deepEqual(await account(path, auth), { counts: { heart: 1 }, selected: ["heart"] });
+  await account("/logout", auth, {});
+  await account(path, auth, undefined, 401);
+});
+
+test("account saves and follows sync across devices and renames while other users stay separate", async (t) => {
+  const { account, github } = await setup(t, null, loginSettings);
+  const first = bearer(await account("/login", {}, grant));
+  const page = "LiveALive";
+  const updated = "2026-12-31T01:22:33Z";
+  const active = { page, active: true };
+  await account("/save", first, { ...active, page: "NotListed" }, 404);
+  await account("/save", first, { ...active, active: 1 }, 400);
+  await account("/follow", first, { ...active, updated: "2026-02-30T00:00:00Z" }, 400);
+  for (let i = 0; i < 2; i++) await account("/save", first, active);
+  await account("/follow", first, { ...active, updated });
+  github.login = "renamed";
+  const second = await account("/login", {}, grant);
+  assert.deepEqual(second.account.saved, [page]);
+  assert.deepEqual(second.account.following, { [page]: updated });
+  assert.equal(second.account.login, github.login);
+  github.id++;
+  const unrelated = await account("/login", {}, grant);
+  assert.deepEqual(unrelated.account.saved, []);
+  assert.deepEqual(unrelated.account.following, {});
+  const next = "2027-01-01T00:00:00.001Z";
+  await account("/follow", bearer(second), { ...active, updated: next });
+  await account("/save", bearer(second), { page, active: false });
+  assert.deepEqual((await account("", first)).account.following, { [page]: next });
+  assert.deepEqual((await account("", first)).account.saved, []);
+  await account("/follow", first, { page, active: false });
+  assert.deepEqual((await account("", bearer(second))).account.following, {});
+});
+
+test("account request tracking is private and votes count once across browsers", async (t) => {
+  const { github, account, submit, vote, moderate, call, challenges } = await setup(t, null, loginSettings);
+  const first = bearer(await account("/login", {}, grant));
+  const second = bearer(await account("/login", {}, grant));
+  await submit({ token: "invalid" }, 403, first);
+  const { id } = await submit({}, 201, first);
+  assert.deepEqual((await account("", second)).account.requests, [{ id, name: example.name, status: "Pending" }]);
+  assert.deepEqual((await call("/requests")).requests, []);
+  github.id++;
+  const other = await account("/login", {}, grant);
+  assert.deepEqual(other.account.requests, []);
+  assert.deepEqual(other.account.votes, []);
+  await moderate(id, { status: "Requested" });
+  assert.equal((await vote(id, true, crypto.randomUUID(), 200, second)).votes, 1);
+  assert.deepEqual((await account("", second)).account.votes, [id]);
+  assert.deepEqual((await account("", first)).account.requests, [{ id, name: example.name, status: "Requested" }]);
+  assert.equal((await vote(id, false, crypto.randomUUID(), 200, first)).votes, 0);
+  assert.deepEqual((await account("", second)).account.votes, []);
+  assert.equal((await vote(id, true)).votes, 1);
+  assert.deepEqual((await account("", first)).account.votes, []);
+  assert.deepEqual((await call("/requests")).requests, [{ id, name: example.name, status: "Requested", votes: 1 }]);
+  await account("/logout", first, {});
+  await vote(id, true, voter, 401, first);
+  assert.deepEqual(challenges, ["invalid", "request", "vote", "vote", "vote"]);
+});
 
 test("game reactions count each browser once per emoji and expose only totals", async (t) => {
   const { call, db, react, pages, messages, challenges } = await setup(t, 200);
@@ -141,6 +284,22 @@ test("two games sharing a GitHub release have independent reactions", async (t) 
   assert.deepEqual(await call("/reactions/BeautifulMysticSurvivors"), { counts: { heart: 1 } });
   assert.equal(await db.prepare("SELECT count(DISTINCT voter) AS n FROM reactions").first("n"), 2);
   await react("xMysticSurvivors", {}, 404);
+});
+
+test("card totals return only positive on-site counts, grouped by game page", async (t) => {
+  const { call, react } = await setup(t);
+  const totals = () => call("/reactions", { headers: { origin: site } });
+  assert.deepEqual(await totals(), { games: {} });
+  await react("LiveALive");
+  await react("LiveALive", { active: false });
+  await react("BeautifulMysticSurvivors", { reaction: "heart" });
+  await react("BeautifulMysticSurvivors", { reaction: "rocket" });
+  await react("BeautifulMysticSurvivors", { reaction: "heart", voter: crypto.randomUUID() });
+  await react("SexyMysticSurvivors");
+  assert.deepEqual(await totals(), { games: {
+    BeautifulMysticSurvivors: { heart: 2, rocket: 1 },
+    SexyMysticSurvivors: { "+1": 1 },
+  } });
 });
 
 test("game reactions require the site origin and a valid page, browser, emoji and state", async (t) => {

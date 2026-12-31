@@ -44,7 +44,11 @@ def configure_requests(page):
         raise ValueError("Set REQUESTS_API to the Worker origin")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{10,100}", key):
         raise ValueError("Set TURNSTILE_SITE_KEY to the public widget key")
-    return page.replace('id="requestPanel"', f'id="requestPanel" data-api="{api}" data-sitekey="{key}"')
+    client = os.getenv("UW_LOGIN_CLIENT_ID", "")
+    if client and not re.fullmatch(r"[A-Za-z0-9_-]{10,100}", client):
+        raise ValueError("Set UW_LOGIN_CLIENT_ID to the public GitHub App client ID")
+    login = f' data-client="{client}"' if client else ""
+    return page.replace('id="requestPanel"', f'id="requestPanel" data-api="{api}" data-sitekey="{key}"{login}')
 
 
 def catalog_text(games):
@@ -193,6 +197,11 @@ def has_steam_hero(app_id):
     return True
 
 
+def github_reactions(row):
+    counts = row.get("reactions") or {}
+    return {key: counts[key] for key in REACTIONS if counts.get(key, 0) > 0}
+
+
 def build_catalog(games, rows, history=None):
     validate(games)
     by_tag = public_releases(rows)
@@ -216,7 +225,7 @@ def build_catalog(games, rows, history=None):
         steam = f"{STEAM}{g['steam']}/" if "steam" in g else ""
         retired = g.get("retired")
         artwork = g.get("artwork", True)
-        result.append(dict(
+        entry = dict(
             name=g["name"], tag=tag, page=g.get("page", tag), engine=g["engine"], loader=g["loader"],
             downloads=total_downloads(assets, record),
             approximate=record.get("approximate", False),
@@ -224,7 +233,11 @@ def build_catalog(games, rows, history=None):
             cover=g.get("cover", steam + "header.jpg" if steam else "") if artwork else "",
             hero=steam_hero_url(g["steam"]) if artwork and g.get("hero") else "",
             retired=bool(retired),
-        ))
+        )
+        reactions = github_reactions(row)
+        if reactions:
+            entry["reactions"] = reactions
+        result.append(entry)
     return result
 
 
@@ -249,15 +262,15 @@ def write_game_pages(output, games, rows):
                     filename = asset["name"]
                     url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{quote(filename, safe='')}"
                     files.append(dict(name=filename, url=url))
-        counts = row.get("reactions") or {}
-        reactions = {key: counts[key] for key in REACTIONS if counts.get(key, 0) > 0}
-        detail = dict(notes=notes, files=files, reactions=reactions,
+        detail = dict(notes=notes, files=files, reactions=github_reactions(row),
                       external=game.get("external", ""), retired=game.get("retired", ""))
         data = json.dumps(detail, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         (folder / f"{page}.js").write_text(f"document.currentScript.release = {data};\n", encoding="utf-8")
     # The Worker checks new reactions against the published games, including shared-tag aliases.
     pages = [game.get("page", game["tag"]) for game in games]
     (output / "reaction-pages.json").write_text(json.dumps(pages) + "\n", encoding="utf-8")
+    releases_by_page = {g.get("page", g["tag"]): by_tag[g["tag"]]["id"] for g in games}
+    (output / "reaction-releases.json").write_text(json.dumps(releases_by_page) + "\n", encoding="utf-8")
 
 
 def sync_release(games, rows, run, *, name=None, engine=None, loader=None, steam=None, cover=None):

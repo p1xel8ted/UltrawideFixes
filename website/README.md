@@ -75,14 +75,30 @@ hours and can be triggered with `gh workflow run collection.yml --ref main`.
 
 ### Reactions
 
-The buttons add the GitHub release counts at build time to the current site
-counts from the [Worker](worker/README.md#game-reactions). Hover or focus a
-button to see the breakdown. Reactions on both platforms count twice. Extra
-emoji used only on GitHub link to the release. The build writes the public page IDs
-to `reaction-pages.json` so the Worker can check them before saving a reaction.
-Visitors can toggle each emoji once per browser per game without signing in.
-Clearing site data loses the local selection. A local file preview or a build
-without the Worker settings shows only GitHub reactions.
+Library cards show nonzero reaction totals below the date. One request for
+the whole library adds on-site totals to the GitHub counts from the Pages build.
+Open a game to react or focus a button to see the breakdown. Signed-in game
+pages read the current GitHub counts and update the corresponding card.
+
+Guests can toggle each emoji once per browser per game. Clearing site data
+loses the local selection. While signed in, the same buttons add or remove
+**public GitHub reactions under the visitor’s username**. One tap writes to
+one service only. Guest reactions stay separate from signed-in reactions.
+A local file preview without the Worker shows the GitHub counts only.
+
+### Optional sign-in
+
+The [GitHub App](https://github.com/apps/p1xel8ted-ultrawide-collection)
+provides identity for saved games, follows, request tracking and votes.
+The account button opens the sign-in notice or the signed-in account panel.
+Followed games show an update there when a newer package is published.
+Opening that game marks the update as seen. The panel also shows the status
+of requests submitted while signed in, including pending requests.
+
+Guest saves and votes stay in the browser. They reappear on sign-out.
+The sign-in session lasts for the current tab, up to eight hours. Account saves
+and follows persist across sessions. See [Worker setup](worker/README.md#github-sign-in)
+for the callback and credentials.
 
 ### Game requests
 
