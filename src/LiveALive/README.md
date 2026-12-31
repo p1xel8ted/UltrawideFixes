@@ -23,10 +23,13 @@ Press F5 in the game to open the fix's settings. Changes save to the INI. The st
 | Ctrl+Plus / Ctrl+Minus | FOVMultiplier | Free-roam and main battle field of view in 0.05 steps from 0.50 to 2.00 |
 | Ctrl+0 | FOVMultiplier | Restore the game's field of view at 1.00 |
 | Ctrl+O | DisableDepthOfField | Toggle depth of field. 0 keeps the game's effect and 1 disables it |
+| Grave accent (the key below Esc on a US keyboard) | EnableConsole | Open the Unreal console, expand it or close it. Changing this setting requires a restart |
+
+The console and both post-processing overrides default to on. In F5, **Remove coloured outlines** (`DisableChromaticAberration`) removes colour fringing and **Remove dark corners** (`DisableVignette`) removes the vignette. Turn either off to restore the game's effect immediately. The game determines which console commands are available.
 
 The shortcuts save to the INI. You can also edit these settings while playing. The number pad works for Plus, Minus and 0.
 
-The HUD, fighter selection and tutorial prompts default to 16:9. Auto uses the available width. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. Menu backdrops fill the screen.
+The HUD, fighter selection and tutorial prompts default to 16:9. Auto uses the available width. F5 lists only the widths that fit the current window. If you shrink the window below a saved width, the game uses the full width until your choice fits again. The shortcuts cycle through Auto, 16:9, 21:9 and 32:9, skipping widths that would look the same or exceed the window. Menu backdrops fill the screen.
 
 The same FOV setting applies while the field camera follows the player and during normal battle turns. The game keeps its own field of view for event cameras, scripted attacks and the main menu. The multiplier resumes when the gameplay camera returns.
 

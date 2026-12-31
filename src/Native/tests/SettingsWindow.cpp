@@ -44,6 +44,7 @@ int main(int argc, char** argv)
     Surface surface;
     Window window;
     int width = atoi(argv[2]), height = atoi(argv[3]);
+    const SIZE client{width, height};
     float scale = float(atof(argv[4]));
     const bool mvci = argc > 5 && !strcmp(argv[5], "mvci");
     const bool layouts = argc > 5 && !strcmp(argv[5], "layouts");
@@ -62,6 +63,7 @@ int main(int argc, char** argv)
     SetWindowLongPtrW(window.handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&surface));
     Model model(L".\\preview.ini", Settings);
     Panel panel(model, scale);
+    panel.client = client;
     auto& io = GetIO();
     ImVec2 mouse{-FLT_MAX, -FLT_MAX};
     auto frame = [&] {
@@ -197,6 +199,27 @@ int main(int argc, char** argv)
         snapshot(surface, "auto.bmp");
         model.reset();
         assert(!strcmp(f.value, "16:9"));
+        if (f.spec.kind == Kind::Width)
+        {
+            // End selects the widest visible choice, even when the saved one is wider.
+            const struct { SIZE client; const char* widest; } cases[] = {
+                {{3200, 600}, "32:9"}, {{1280, 800}, "Auto"}, {{3440, 1440}, "21:9"}
+            };
+            for (const auto& [size, widest] : cases)
+            {
+                std::string saved = f.value;
+                panel.client = size;
+                frame();
+                assert(saved == f.value);
+                key(ImGuiKey_Enter);
+                key(ImGuiKey_End);
+                key(ImGuiKey_Enter);
+                assert(!strcmp(f.value, widest));
+            }
+            panel.client = client;
+            model.reset();
+            puts("Client width filtering and keyboard selection passed");
+        }
         for (float dpi : {1.f, 1.5f, 2.f, 1.f})
         {
             PanelSize resized(1920, 1080, dpi);

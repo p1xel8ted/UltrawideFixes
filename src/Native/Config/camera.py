@@ -38,6 +38,10 @@ HELP = {
         "hudaspect": hud("Affects the field icons and battle panels.", "Ctrl+U"),
         "uiaspect": prompts("Applies to Present Day fighter selection and tutorials.", "Ctrl+I"),
         "skipintro": startup("all four logos, including Square Enix", "The autosave prompt still appears."),
+        "enableconsole": console(
+            "Use the grave accent key (`) without Shift. On a US keyboard it sits below Esc. "
+            "Press it again to expand the console, then again to close it."
+        ),
         "fovmultiplier": camera(
             "Applies during free roam and normal battle turns. Very wide views can reveal the edges of scenery."
         ),
@@ -46,6 +50,8 @@ HELP = {
             "Removes the blur in front of and behind the subject. Turn off to let the game decide what stays in focus.",
             "Controls depth of field.", "Ctrl+O",
         ),
+        "disablechromaticaberration": FRINGE,
+        "disablevignette": VIGNETTE,
     },
     "KyotoXanadu": {
         "hudaspect": hud(

@@ -9,12 +9,14 @@ static std::atomic<bool> disableDepthOfField{false};
 static wchar_t ini[MAX_PATH]{};
 static constexpr wchar_t displaySection[] = L"01. Display";
 static constexpr wchar_t cameraSection[] = L"03. Camera";
+static constexpr wchar_t effectsSection[] = L"04. Post-Processing";
 static constexpr const wchar_t* aspects[] = { L"Auto", L"16:9", L"21:9", L"32:9" };
 static constexpr int units[] = { 0, 1920, 2520, 3840 };
 
 struct Settings
 {
     int hud = 1, ui = 1, fov = 100;
+    bool removeFringe = true, removeVignette = true;
 
     static int ReadAspect(const wchar_t* key)
     {
@@ -37,6 +39,8 @@ struct Settings
         double value = wcstod(text, &end);
         int percent = !*end && value >= .5 && value <= 2 ? int(value * 100 + .5) : 100;
         int h = ReadAspect(L"HUDAspect"), u = ReadAspect(L"UIAspect");
+        removeFringe = GetPrivateProfileIntW(effectsSection, L"DisableChromaticAberration", 1, ini) != 0;
+        removeVignette = GetPrivateProfileIntW(effectsSection, L"DisableVignette", 1, ini) != 0;
         bool disabled = GetPrivateProfileIntW(cameraSection, L"DisableDepthOfField", 0, ini) == 1;
         if (force || disabled != disableDepthOfField.load())
         {

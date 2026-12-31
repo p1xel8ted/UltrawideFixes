@@ -11,6 +11,7 @@ namespace NativeConfig
     struct Panel
     {
         Model& model;
+        SIZE client{};
         float unit;
         ImFont* bold = nullptr;
         bool confirming = false;
@@ -112,6 +113,7 @@ namespace NativeConfig
             {
                 for (auto& option : field.choices)
                 {
+                    if (!field.offers(option.c_str(), client)) continue;
                     bool selected = !_stricmp(field.value, option.c_str());
                     if (Selectable(option.c_str(), selected))
                     {
@@ -145,6 +147,7 @@ namespace NativeConfig
                 if (*s.detail) TextWrapped("%s", s.detail);
                 if (*s.shortcut) TextWrapped("Shortcut: %s", s.shortcut);
                 if (s.kind == Kind::Aspect) TextWrapped("Custom ratio: width:height, e.g. 24:10.");
+                if (s.kind == Kind::Width) TextWrapped("Wider settings stay saved and apply again when they fit.");
                 if (s.kind == Kind::Text) TextColored(muted, "Press Enter to save.");
                 PopFont();
                 EndTooltip();
@@ -194,7 +197,9 @@ namespace NativeConfig
                 TextColored(warning, "Experimental");
                 SameLine();
             }
-            if (field.pending) TextColored(warning, "Restart to apply");
+            if (s.kind == Kind::Width && !field.offers(field.value, client))
+                TextColored(warning, "Using full width until this fits");
+            else if (field.pending) TextColored(warning, "Restart to apply");
             else if (!s.live) TextColored(warning, "Applies on restart");
             else TextColored(accent, required ? "Applies when enabled" : "Applies immediately");
             if (required)

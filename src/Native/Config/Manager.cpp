@@ -150,10 +150,12 @@ namespace NativeConfig
         }
     };
 
-    static bool bounds(HWND owner, RECT& r)
+    static bool bounds(HWND owner, RECT& r, SIZE& client)
     {
         if (!NativeDisplay::gameWindow(owner, nullptr) || IsIconic(owner) || !GetClientRect(owner, &r))
             return false;
+        // A game spanning monitors can be wider than the visible area used to place F5.
+        client = {r.right, r.bottom};
         MapWindowPoints(owner, nullptr, reinterpret_cast<POINT*>(&r), 2);
         MONITORINFO info{sizeof(info)};
         return GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &info) &&
@@ -175,7 +177,8 @@ namespace NativeConfig
     static bool Show(HMODULE module, HWND owner, const Model& startup)
     {
         RECT rect{};
-        if (!bounds(owner, rect) || GetForegroundWindow() != owner) return true;
+        SIZE client{};
+        if (!bounds(owner, rect, client) || GetForegroundWindow() != owner) return true;
         // Discard unfinished edits on close, but compare saved values with this launch.
         Model model = startup;
         model.refresh(true);
@@ -187,6 +190,7 @@ namespace NativeConfig
         HWND hwnd = window.handle;
         if (!surface.init(hwnd)) return false;
         Panel panel(model, scale);
+        panel.client = client;
         surface.grip = int(73 * scale);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&surface));
         // Measure actual wrapped text at this DPI before showing the window.
@@ -211,7 +215,7 @@ namespace NativeConfig
             }
             if (surface.closing || GetForegroundWindow() != hwnd || !IsWindow(hwnd)) break;
             RECT next{};
-            if (!bounds(owner, next)) break;
+            if (!bounds(owner, next, panel.client)) break;
             PanelSize fit(next.right-next.left, next.bottom-next.top, ImGui_ImplWin32_GetDpiScaleForHwnd(owner));
             if (!EqualRect(&next, &rect) || fit.scale != panel.unit)
             {

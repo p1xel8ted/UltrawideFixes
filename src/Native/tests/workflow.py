@@ -117,6 +117,8 @@ def exercise(fixture, packager):
     check_settings(SRC / "MVCI", 64, (("1920", "1080", "1", "mvci"), ("1280", "720", "1.5", "mvci")))
     check_settings(SRC / "MarvelsMidnightSuns", 64, (("5120", "1440", "2", "layouts"),
                                                   ("3200", "600", "1.25", "layouts")))
+    check_settings(SRC / "LiveALive", 64, (("3440", "1440", "1", "layouts"),
+                                          ("3200", "600", "1.25", "layouts")))
     guarded_mvci(fixture.base)
     root = fixture.base / "scratch src"
     for folder in ("Native", "_Template", "Shared", "MVCI/minhook"):

@@ -30,6 +30,31 @@ int main()
         {}
     };
     Model m(path, sample);
+    assert(m.fields[1].offers("16:9", {1280, 800}) && m.fields[3].offers("B", {}));
+    const Setting widths[] = {
+        {"Display", "HUDAspect", "HUD width", "16:9", Kind::Width, 0, 1, "Auto|16:9|21:9|32:9", true, ""},
+        {}
+    };
+    Model layout(path, widths);
+    auto& hud = layout.fields[0];
+    auto available = [&](LONG w, LONG h) {
+        std::string result;
+        for (auto& option : hud.choices)
+            if (hud.offers(option.c_str(), {w, h})) result += (result.empty() ? "" : "|") + option;
+        return result;
+    };
+    assert(available(0, 0) == "Auto");
+    assert(available(1280, 800) == "Auto");
+    assert(available(1920, 1080) == "Auto|16:9");
+    assert(available(2520, 1080) == "Auto|16:9|21:9");
+    assert(available(3440, 1440) == "Auto|16:9|21:9");
+    assert(available(3840, 1080) == "Auto|16:9|21:9|32:9");
+    assert(layout.save(hud, "32:9") && !layout.save(hud, "48:9"));
+    assert(!hud.offers(hud.value, {3839, 1080}));
+    layout.refresh(true);
+    assert(!strcmp(hud.value, "32:9") && hud.offers(hud.value, {3200, 600}));
+    layout.reset();
+    assert(!strcmp(hud.value, "16:9"));
     assert(!m.save(m.fields[1], "16:0") && m.error);
     assert(!m.save(m.fields[2], "nan") && !m.save(m.fields[2], "2.1"));
     assert(!m.save(m.fields[3], "A|B"));

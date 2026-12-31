@@ -43,7 +43,7 @@ LIVE = {
     "Kena": CAMERA,
     "KyotoXanadu": CAMERA,
     "Lion": WALK,
-    "LiveALive": CAMERA | {"disabledepthoffield"},
+    "LiveALive": CAMERA | {"disabledepthoffield", "disablechromaticaberration", "disablevignette"},
     "MVCI": WALK,
     "MarvelsMidnightSuns": CAMERA | {"removecutscenebars", "disablechromaticaberration", "disablevignette"},
     "MegaManZeroZX": {"zeroview"},
@@ -58,6 +58,8 @@ PRESETS = {
     "KyotoXanadu": "Auto|16:9|21:9|21.5:9|24:10|32:10|32:9|48:9",
     "LiveALive": RATIOS, "MarvelsMidnightSuns": RATIOS,
 }
+# Opt in only for fixed ratios that use the full client until a saved width fits again.
+FIT_WIDTHS = {"LiveALive"}
 # Require an earlier checkbox in the same section. The panel never writes a
 # different value to an inactive setting.
 REQUIRES = {
@@ -234,6 +236,8 @@ def controls(game, text):
             raise ValueError(f"[{section}] {key} has {error}") from error
         if name in WIDTHS and value != "16:9":
             raise ValueError(f"[{section}] {key} must default to 16:9. Auto uses the full window.")
+        if game in FIT_WIDTHS and name in WIDTHS and kind == "Choice":
+            kind = "Width"
         label, hint, detail, shortcut = describe(game, key, current)
         parent = current.get("@requires", REQUIRES.get(game, {}).get(name))
         dependency = -1

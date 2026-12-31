@@ -31,8 +31,9 @@ static Target depthOfField = { "depth of field pass",
     "48 8B 03 F7 40 28 00 40 00 00 74 ? 85 FF 7E ? 0F 57 C0 0F 2F 83 ? ? ? ? 73 ? 0F 2F 83 ? ? ? ? 73 ? B0 01" };
 static Target setPivot = { "widget pivot", "40 53 48 83 EC 50 48 89 54 24 60 48 89 91 AC 00 00 00" };
 static Target setClipping = { "widget clipping", "48 89 5C 24 08 57 48 83 EC 30 0F B6 FA 88 91 C2 00 00 00" };
-static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate, &fieldMode, &followActor, &visibility, &inViewport, &setPivot, &setClipping, &depthOfField };
 #include "Controls.h"
+#include "PostProcessing.h"
+static const std::initializer_list<Target*> Targets = { &projection, &bounds, &matrix, &mode, &scene, &logo, &world, &pool, &events, &cameraManager, &viewTargets, &layer, &rootWidget, &content, &setWidth, &objects, &childAt, &translate, &fieldMode, &followActor, &visibility, &inViewport, &setPivot, &setClipping, &depthOfField, &PostProcessing::finish, &PostProcessing::player };
 static bool (*useDepthOfField)(const void*);
 static bool ShouldUseDepthOfField(const void* view)
 {
@@ -202,6 +203,7 @@ static void MoveFieldIcons(BYTE* field, int width)
 }
 
 #include "Arena.h"
+#include "Console.h"
 #include "Backdrops.h"
 
 static void Event(BYTE* obj, BYTE* fn, void* args)
@@ -384,6 +386,7 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, ProjectionData* dat
     }
     if (caller == scene.at)
     {
+        Console::Ensure();
         available = min(5760, max(1920, int(1080.f * full.right / full.bottom + .5f)));
         BYTE* context = *reinterpret_cast<BYTE**>(currentWorld);
         BYTE* manager = context && Found(cameraManager) && Found(viewTargets) ?
@@ -544,12 +547,14 @@ static void InstallGameFeatures(HMODULE module)
         else Log("Startup logo events unavailable. Keeping the normal opening.");
     }
     InstallFeature("Depth of field", { Detour(depthOfField, &ShouldUseDepthOfField, &useDepthOfField) });
+    PostProcessing::Install();
     const bool widgets = InstallFeature("Widget events", {
         Require("name table", names && names == AddressIn(pool, 12, 16)),
         Detour(events, &Event, &processEvent) });
-    InstallFeature("Camera", { Require(bounds), Require(matrix), Require(scene),
+    const bool camera = InstallFeature("Camera", { Require(bounds), Require(matrix), Require(scene),
         Require("world and widget events", currentWorld && widgets),
         Require("projection layout", Found(projection) && projection.at + 0x55 == bounds.at && projection.at + 0x260 == matrix.at),
         Detour(projection, &Calculate, &calculate) });
     InstallFeature("Borderless", { Detour(mode, &SetMode, &setMode) });
+    Console::Install(GetPrivateProfileIntW(L"02. General", L"EnableConsole", 1, ini) != 0, widgets && camera);
 }

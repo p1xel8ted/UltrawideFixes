@@ -11,7 +11,7 @@
 
 namespace NativeConfig
 {
-    enum class Kind { Boolean, Integer, Decimal, Choice, Aspect, Text };
+    enum class Kind { Boolean, Integer, Decimal, Choice, Aspect, Text, Width };
 
     struct Setting
     {
@@ -100,6 +100,17 @@ namespace NativeConfig
                 if (end == std::string::npos) break;
                 list.erase(0, end + 1);
             }
+        }
+
+        // Never remove a saved ratio from the model or the INI on resize.
+        bool offers(const char* option, SIZE client) const
+        {
+            if (spec.kind != Kind::Width || !_stricmp(option, "Auto")) return true;
+            char* end;
+            const double w = strtod(option, &end);
+            if (*end != ':' || !(w > 0)) return false;
+            const double h = strtod(end + 1, &end);
+            return !*end && h > 0 && client.cx > 0 && client.cy > 0 && w * client.cy <= h * client.cx;
         }
 
         void read(const wchar_t* file, bool startup = false)
