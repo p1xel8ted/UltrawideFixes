@@ -36,7 +36,7 @@ static int RateSetting(const char* text)
 static void ReadSettings()
 {
     char enabled[16], fps[32], vsync[16];
-    GetPrivateProfileStringA("Experimental","VisualInterpolation","0",enabled,sizeof enabled,walkIni);
+    GetPrivateProfileStringA("Experimental","VisualInterpolation","1",enabled,sizeof enabled,walkIni);
     // Read existing Training-only INIs until the player saves the new controls.
     char oldFPS[32], oldSync[16];
     GetPrivateProfileStringA("Experimental","TrainingFPS","Unlimited",oldFPS,sizeof oldFPS,walkIni);

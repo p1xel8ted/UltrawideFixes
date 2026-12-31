@@ -253,6 +253,11 @@ static void CheckInterpolationSettings()
         Interpolation::ReadSettings();
         assert(Interpolation::request.load() == expected);
     };
+    Interpolation::ReadSettings();
+    assert(Interpolation::request.load() == 0); // No keys. Unlimited, with VSync off.
+    check(nullptr, "120", "0", 120);
+    check("0", "Unlimited", "0", -1);
+    check("invalid", "120", "0", -1);
     check("1", "120", "0", 120);
     check("1", "Unlimited", "1", 1024);
     check("1", "144", "2", -1);
@@ -260,12 +265,14 @@ static void CheckInterpolationSettings()
     check("0", "120", "1", -1);
     assert(WritePrivateProfileStringA("Experimental", "BattleFPS", "144", walkIni));
     assert(WritePrivateProfileStringA("Experimental", "BattleVSync", "1", walkIni));
+    check(nullptr, "120", "0", 1168);
+    check("0", "120", "0", -1);
     check("1", "120", "0", 1168);
     assert(WritePrivateProfileStringA("Experimental", "BattleFPS", "60", walkIni));
     check("1", "120", "0", -1);
     if (!DeleteFileA(walkIni)) exit(1);
     walkIni[0] = 0;
-    puts("Interpolation: live FPS settings, VSync and invalid input passed");
+    puts("Interpolation: on by default, saved off, live FPS settings, VSync and invalid input passed");
 }
 
 static void CheckStandby(BYTE* flow, BYTE* battle, BYTE* settings)

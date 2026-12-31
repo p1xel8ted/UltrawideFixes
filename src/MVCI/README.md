@@ -48,9 +48,10 @@ limit separately.
 
 ## Experimental visual interpolation
 
-Turn on **Smooth motion in local fights** in the F5 panel or set
-`VisualInterpolation=1` under `[Experimental]`. It applies during offline
-Versus (two players or CPU), Arcade and Training with Fight Request off.
+**Smooth motion in local fights** is on by default. Use F5 to change it
+or set `VisualInterpolation=0` under `[Experimental]` to turn it off.
+It applies in offline Versus (two players or CPU), Arcade and Training
+with Fight Request off.
 Online play, spectators, replays, pending invitations and other modes keep
 the game's timing. Turn interpolation off to restore the game's frame
 limit and VSync during a fight.
