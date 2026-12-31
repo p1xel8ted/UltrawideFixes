@@ -182,7 +182,7 @@ HUDAspect=16:9
                 expected = special.get(game, "Menu width") if key == "uiaspect" else labels.get(key)
                 if expected:
                     self.assertEqual(label, expected, (game, key))
-                    # MVCI's VSync belongs to its experimental smoothing control.
+                    # Fighting games keep VSync with their experimental smoothing control.
                     if control.parent < 0:
                         self.assertEqual(control.heading, shared.setdefault((label, "heading"), control.heading), (game, key))
                     if key in schema.WIDTHS | {"vsync", "battlevsync", "enableconsole", "fovmultiplier"}:
@@ -229,6 +229,9 @@ HUDAspect=16:9
             self.assertNotIn(f'"{key}"', "\n".join(mvci))
         for key, index in [("WalkAreaPercent", 4), ("BattleFPS", 6), ("BattleVSync", 6)]:
             self.assertTrue(next(row for row in mvci if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'))
+        lion = schema.generate(SRC / "Lion").splitlines()
+        for key, index in [("WalkAreaPercent", 0), ("BattleFPS", 2), ("BattleVSync", 2)]:
+            self.assertTrue(next(row for row in lion if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'), key)
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
         self.assertNotIn("offline", midnight_suns.lower())
         self.assertIn('"Right Ctrl+U"', midnight_suns)

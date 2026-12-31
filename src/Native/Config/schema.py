@@ -66,7 +66,7 @@ REQUIRES = {
     "9thDawnII": {"nativescale": "Enabled", "centredhud": "Enabled"},
     **{game: {"walkareapercent": "WideWalkArea"} for game in fighters.HELP},
 }
-for game in ("GranblueFantasyVersusRising", "MVCI"):
+for game in ("GranblueFantasyVersusRising", "Lion", "MVCI"):
     REQUIRES[game].update(battlefps="VisualInterpolation", battlevsync="VisualInterpolation")
 
 

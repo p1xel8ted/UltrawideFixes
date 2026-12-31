@@ -23,7 +23,7 @@ The stage walls stay in place. At 16:9 or narrower the game keeps its original s
 
 The fix checks for disconnected tournament mode, disabled online services and a local fight in progress. Network sessions, replays, spectating, validation and unrecognized states keep the original movement limit.
 
-Run `./Test-Projection.ps1` to check the shipped INI, live reload, simulated F7 presses, movement limits, mode checks and assist entry alongside the projection and layout tests. It uses a temporary copy of the INI.
+Run `./Test-Projection.ps1` to check the shipped INI, live reload, simulated F7 presses, movement limits, mode checks and assist entry alongside the projection and layout tests. It also covers the smoothing settings, the display clock, blends and particle matching, and runs the smoothing on a made-up scene of moving, stopping and replaced objects. It uses temporary copies of the INI.
 
 ### Training checks on Corporate Core
 
@@ -37,6 +37,26 @@ Run `./Test-Projection.ps1` to check the shipped INI, live reload, simulated F7 
 These are maximum separations in game units. In 1.3.3, both strengths of Jinx's Fishbones and her assist rocket hit across all 1750 units in both directions. They dealt 80, 90 and 95 damage respectively. Her rapid-fire bullets stop short even at the original maximum spacing. Her horizontal ZAAAAPP! hit at 937 units and fell short at 1167.5. The fix leaves attack ranges, speed and damage alone.
 
 On wide screens a close assist could appear partway across the screen, even with the original movement limit. The fix draws the first five frames of a standard assist from the wider edge when needed. This affects only the rendered approach in local play. It leaves the fighter's position, collision and Quick Tag placement alone. It skips assists that use multiple skeletal meshes.
+
+## Smooth motion (Experimental)
+
+Turn on **Smooth motion in local fights** in the F5 panel or set `VisualInterpolation=1` under `[Experimental]`. It is off by default. It applies during local fights in disconnected tournament mode. Everything else keeps the game's 60 FPS limit and timing, including network sessions, replays, spectating, menus and unrecognized states. Changes apply when saved, also during a fight.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `VisualInterpolation` | `0` | Set to `1` to draw extra frames between fight updates. |
+| `BattleFPS` | `Unlimited` | Frame limit while smoothing is on. Use `Unlimited` or a whole number from `61` to `500`. |
+| `BattleVSync` | `0` | Set to `1` to request VSync while smoothing is on. |
+
+The fight still runs at 60 updates per second, so speed, damage, input and hit timing stay the same. The extra frames show the camera, fighters, poses, projectiles and moving particles part of the way between the last two updates. The picture can trail the fight by up to one update (about 17 ms). Flashes, colour changes and new particles can still step. An invalid value keeps the game's own timing.
+
+`Pacing.h` clears the byte behind `lion.SyncEngineFramesWithSimulationFrames` and sets `t.MaxFPS` during a confirmed local fight, then puts both back. `Interpolation.h` reads what the engine is about to send to the renderer, lends it blended transforms and poses for the length of that call and takes them back. `Particles.h` gives the renderer private copies of particle data. The fight never sees a blended value.
+
+Some stages, such as Grand Hall of Veneration, make the engine send everything before the picture is built. `Interpolation.h` notes what was waiting through Niagara's own entry in `OnWorldPreSendAllEndOfFrameUpdates`. Without that entry only the camera is smoothed on those stages, and the log says so.
+
+Poses are read once per fight update. Hair and cloth are simulated on every rendered frame, so a pose that changes between updates does not mean the fighter moved.
+
+For a new game build, verify the fight clock in `ALionGameManager` (+0x4F0, +0x910), both data addresses in `Pacing.h`, the component, mesh and Niagara fields used in `Interpolation.h` and `Particles.h`, and the addresses of `ULocalPlayer::GetViewPoint`, `DoDeferredRenderUpdates_Concurrent`, `SendAllEndOfFrameUpdates`, the list it calls first and the method table of Niagara's entry.
 
 ## Champion and stage selection
 
