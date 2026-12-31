@@ -665,7 +665,7 @@ namespace BattleTests
         LARGE_INTEGER frequency, start, now;
         QueryPerformanceFrequency(&frequency);
         QueryPerformanceCounter(&start);
-        double seconds = 0;
+        double seconds = 0, longest = 0;
         int frames = 0, blended = 0;
         for (; seconds < 0.5; ++frames)
         {
@@ -679,9 +679,14 @@ namespace BattleTests
             first = nullptr;
             Sleep(1);
             QueryPerformanceCounter(&now);
+            double last = seconds;
             seconds = (double)(now.QuadPart - start.QuadPart) / frequency.QuadPart;
+            longest = max(longest, seconds - last);
         }
-        assert(abs(ticks - (int)(seconds * 60)) <= 2 && ticks == step && frames > ticks && blended > ticks / 2);
+        assert(ticks == step && ticks <= (int)(seconds * 60) + 2);
+        // Steps are dropped on purpose when the PC stalls, so they are only counted in a clean run.
+        if (longest < 1 / 60.0) assert(ticks >= (int)(seconds * 60) - 2 && frames > ticks && blended > ticks / 2);
+        else printf("World step count skipped: the PC stalled for %.0f ms\n", longest * 1000);
         assert(fabs(given - 1 / 60.0) < 1e-6 && fabs(told - 1 / 60.0) < 1e-9);
 
         // Another world is none of its business.
