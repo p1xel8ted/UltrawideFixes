@@ -14,7 +14,7 @@ The fix extends centred 16:9 perspective cameras horizontally on wide screens an
 
 Pre-rendered chapter movies and the ending credits keep their original 16:9 picture so the clips line up with the scenery between them. The wider view returns in gameplay.
 
-Press F5 in the game to open the fix's settings. Changes save to the INI. The startup logo setting takes effect on the next launch.
+Press F5 in the game to open the fix's settings. Changes save to the INI.
 
 | Shortcut | INI setting | What changes |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Some sets still have visible edges at extreme fields of view. Indoor stages and 
 
 Requests for exclusive fullscreen through the game's mode setter use borderless. Windowed requests stay windowed.
 
-`SkipIntro=1` skips all four startup logos, including Square Enix. Set it to `0` before launch to play them. The autosave prompt remains.
+The fix automatically skips all four startup logos, including Square Enix. The autosave prompt remains.
 
 ## Diagnostics
 

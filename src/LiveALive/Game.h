@@ -534,18 +534,13 @@ static void InstallGameFeatures(HMODULE module)
     if (!length || length >= MAX_PATH || length < 4) return;
     wcscpy_s(ini + length - 4, 5, L".ini");
     settings.Read(true);
-    const bool skip = GetPrivateProfileIntW(L"02. General", L"SkipIntro", 1, ini) != 0;
-    Log("SkipIntro %s.", skip ? "on" : "off");
     // UpdateScreen tail-calls FinishedSplushLogo after the last logo.
-    if (skip)
-    {
-        // Both branches dispatch a widget event through the same Unreal wrapper.
-        BYTE* update = AddressIn(logo, 23, 10);
-        BYTE* finish = AddressIn(logo, 38, 10);
-        if (update && finish && update != finish && !memcmp(update, finish, 10) && chunks && objectCount)
-            finishLogos = reinterpret_cast<void(*)(BYTE*)>(finish);
-        else Log("Startup logo events unavailable. Keeping the normal opening.");
-    }
+    // Both branches dispatch a widget event through the same Unreal wrapper.
+    BYTE* update = AddressIn(logo, 23, 10);
+    BYTE* finish = AddressIn(logo, 38, 10);
+    if (update && finish && update != finish && !memcmp(update, finish, 10) && chunks && objectCount)
+        finishLogos = reinterpret_cast<void(*)(BYTE*)>(finish);
+    else Log("Startup logo events unavailable. Keeping the normal opening.");
     InstallFeature("Depth of field", { Detour(depthOfField, &ShouldUseDepthOfField, &useDepthOfField) });
     PostProcessing::Install();
     const bool widgets = InstallFeature("Widget events", {

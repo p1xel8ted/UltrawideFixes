@@ -137,6 +137,7 @@ HUDAspect=16:9
     def test_live_a_live_widths_and_effects(self):
         ini = (SRC / "LiveALive/LiveALive.Ultrawide.ini").read_text(encoding="utf-8-sig")
         controls = {c.key: c for c in schema.controls("LiveALive", ini)}
+        self.assertTrue({"SkipIntro", "SkipLogos", "SkipIntroLogos", "RemoveCutsceneBars"}.isdisjoint(controls))
         for key in ("HUDAspect", "UIAspect"):
             control = controls[key]
             self.assertEqual((control.kind, control.options, control.live), ("Width", schema.RATIOS, True))

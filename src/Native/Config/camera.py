@@ -37,7 +37,6 @@ HELP = {
     "LiveALive": {
         "hudaspect": hud("Affects the field icons and battle panels.", "Ctrl+U"),
         "uiaspect": prompts("Applies to Present Day fighter selection and tutorials.", "Ctrl+I"),
-        "skipintro": startup("all four logos, including Square Enix", "The autosave prompt still appears."),
         "enableconsole": console(
             "Use the grave accent key (`) without Shift. On a US keyboard it sits below Esc. "
             "Press it again to expand the console, then again to close it."
