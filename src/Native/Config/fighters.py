@@ -103,5 +103,11 @@ HELP = {
             "practice. Online play, matchmaking, network training and replays keep normal spacing. "
             "Attacks keep their usual reach. Reducing the space can move fighters closer immediately.",
         ),
+        "enableconsole": console("Menus and offline fights only. Unavailable while waiting for a match, online and in replays."),
+        "disablechromaticaberration": FRINGE,
+        **smoothing(
+            "Also works in the other offline fights and practice modes. Online play, matchmaking, "
+            "network training and replays keep the usual 60 FPS."
+        ),
     },
 }

@@ -232,6 +232,7 @@ HUDAspect=16:9
         lion = schema.generate(SRC / "Lion").splitlines()
         for key, index in [("WalkAreaPercent", 0), ("BattleFPS", 2), ("BattleVSync", 2)]:
             self.assertTrue(next(row for row in lion if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'), key)
+        self.assertNotIn('"SkipIntro"', schema.generate(SRC / "MegaManZeroZX"))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
         self.assertNotIn("offline", midnight_suns.lower())
         self.assertIn('"Right Ctrl+U"', midnight_suns)

@@ -174,6 +174,19 @@ static Target ReplayGuide = { "Replay guide",
     "49 89 9D 20 12 00 00 48 85 DB 74 19 48 8B CB E8 ? ? ? ? 49 8B 8D 20 12 00 00 BA C8 00 00 00" };
 static Target TeamMode = { "Team tutorial",
     "48 8B 05 ? ? ? ? 48 85 C0 74 15 80 B8 F0 02 00 00 1D 75 0C F6 80 AF 06 00 00 04 74 03 B0 01 C3" };
+
+static char g_iniPath[MAX_PATH];
+static volatile HWND g_window;
+static BYTE* modeOwner;
+
+static bool IsA(BYTE* object, const Target& getClass);
+static bool WaitingForMatch(BYTE* game);
+static WalkArea::Session ReadSession(BYTE* game, BYTE* state);
+
+#include "Interpolation.h"
+#include "PostProcessing.h"
+#include "Console.h"
+
 static Target* const Targets[] = {
     &ViewPoint, &SideBars, &Projection, &MenuLayout, &BattleStateClass,
     &WidgetPartClass, &SetDrawSize, &SetWidgetScale, &SetWidgetOffset, &AddToScreen,
@@ -182,7 +195,17 @@ static Target* const Targets[] = {
     &FreeMemory, &ApplyDisplay, &ApplyLoaded, &SaveSettings, &WorldUse,
     &SettingsUse, &ReadModes, &SavedFields, &MainMenuClass, &MenuArtClass, &PauseClass, &BlurClass, &CanvasClass, &SetClipping, &ObjectLookup,
     &WalkLimits, &Training, &Route, &NetworkBattle, &BattleFlags, &Standby, &RoomWaiting,
-    &LobbyTraining, &ReplayGuide, &TeamMode
+    &LobbyTraining, &ReplayGuide, &TeamMode,
+    &Interpolation::Pace, &Interpolation::Limit, &Interpolation::FrameTime, &Interpolation::FrameNumber, &Interpolation::Update,
+    &Interpolation::Drawing, &Interpolation::Redraw, &Interpolation::WorldClock, &Interpolation::SendAll,
+    &Interpolation::SendPart, &Interpolation::DrawMatrix, &Interpolation::MovePart, &Interpolation::Bones,
+    &Interpolation::DrawQueue, &Interpolation::Menus, &Interpolation::Present, &Interpolation::PrimitiveClass, &Interpolation::SkinnedClass,
+    &Interpolation::Particles::SpritePacket, &Interpolation::Particles::MeshPacket, &Interpolation::Particles::CardPacket,
+    &Interpolation::Particles::Copied, &Interpolation::Particles::Steps, &Interpolation::Particles::Cleared,
+    &Interpolation::Particles::Extended, &Interpolation::Particles::Orbited,
+    &Interpolation::Particles::RibbonPacket, &Interpolation::Particles::Linked,
+    &Interpolation::Particles::EffectClass,
+    &PostProcessing::FinishView, &PostProcessing::PlayerCall, &Console::Create, &Console::ConsoleClass, &Console::WindowClass
 };
 
 struct GameList
@@ -224,9 +247,6 @@ static ApplyFn g_applyLoaded;
 static bool g_loading;
 static volatile bool g_saveNative;
 
-static char g_iniPath[MAX_PATH];
-
-static volatile HWND g_window;
 static volatile LONG g_windowWidth;
 static volatile LONG g_windowHeight;
 
@@ -463,6 +483,8 @@ static __int64 ViewPointHook(void* player, BYTE* view, int stereo)
 {
     __int64 result = g_viewPoint(player, view, stereo);
     SaveNativeResolution();
+    Interpolation::BlendView(view);
+    Console::Update((BYTE*)player);
 
     FitBattleHud();
     FitBottomHud();
@@ -895,7 +917,6 @@ static BOOL CALLBACK FindGameWindow(HWND window, LPARAM found)
 
 // Keeps the window size for the camera.
 static NativeMidHook walkHook;
-static BYTE* modeOwner;
 static volatile LONG walkPercent;
 
 static void ReadWalkSettings()
@@ -924,6 +945,12 @@ static bool WaitingForMatch(BYTE* game)
     return !room || !ranked || lobby[0x21a] || room[0xb6] || ranked[0x6fc];
 }
 
+static WalkArea::Session ReadSession(BYTE* game, BYTE* state)
+{
+    return { game[0x2f0], game[0x2f2], game[0x2f1], (game[0x6af] & 4) != 0,
+        *(DWORD*)(state + 0xf24) != 0, *(void**)(state + 0x1220) != nullptr, WaitingForMatch(game) };
+}
+
 static void AdjustWalk(safetyhook::Context& ctx)
 {
     int percent = walkPercent;
@@ -932,8 +959,7 @@ static void AdjustWalk(safetyhook::Context& ctx)
     BYTE* state = world ? *(BYTE**)(world + WorldGameState) : nullptr;
     BYTE* game = *(BYTE**)modeOwner;
     if (!game || !IsA(state, BattleStateClass) || *(uintptr_t*)(state + 0xc38) != ctx.r15) return;
-    WalkArea::Session s{game[0x2f0], game[0x2f2], game[0x2f1], (game[0x6af] & 4) != 0,
-        *(DWORD*)(state + 0xf24) != 0, *(void**)(state + 0x1220) != nullptr, WaitingForMatch(game)};
+    WalkArea::Session s = ReadSession(game, state);
     bool allowed = WalkArea::Offline(s);
     static int last = -1;
     int key = s.mode | (s.previous << 8) | (s.route << 16) | (s.team << 24)
@@ -962,6 +988,7 @@ static void InstallWalk()
         AddressIn(LobbyTraining, 3, sizeof(void*)) != modeOwner || AddressIn(TeamMode, 3, sizeof(void*)) != modeOwner ||
         !CallsTarget(BattleFlags, 1, NetworkBattle) || !CallsTarget(Standby, 22, RoomWaiting))
     {
+        modeOwner = nullptr;
         Log("WideWalkArea unavailable, keeping stock movement");
         return;
     }
@@ -999,6 +1026,8 @@ static DWORD WINAPI WatchWindow(LPVOID)
         }
 
         ReadWalkSettings();
+        Interpolation::ReadSettings();
+        PostProcessing::ReadSettings();
         Sleep(250);
     }
 }
@@ -1071,7 +1100,13 @@ static bool FindGameCode()
         && Hook(ColourFill, &FillRectHook, &g_fillRect) && Hook(AddToScreen, &AddToScreenHook, &g_addToScreen)
         && Hook(ResolutionChange, &ResolutionChangeHook, &g_resolutionChange);
     Log("Game code hooks: %s", hooked ? "on" : "could not be set up");
-    if (hooked) InstallWalk();
+    if (hooked)
+    {
+        InstallWalk();
+        Interpolation::Install();
+        PostProcessing::Install();
+        Console::Install();
+    }
     if (!hooked)
     {
         for (Target* target : Targets)
