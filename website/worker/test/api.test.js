@@ -22,6 +22,8 @@ const example = {
 
 async function setup(t, discordStatus, bindings = {}) {
   const messages = [];
+  const challenges = [];
+  const pages = { calls: 0, ids: ["LiveALive", "BeautifulMysticSurvivors", "SexyMysticSurvivors"] };
   const steam = { calls: [], games: [{ appid: 42, name: "A different title", playtime_forever: 123 }] };
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
@@ -35,6 +37,10 @@ async function setup(t, discordStatus, bindings = {}) {
       ...bindings,
     },
     async outboundService(request) {
+      if (request.url === site + "/UltrawideFixes/reaction-pages.json") {
+        pages.calls++;
+        return Response.json(pages.ids, { status: pages.status ?? 200 });
+      }
       if (new URL(request.url).hostname === "api.steampowered.com") {
         steam.calls.push(request);
         return Response.json({ response: { game_count: steam.count ?? steam.games.length, games: steam.games } },
@@ -48,6 +54,7 @@ async function setup(t, discordStatus, bindings = {}) {
       }
       assert.equal(request.url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
       const token = new URLSearchParams(await request.text()).get("response");
+      challenges.push(token);
       return Response.json({
         success: token !== "invalid",
         hostname: token === "elsewhere" ? "unrelated.example" : "collection.example",
@@ -78,6 +85,12 @@ async function setup(t, discordStatus, bindings = {}) {
       body: JSON.stringify({ voted, voter: user, token: "vote" }),
     }, status);
   }
+  function react(page, changes = {}, status = 200) {
+    return call("/reactions/" + page, {
+      method: "POST", headers: { "Content-Type": "application/json", origin: site },
+      body: JSON.stringify({ voter, reaction: "+1", active: true, ...changes }),
+    }, status);
+  }
   function moderate(id, data, status = 200) {
     return call(`/admin/requests/${id}`, {
       method: data ? "PATCH" : "DELETE", headers: { authorization, "Content-Type": "application/json" },
@@ -92,8 +105,92 @@ async function setup(t, discordStatus, bindings = {}) {
   }
   const syncSteam = (status = 200, auth = authorization) =>
     call("/admin/library/steam", { method: "POST", headers: { authorization: auth } }, status);
-  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam };
+  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam, react, pages, challenges };
 }
+
+test("game reactions count each browser once per emoji and expose only totals", async (t) => {
+  const { call, db, react, pages, messages, challenges } = await setup(t, 200);
+  const page = "LiveALive";
+  const read = () => call("/reactions/" + page);
+  assert.deepEqual(await read(), { counts: {} });
+  assert.equal(pages.calls, 0);
+  const first = { active: true, counts: { "+1": 1 } };
+  assert.deepEqual(await react(page), first);
+  assert.deepEqual(await react(page, { voter: voter.toUpperCase() }), first);
+  const other = crypto.randomUUID();
+  assert.deepEqual(await react(page, { voter: other }), { active: true, counts: { "+1": 2 } });
+  for (const reaction of ["heart", "hooray", "rocket"]) await react(page, { reaction });
+  assert.deepEqual(await read(), { counts: { "+1": 2, heart: 1, hooray: 1, rocket: 1 } });
+  const removed = { active: false, counts: { "+1": 1, heart: 1, hooray: 1, rocket: 1 } };
+  assert.deepEqual(await react(page, { active: false }), removed);
+  assert.deepEqual(await react(page, { active: false }), removed);
+  await react(page, { voter: other, active: false });
+  assert.deepEqual(await read(), { counts: { heart: 1, hooray: 1, rocket: 1 } });
+  assert.equal(pages.calls, 1);
+  assert.equal(challenges.length, 0);
+  assert.equal(messages.length, 0);
+  assert.equal(await db.prepare("SELECT voter FROM reactions WHERE voter = ?").bind(voter).first(), null);
+  assert.deepEqual((await call("/requests")).requests, []);
+});
+
+test("two games sharing a GitHub release have independent reactions", async (t) => {
+  const { call, db, react } = await setup(t);
+  await react("BeautifulMysticSurvivors", { reaction: "heart" });
+  assert.deepEqual(await call("/reactions/SexyMysticSurvivors"), { counts: {} });
+  await react("SexyMysticSurvivors");
+  assert.deepEqual(await call("/reactions/BeautifulMysticSurvivors"), { counts: { heart: 1 } });
+  assert.equal(await db.prepare("SELECT count(DISTINCT voter) AS n FROM reactions").first("n"), 2);
+  await react("xMysticSurvivors", {}, 404);
+});
+
+test("game reactions require the site origin and a valid page, browser, emoji and state", async (t) => {
+  const { call, mf, pages, react } = await setup(t);
+  const page = "LiveALive";
+  const url = "/reactions/" + page;
+  const preflight = await mf.dispatchFetch(api + url, { method: "OPTIONS", headers: { origin: site } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), site);
+  await call(url, { headers: { origin: "https://other.example" } }, 403);
+  for (const headers of [{}, { origin: api }, { origin: "https://other.example" }]) {
+    await call(url, {
+      method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ voter, reaction: "+1", active: true }),
+    }, 403);
+  }
+  await call(url, { method: "DELETE" }, 404);
+  for (const bad of ["a/b", "%20", "a".repeat(129)]) await react(bad, {}, 404);
+  for (const bad of [{ reaction: "eyes" }, { active: 1 }, { voter: "someone" }]) await react(page, bad, 400);
+  assert.equal(pages.calls, 0);
+  await react("Unknown", {}, 404);
+  assert.deepEqual(await call(url), { counts: {} });
+});
+
+test("one-tap reactions have a separate hourly quota and requests still require verification", async (t) => {
+  const { db, react, challenges, submit, vote, moderate } = await setup(t);
+  const page = "LiveALive";
+  await react(page);
+  await db.prepare("UPDATE rate_limits SET attempts = 119").run();
+  await react(page, { active: false });
+  await react(page, {}, 429);
+  assert.deepEqual(challenges, []);
+  await submit({ token: undefined }, 400);
+  const { id } = await submit();
+  await moderate(id, { status: "Requested" });
+  await vote(id, false);
+  assert.deepEqual(challenges, ["request", "vote"]);
+});
+
+test("an unavailable or malformed game list leaves reactions unchanged and can recover", async (t) => {
+  const { call, pages, react } = await setup(t);
+  pages.status = 503;
+  await react("LiveALive", {}, 503);
+  pages.status = 200;
+  pages.ids = ["LiveALive", null];
+  await react("LiveALive", {}, 503);
+  assert.deepEqual(await call("/reactions/LiveALive"), { counts: {} });
+  pages.ids = ["LiveALive"];
+  assert.deepEqual(await react("LiveALive"), { active: true, counts: { "+1": 1 } });
+});
 
 const account = { key: crypto.randomUUID().replaceAll("-", ""), steamId: "10000000000000000" };
 const libraryBindings = { LIBRARY_SYNC_TOKEN: syncToken, STEAM_LIBRARY: JSON.stringify(account) };

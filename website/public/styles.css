@@ -95,7 +95,7 @@ nav,
 .find,
 footer,
 .detailhead,
-#meta {
+.game-tools {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -227,7 +227,7 @@ h3 {
   font-family: Space;
   line-height: 1.1;
 }
-h1 {
+.intro h1 {
   position: relative;
   width: fit-content;
   font: normal clamp(48px, 5.4vw, 98px)/0.92 Jersey, Space, sans-serif;
@@ -237,8 +237,8 @@ h1 {
     0 0.08em #88234a,
     0 0.115em #1d152b;
 }
-h1::before,
-h1::after {
+.intro h1::before,
+.intro h1::after {
   content: "";
   position: absolute;
   width: 0.27em;
@@ -253,7 +253,7 @@ h1::after {
     0 60%, 0 40%, 28% 40%, 28% 28%, 40% 28%
   );
 }
-h1::after {
+.intro h1::after {
   background: #ffda84;
   top: 0.19em;
   right: -0.44em;
@@ -331,7 +331,7 @@ kbd {
   gap: 8px;
   margin-right: 8px;
 }
-.carousel button:not(#featured),
+.carousel button,
 #gallery button {
   flex: none;
   background: #090d16aa;
@@ -340,7 +340,7 @@ kbd {
   border: 1px solid #ffffff40;
   border-radius: 50%;
 }
-.carousel button:not(#featured):hover,
+.carousel button:hover,
 #gallery button:hover {
   background: var(--bg);
 }
@@ -651,6 +651,7 @@ footer span {
   color: var(--bg);
 }
 #existingGame {
+  width: fit-content;
   margin-top: 16px;
 }
 #requestMessage,
@@ -858,6 +859,13 @@ dialog::backdrop {
   height: 36px;
   flex: none;
 }
+#viewer {
+  width: min(96vw, 2400px);
+  max-height: 98dvh;
+}
+#original {
+  margin-right: auto;
+}
 #gallery {
   position: relative;
   background: #080a0f;
@@ -866,7 +874,7 @@ dialog::backdrop {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 40dvh;
+  max-height: calc(98dvh - 76px);
   object-fit: contain;
   min-height: 120px;
 }
@@ -887,14 +895,6 @@ dialog::backdrop {
   padding: 2px 8px;
   border-radius: 4px;
 }
-.body {
-  padding: 24px;
-}
-#meta {
-  color: var(--muted);
-  font-size: 14px;
-  flex-wrap: wrap;
-}
 ul {
   padding-left: 20px;
   margin: 16px 0 24px;
@@ -907,16 +907,392 @@ li {
 li::marker {
   color: var(--sky);
 }
-#release {
-  background: var(--sky);
-  color: var(--bg);
-  width: fit-content;
+/* Game pages keep the release text and its downloads side by side. */
+body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
+  display: none;
+}
+#detail {
+  max-width: 1180px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 310px);
+  gap: 28px clamp(36px, 5vw, 80px);
+  align-items: start;
+  margin-top: 28px;
+}
+.game-tools {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 500;
+}
+#return {
+  color: var(--muted);
+  margin-right: auto;
+  min-height: 40px;
+}
+#return:hover,
+#contents summary:hover,
+#sections a:hover {
+  color: var(--sky);
+}
+#shareURL {
+  width: 100%;
+  padding: 8px;
+  background: var(--raised);
+}
+#title {
+  font: 700 clamp(34px, 4vw, 56px)/1.06 Space, sans-serif;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+#title:focus,
+.markdown-body [tabindex="-1"]:focus {
+  outline: none;
+}
+#meta {
+  color: var(--muted);
+  margin-top: 12px;
+  font-size: 15px;
+  text-wrap: balance;
+}
+#meta span + span::before {
+  content: " · ";
+}
+#reactionPanel {
+  margin-top: 18px;
+  font-size: 14px;
+  color: var(--muted);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+#siteTotals {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 38px;
+}
+#siteTotals :is(button, a) {
+  position: relative;
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--raised);
+  padding: 0 12px;
+  min-height: 36px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#siteTotals button[aria-pressed="true"] {
+  color: var(--sky);
+  border-color: var(--sky);
+  background: #73deef20;
+}
+#siteTotals :is(button, a):hover {
+  border-color: var(--sky);
+}
+#siteTotals [data-breakdown]:is(:hover, :focus-visible)::after {
+  content: attr(data-breakdown);
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: 500 13px/1.5 DM, sans-serif;
+  color: var(--fg);
+  box-shadow: 0 3px 12px #0006;
+  pointer-events: none;
+  z-index: 1;
+}
+#siteTotals:has([aria-busy]) button {
+  cursor: progress;
+}
+#siteTotals small {
+  width: 100%;
+  color: #ffbbaa;
+  font-size: 14px;
+}
+#siteTotals small:empty {
+  display: none;
+}
+#releaseTools {
+  grid-column: 2;
+  grid-row: 2 / 4;
+  position: sticky;
+  top: 28px;
+  max-height: calc(100dvh - 56px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 6px;
+  margin: -6px;
+  font-size: 15px;
+}
+#packages h2 {
+  font-size: 21px;
+  margin-bottom: 12px;
+}
+#packages a {
+  min-height: 46px;
+  padding: 12px 16px;
   border-radius: 8px;
-  padding: 12px 20px;
   font-weight: 600;
 }
-#release:hover {
+#packages .get-fix {
+  background: var(--sky);
+  color: var(--bg);
+  font-size: 16px;
+}
+#packages .get-fix:hover {
   background: white;
+}
+#packages small {
+  display: block;
+  text-align: center;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#packages .package {
+  justify-content: flex-start;
+  font-size: 14px;
+  font-weight: 500;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  margin-bottom: 8px;
+  gap: 12px;
+}
+#packages .package i {
+  color: var(--sky);
+}
+#packages .package:hover {
+  border-color: var(--sky);
+}
+#release {
+  min-height: 44px;
+  gap: 10px;
+  margin-top: 8px;
+  font-weight: 500;
+}
+#contents {
+  border-top: 1px solid var(--edge);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+#contents summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+#contents summary::-webkit-details-marker {
+  display: none;
+}
+#contents[open] summary i {
+  transform: rotate(180deg);
+}
+#sections a {
+  justify-content: start;
+  color: var(--muted);
+  min-height: 36px;
+  padding-block: 5px;
+}
+.release-copy {
+  min-width: 0;
+}
+#notice:not(:empty) {
+  border-left: 3px solid #ffda84;
+  padding-left: 16px;
+  margin-bottom: 24px;
+}
+.markdown-body {
+  color: #e2e7ef;
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.markdown-body :is(p, blockquote, ul, ol, pre, table, details, dl) {
+  margin: 0 0 16px;
+}
+.markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 28px 0 14px;
+  font: 600 18px/1.3 Space, sans-serif;
+  color: var(--fg);
+  letter-spacing: -0.025em;
+  scroll-margin-top: 28px;
+}
+.markdown-body :is(h1, h2) {
+  font-size: 26px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--edge);
+}
+.markdown-body h3 {
+  font-size: 21px;
+}
+.markdown-body a,
+.markdown-body i {
+  display: inline;
+}
+.markdown-body a {
+  color: var(--sky);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.markdown-body a:hover {
+  color: white;
+}
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+.markdown-body .release-banner {
+  width: min(460px, 100%);
+  aspect-ratio: 460 / 215;
+  object-fit: contain;
+  object-position: left;
+  border-radius: 8px;
+}
+.markdown-body .release-badge {
+  min-height: 20px;
+  margin-block: 2px;
+}
+.markdown-body .release-shot {
+  cursor: zoom-in;
+  border-radius: 6px;
+  margin: 4px 0;
+}
+.markdown-body blockquote {
+  color: var(--muted);
+  border-left: 4px solid #434e60;
+  padding-left: 16px;
+}
+.markdown-body :is(ul, ol) {
+  display: block;
+  padding-left: 1.8em;
+}
+.markdown-body li + li {
+  margin-top: 4px;
+}
+.markdown-body li :is(ol, ul) {
+  margin-block: 4px 0;
+}
+.markdown-body li::marker {
+  color: inherit;
+}
+.markdown-body :is(code, kbd, samp) {
+  background: #828da426;
+  color: inherit;
+  font: 0.87em/1.6 Consolas, monospace;
+  border-radius: 5px;
+  padding: 0.15em 0.38em;
+}
+.markdown-body kbd {
+  display: inline;
+  position: static;
+  border: 1px solid var(--edge);
+}
+.markdown-body pre {
+  background: var(--raised);
+  padding: 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.markdown-body pre code {
+  padding: 0;
+  background: none;
+}
+.markdown-body table {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.markdown-body :is(td, th) {
+  border: 1px solid #394250;
+  padding: 6px 12px;
+}
+.markdown-body :is(th, tr:nth-child(even)) {
+  background: var(--raised);
+}
+.markdown-body hr {
+  border: 0;
+  border-top: 2px solid var(--edge);
+  margin: 24px 0;
+}
+.markdown-body summary {
+  cursor: pointer;
+}
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+.markdown-body :is(blockquote, li) > :last-child {
+  margin-bottom: 0;
+}
+@media (max-width: 800px) {
+  #detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 16px;
+  }
+  #releaseTools {
+    position: static;
+    grid-area: auto;
+    max-height: none;
+  }
+  #return,
+  #sections a {
+    min-height: 44px;
+  }
+  #contents {
+    padding-block: 6px;
+    border-bottom: 1px solid var(--edge);
+    margin-top: 6px;
+  }
+  #contents summary {
+    min-height: 40px;
+  }
+  .game-tools {
+    gap: 6px;
+  }
+  #share {
+    padding-inline: 12px;
+  }
+  #meta {
+    font-size: 14px;
+  }
+  #meta span {
+    display: block;
+  }
+  #meta span + span::before {
+    content: none;
+  }
+  #reactionPanel {
+    gap: 10px;
+  }
+  #siteTotals {
+    gap: 6px;
+    min-height: 42px;
+  }
+  #siteTotals :is(button, a) {
+    position: static;
+    min-width: 44px;
+    min-height: 42px;
+    padding-inline: clamp(5px, 2vw, 12px);
+  }
+  .markdown-body :is(h1, h2) {
+    font-size: 23px;
+  }
 }
 /* On smaller screens the two sidebar sections collapse independently. */
 @media (min-width: 1151px) {
@@ -934,9 +1310,6 @@ li::marker {
   }
   .library-layout main {
     grid-area: 1 / 1;
-  }
-  .library-layout footer {
-    grid-column: 1 / -1;
   }
   #cards:not(.rows) .game {
     container-type: inline-size;
@@ -1058,7 +1431,7 @@ li::marker {
   .back {
     object-position: 28% center;
   }
-  h1 {
+  .intro h1 {
     font-size: 48px;
   }
   .find {
@@ -1120,7 +1493,7 @@ li::marker {
   .intro em {
     color: #d2dee9;
   }
-  h1 {
+  .intro h1 {
     font-size: clamp(28px, 9.1vw, 56px);
   }
   .back {
@@ -1249,7 +1622,6 @@ li::marker {
   footer span {
     width: 100%;
   }
-  .body,
   .detailhead {
     padding: 16px;
   }

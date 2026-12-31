@@ -42,8 +42,8 @@ python website/generate.py build
 ```
 
 Open `website/_site/index.html` locally. Pages serves the static files from `public/`,
-the generated `games.js` and the README badges in `downloads/`. The browser makes
-no GitHub API requests.
+the generated `games.js`, the individual game pages in `releases/` and the README
+badges in `downloads/`. The browser makes no GitHub API requests.
 
 The [account homepage](https://github.com/p1xel8ted/p1xel8ted.github.io) loads the
 collection from this project's Pages deployment. It reads the body of
@@ -55,11 +55,34 @@ Links open in a new tab or window by default. Keep `target="_blank"` on
 the `<base>` element in both pages because the homepage loads only the body
 of the collection. Use `target="_self"` for jumps within the page, like Back to top.
 
-The build reads all pages of public releases. It takes the update date from
-the newest current `01.` file. It extracts up to four short
-features and the public screenshots from release notes. Editing a release requests
-a fresh build from main. A refresh also runs every six hours and can be triggered
-with `gh workflow run collection.yml --ref main`.
+### Game pages
+
+Each game has a shareable URL such as [LIVE A LIVE](https://p1xel8ted.github.io/#game/LiveALive).
+The part after `#game/` defaults to the release tag. Set a unique, stable `page`
+in `games.json` for games sharing a tag. **Copy link** copies the game URL.
+The contents list also links to individual sections such as
+[Installation](https://p1xel8ted.github.io/#game/LiveALive/installation).
+
+The build uses GitHub's rendered release descriptions. It keeps the supported
+formatting and links and uses permanent public image URLs from the Markdown.
+Only the selected game's notes and downloads load when a visitor opens a game.
+The newest verified `01.` package sets the update date. Retired games show
+the retirement reason and omit the download buttons. For a release hosted on
+Nexus Mods, set `external` to its public mod URL.
+
+Editing a release requests a fresh build from main. A refresh also runs every six
+hours and can be triggered with `gh workflow run collection.yml --ref main`.
+
+### Reactions
+
+The buttons add the GitHub release counts at build time to the current site
+counts from the [Worker](worker/README.md#game-reactions). Hover or focus a
+button to see the breakdown. Reactions on both platforms count twice. Extra
+emoji used only on GitHub link to the release. The build writes the public page IDs
+to `reaction-pages.json` so the Worker can check them before saving a reaction.
+Visitors can toggle each emoji once per browser per game without signing in.
+Clearing site data loses the local selection. A local file preview or a build
+without the Worker settings shows only GitHub reactions.
 
 ### Game requests
 

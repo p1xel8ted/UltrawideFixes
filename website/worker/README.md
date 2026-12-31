@@ -1,8 +1,9 @@
 # Game requests
 
 Cloudflare serves the moderation dashboard at the Worker root and the public API
-at `/requests`. GitHub Pages serves the collection of fixes. Only the Worker
-connects to D1. The browser loads Turnstile when someone votes or submits.
+at `/requests` and `/reactions/<page>`. GitHub Pages serves the collection of fixes.
+Only the Worker connects to D1. The browser loads Turnstile when someone submits
+or votes on a request.
 
 ## Review submissions
 
@@ -20,6 +21,25 @@ of one vote per person. Turnstile and hourly limits help reduce spam.
 The Worker limits a network address to 5 submissions and 120 vote changes per
 hour using an hourly hash. Repeated names and store links are checked on the
 server, including Steam app IDs.
+
+## Game reactions
+
+`GET /reactions/<page>` returns the on-site totals for that game. Missing counts
+mean zero. The site adds these counts to the GitHub totals from the Pages build
+for display. Tapping a button only changes the on-site count.
+Two games sharing a GitHub release each have their own on-site counts.
+
+Reactions work with one tap, without a Turnstile challenge. `POST` to the same
+path requires the configured site origin and a JSON body containing a browser
+ID (`voter`), a `reaction` key (`+1`, `heart`, `hooray` or `rocket`) and a boolean
+`active`. Setting the same state twice has no effect on the totals.
+Each browser can add each emoji once per game. D1 stores a separate hash of
+the browser ID for each game. The hourly limit is 120 reaction changes per
+network address, counted separately from request votes.
+
+The Worker checks game IDs against `/UltrawideFixes/reaction-pages.json` on
+the configured site before saving changes. Workers cache this public list
+for five minutes. New games become eligible automatically after publication.
 
 ## Discord moderation
 
@@ -97,13 +117,14 @@ In a separate PowerShell session at the repository root run
 ```powershell
 $env:REQUESTS_API = 'http://127.0.0.1:8787'
 $env:TURNSTILE_SITE_KEY = '1x00000000000000000000AA'
-python website/generate.py build
+python website/generate.py build --output website/_site/UltrawideFixes
 python -m http.server 58648 --bind 127.0.0.1 --directory website/_site
 ```
 
-Open http://127.0.0.1:58648/#requests and submit a game. Check that it appears
+Open http://127.0.0.1:58648/UltrawideFixes/#requests and submit a game. Check that it appears
 only in moderation until approval. Refresh the public list, remove the initial
-vote and vote again. Test keys are restricted to loopback on both ends.
+vote and vote again. Open a game from the library, toggle a reaction and
+check its count after reloading. Test keys are restricted to loopback on both ends.
 
 ## Deployment
 

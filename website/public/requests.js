@@ -7,6 +7,18 @@ const votes = new Set();
 let voter;
 let turnstileReady;
 
+function browserID() {
+  if (voter) return voter;
+  voter = crypto.randomUUID();
+  try {
+    voter = localStorage.getItem("uwf-voter") || voter;
+    localStorage.setItem("uwf-voter", voter);
+  } catch {
+    // Keep a consistent identity for this tab if storage is disabled.
+  }
+  return voter;
+}
+
 function remember(id, voted) {
   if (voted) votes.add(id);
   else votes.delete(id);
@@ -20,7 +32,7 @@ function remember(id, voted) {
 async function send(path, body) {
   let response;
   try {
-    response = await fetch(api + "/requests" + path, {
+    response = await fetch(api + path, {
       method: body ? "POST" : "GET",
       headers: typeof body === "string" ? { "Content-Type": "application/json" } : {},
       body,
@@ -84,13 +96,18 @@ async function verify(dialog, container, action) {
   }
 }
 
+export function getReactions(page) {
+  return send("/reactions/" + page);
+}
+
+export function setReaction(page, reaction, active) {
+  return send("/reactions/" + page, JSON.stringify({ voter: browserID(), reaction, active }));
+}
+
 export async function connect(games, normalize, all, redraw) {
-  const { requests: items } = await send("");
+  const { requests: items } = await send("/requests");
   if (!Array.isArray(items)) throw new Error("No list available.");
-  voter = crypto.randomUUID();
   try {
-    voter = localStorage.getItem("uwf-voter") || voter;
-    localStorage.setItem("uwf-voter", voter);
     for (const id of JSON.parse(localStorage.getItem("uwf-votes") || "[]")) votes.add(id);
   } catch {
     // Storage may be disabled.
@@ -160,10 +177,10 @@ export async function connect(games, normalize, all, redraw) {
     submit.disabled = true;
     submit.textContent = "Verifying…";
     try {
-      data.set("voter", voter);
+      data.set("voter", browserID());
       data.set("token", await verify(proposal, $("formCheck"), "request"));
       submit.textContent = "Sending…";
-      const result = await send("", data);
+      const result = await send("/requests", data);
       remember(result.id, true);
       form.hidden = true;
       $("submitted").hidden = false;
@@ -192,7 +209,7 @@ export async function connect(games, normalize, all, redraw) {
       voteCheck.showModal();
       try {
         const token = await verify(voteCheck, $("voteWidget"), "vote");
-        const result = await send("/" + request.id + "/vote", JSON.stringify({ voter, token, voted: !voted }));
+        const result = await send("/requests/" + request.id + "/vote", JSON.stringify({ voter: browserID(), token, voted: !voted }));
         remember(request.id, result.voted);
         request.votes = result.votes;
         voteCheck.close();

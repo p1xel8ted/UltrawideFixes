@@ -1,7 +1,6 @@
 """Build The Ultra-Wide Collection from the tracked catalog and public GitHub releases."""
 
 import argparse
-import html
 from http.client import HTTPException
 from io import BytesIO
 import json
@@ -11,19 +10,21 @@ import re
 import shutil
 import subprocess
 import sys
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode
 from urllib.request import urlopen
 
 from downloads import read_history, total_downloads, validate_history, write_badges
 from projects import pinned_projects, render_projects
 from readme import REPOSITORY, render_readme
+from release_html import render_release
 
 HERE = Path(__file__).resolve().parent
 CATALOG = HERE / "games.json"
 HISTORY = HERE / "downloads.json"
 README = HERE.parent / "README.md"
 STEAM = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/"
-FIELDS = ("name", "tag", "engine", "loader", "steam", "cover", "hero", "artwork", "retired", "packages")
+FIELDS = ("name", "tag", "page", "engine", "loader", "steam", "cover", "hero", "artwork", "retired", "external", "packages")
+REACTIONS = ("+1", "heart", "hooray", "rocket", "eyes", "laugh", "confused", "-1")
 
 
 class PendingRelease(ValueError):
@@ -56,13 +57,14 @@ def catalog_text(games):
 
 def validate(games):
     names = set()
+    pages = set()
     if not games:
         raise ValueError("Empty game list")
     for g in games:
         if set(g) - set(FIELDS):
             raise ValueError(f"Unknown fields: {set(g) - set(FIELDS)}")
-        for key in ("name", "tag", "engine", "loader", "retired", "cover"):
-            if key in ("retired", "cover") and key not in g:
+        for key in ("name", "tag", "engine", "loader", "retired", "cover", "page", "external"):
+            if key in ("retired", "cover", "page", "external") and key not in g:
                 continue
             value = g.get(key)
             if not isinstance(value, str) or not value.strip() or not value.isprintable():
@@ -73,6 +75,14 @@ def validate(games):
         names.add(name.casefold())
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", g["tag"]):
             raise ValueError(f"Invalid release tag for {name}")
+        page = g.get("page", g["tag"])
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", page):
+            raise ValueError(f"Invalid game page for {name}")
+        if page.casefold() in pages:
+            raise ValueError(f"Duplicate game page {page}. Set a distinct page for games sharing a tag.")
+        pages.add(page.casefold())
+        if "external" in g and not re.fullmatch(r"https://www\.nexusmods\.com/[a-z0-9]+/mods/\d+", g["external"]):
+            raise ValueError(f"Invalid external download for {name}")
         if "steam" in g and (type(g["steam"]) is not int or g["steam"] <= 0):
             raise ValueError(f"Invalid Steam App ID for {name}")
         if "cover" in g and not g["cover"].startswith("https://"):
@@ -88,8 +98,10 @@ def validate(games):
 
 def github_pages(endpoint, **params):
     query = urlencode({"per_page": 100, **params})
-    command = ["gh", "api", "--hostname", "github.com", "--paginate", "--slurp",
-               f"repos/{REPOSITORY}/{endpoint}?{query}"]
+    command = ["gh", "api", "--hostname", "github.com", "--paginate", "--slurp"]
+    if endpoint == "releases":
+        command += ["-H", "Accept: application/vnd.github.full+json"]
+    command.append(f"repos/{REPOSITORY}/{endpoint}?{query}")
     data = json.loads(subprocess.check_output(command, timeout=120))
     return [row for page in data for row in page]
 
@@ -138,36 +150,6 @@ def releases():
             # Older games can have more archives than fit in an embedded page.
             row["assets"] = github_pages(f"releases/{row['id']}/assets")
     return rows
-
-
-def section(body, heading):
-    match = re.search(rf"^#+[ \t]+{heading}:?[ \t]*\n(.*?)(?=^#+[ \t]|\Z)", body, re.I | re.M | re.S)
-    return match[1] if match else ""
-
-
-def features(body):
-    result = []
-    for item in re.findall(r"^[ \t]*[-*+] +(.+)$", section(body, "Features"), re.M):
-        item = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", item)
-        item = html.unescape(re.sub(r"<[^>]+>|[*\x60]", "", item)).strip().rstrip(".")
-        if 5 <= len(item) <= 160 and not re.search(r"https|~~|^NOTE|^[(!]|:$", item, re.I):
-            result.append(item)
-    return result[:4]
-
-
-def screenshots(body):
-    images = {}
-    for m in re.finditer(r'!\[([^\]]*)\]\((https://[^)]+)\)|<img [^>]*?src="(https://[^"]+)"',
-                         section(body, "Screenshots"), re.I):
-        url = m[2] or m[3]
-        alt = (m[1] or m[0].split("src=")[0]).lower()
-        if urlsplit(url).netloc not in {"github.com", "user-images.githubusercontent.com"}:
-            continue
-        if re.search("badge|header|logo|shields.io", alt + url):
-            continue
-        gameplay = re.search("game|combat|fight|field|explor|battle|playing|level|world", alt)
-        images[url] = 0 if gameplay else 2 if re.search("menu|settings|title|intro|config|main|credits", alt) else 1
-    return sorted(images, key=images.get)
 
 
 def public_releases(rows):
@@ -231,21 +213,51 @@ def build_catalog(games, rows, history=None):
         if (sorted(a["id"] for a in current) != g["packages"]
                 or any(a["state"] != "uploaded" for a in assets)):
             raise PendingRelease(f"{tag}: waiting for verified package IDs. Run sync after verification.")
-        body = (row["body"] or "").replace("\r", "")
         steam = f"{STEAM}{g['steam']}/" if "steam" in g else ""
         retired = g.get("retired")
         artwork = g.get("artwork", True)
         result.append(dict(
-            name=g["name"], tag=tag, engine=g["engine"], loader=g["loader"],
+            name=g["name"], tag=tag, page=g.get("page", tag), engine=g["engine"], loader=g["loader"],
             downloads=total_downloads(assets, record),
             approximate=record.get("approximate", False),
             updated=max((a["created_at"] for a in current), default=row["published_at"]),
             cover=g.get("cover", steam + "header.jpg" if steam else "") if artwork else "",
             hero=steam_hero_url(g["steam"]) if artwork and g.get("hero") else "",
-            retired=bool(retired), features=[retired] if retired else features(body),
-            images=screenshots(body) if artwork else [],
+            retired=bool(retired),
         ))
     return result
+
+
+def write_game_pages(output, games, rows):
+    # Only the selected game loads its release. Classic scripts also work from file:// previews.
+    folder = output / "releases"
+    folder.mkdir(exist_ok=True)
+    by_tag = public_releases(rows)
+    for game in games:
+        tag = game["tag"]
+        page = game.get("page", tag)
+        row = by_tag[tag]
+        body = row.get("body") or ""
+        rendered = row.get("body_html") or ""
+        if body.strip() and not rendered.strip():
+            raise ValueError(f"Missing rendered GitHub release for {tag}")
+        notes = render_release(rendered, tag, artwork=game.get("artwork", True), body=body)
+        files = []
+        if not game.get("retired"):
+            for asset in row["assets"]:
+                if asset["id"] in game["packages"] and asset["name"].startswith("01."):
+                    filename = asset["name"]
+                    url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{quote(filename, safe='')}"
+                    files.append(dict(name=filename, url=url))
+        counts = row.get("reactions") or {}
+        reactions = {key: counts[key] for key in REACTIONS if counts.get(key, 0) > 0}
+        detail = dict(notes=notes, files=files, reactions=reactions,
+                      external=game.get("external", ""), retired=game.get("retired", ""))
+        data = json.dumps(detail, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+        (folder / f"{page}.js").write_text(f"document.currentScript.release = {data};\n", encoding="utf-8")
+    # The Worker checks new reactions against the published games, including shared-tag aliases.
+    pages = [game.get("page", game["tag"]) for game in games]
+    (output / "reaction-pages.json").write_text(json.dumps(pages) + "\n", encoding="utf-8")
 
 
 def sync_release(games, rows, run, *, name=None, engine=None, loader=None, steam=None, cover=None):
@@ -332,7 +344,8 @@ def main():
     if original != rendered:
         raise ValueError("Stale README game index. Run python website/generate.py readme")
     try:
-        library = build_catalog(games, releases(), read_history(HISTORY))
+        rows = releases()
+        library = build_catalog(games, rows, read_history(HISTORY))
     except PendingRelease as exc:
         if not args.defer_pending:
             raise
@@ -343,6 +356,7 @@ def main():
         if not (output / "games.js").is_file() or output.resolve() == (HERE / "public").resolve():
             raise ValueError("Use a dedicated empty output directory")
     shutil.copytree(HERE / "public", output, dirs_exist_ok=True)
+    write_game_pages(output, games, rows)
     write_badges(output, library)
     index = output / "index.html"
     page = render_projects(index.read_text(encoding="utf-8"), pinned_projects())
