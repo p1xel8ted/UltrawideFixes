@@ -133,9 +133,8 @@ HELP = {
             "Wide reveals 8 extra pixels on each side. Full also reveals 16 above and below. "
             "Original keeps the Game Boy Advance view.",
             "Original is 240x160, Wide is 256x160 and Full is 256x192, drawn a little smaller to fit. "
-            "Z Chaser keeps the original size to fit its frames. The ZX games are unaffected.", "Ctrl+V",
+            "Titles, status screens and Z Chaser keep the original size. The ZX games are unaffected.", "Ctrl+V",
         ),
-        "skipintro": SKIP_LOGOS,
     },
     "SDGundamBA": {
         "uiaspect": menu("Also affects conversations and the movie player."),

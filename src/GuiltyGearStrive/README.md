@@ -6,11 +6,23 @@ ASI in `RED\Binaries\Win64`. F5 or Escape closes the settings window.
 ```ini
 [General]
 SkipIntro=1
+EnableConsole=1
 WideWalkArea=0
 WalkAreaPercent=100
+
+[Post-Processing]
+DisableChromaticAberration=1
 ```
 
 `SkipIntro` skips the startup notices and logos on the next launch.
+
+`EnableConsole` adds the Unreal console, opened with the `~` key, in menus and
+offline fights. It goes away while waiting for a match, online and in replays.
+Keys typed into it also reach the fight. Changes apply on the next launch.
+
+`DisableChromaticAberration` removes the coloured fringes along edges in the 3D
+view. It applies as soon as the file is saved. There is no switch for dark
+corners because the game already turns that effect off itself.
 
 ## Experimental walk area
 
@@ -38,9 +50,22 @@ Stun Edge variants. Other characters can have different range limits.
 
 ## Frame rate
 
-The fix leaves the game's timing alone. In offline Training on Steam build
-27491703, forcing 120 FPS nearly doubled Sol's walking distance during the
-same 0.65-second input. The distance returned to normal at 60 FPS.
+A fight moves on by one step per frame, 60 times a second. Raising the frame
+rate on its own speeds the fight up: at 120 FPS Sol walked nearly twice as far
+in the same 0.65 seconds.
+
+`VisualInterpolation=1` under `[Experimental]` keeps those 60 steps and draws
+extra frames between them. The camera, fighters, projectiles and particles are
+shown part of the way from the last step to the current one. The picture can be
+up to one step (16.7 ms) behind the fight. The HUD and pause menu still update 60
+times a second. It is off by default.
+
+- `BattleFPS` is `Unlimited` or a whole number from 61 to 500.
+- `BattleVSync=1` asks for VSync while it is running.
+
+All three can be changed during a fight. It only runs in offline fights and
+practice modes. Online play, network training, replays and any mode the fix
+does not recognise keep the game's own frame rate, as do menus.
 
 ## Local checks
 

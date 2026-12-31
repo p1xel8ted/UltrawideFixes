@@ -10,6 +10,39 @@ Run this comparison for pixel-dependent effects and buffers on any loader. Keep 
 
 For each size, run stock and candidate with the same settings and uninterrupted focus. Measure frames and elapsed seconds over a repeatable interval of at least three seconds. Compare framing at the same aspect within each mode. Confirm unchanged limits, refresh, quality and effect state. Preserve captures and inspect them separately.
 
+When a render scale setting should leave the window alone, set `display.pixels.fixedClient` to its expected drawable size in physical pixels, for example `[5120, 960]`. Use the same window for both internal sizes with and without the fix. Measure the client area independently in every trial, including effect-off controls. The capture may have another size. Compare the HUD and controls in the saved pictures. Omit `fixedClient` for modes that intentionally resize the window.
+
+A repeated client mismatch flags a window fault even when frame time is unchanged. If the window varies between repeats, the comparison remains unverified. Resolve the size mismatch before drawing conclusions about slowdowns.
+
 The runner looks for a large change in mean frame time, comparing high to low. It flags at least twice the pixel-count ratio or a candidate ratio at least twice both 1 and the stock ratio. These are review thresholds. No particular resolution is presumed faulty. A suspected change triggers a complete repeat. For a repeated slowdown the runner also compares two sets with the effect disabled when available. A shared slowdown warrants game investigation. Candidate-only changes warrant a fix review. Neither establishes causation.
 
-Run `python -I -B tests/DisplayChecks/test_pixels.py` to check scheduling and classification with controlled data. It exercises missed internal targets, ordinary scaling, framing changes, unstable repeats and shared versus candidate slowdowns. Real gameplay needs a game-specific harness. Exit 1 flags an observed fault for review, 2 means unverified. Keep missing evidence open.
+Run `python -I -B tests/DisplayChecks/test_pixels.py` to check scheduling and classification with controlled data. It exercises missed internal targets, fixed and variable windows, ordinary scaling, framing changes, unstable repeats and shared versus candidate slowdowns. Real gameplay needs a game-specific harness. Exit 1 flags an observed fault for review, 2 means unverified. Keep missing evidence open.
+
+## Glow proportions
+
+On native projection, viewport or effect changes, use the [projected effects](../../src/Native/NativeDisplay.md#projected-effects) cue. Add `glow` to the display plan when the same light can be isolated. Keep the separate pixel scope. This example uses an illustrative tolerance. Set it from observed stock variation and pixel rounding before measuring the candidate.
+
+```json
+{
+  "glow": {
+    "scene": "Station", "pose": "Gate facing east", "light": "Clock lamp",
+    "exposure": "locked EV 4", "phase": "steady", "contour": "half peak above background",
+    "tolerance": 0.05
+  }
+}
+```
+
+The runner requests two sequences. For `stock`, capture `reference` and `repeat` at 16:9. For `candidate`, resize the same window through `normal` (16:9), `tall` (16:10), `wide` (48:9) and `restored` (original 16:9 size). Use the same 16:9 dimensions throughout. Keep full, unscaled client PNGs in the trial directory. Match camera, lighting, effect settings and animation cue. Include uninterrupted `focused` and the SHA-256 of `captures.json` as `capturesSha256` in the usual observation.
+
+Write `captures.json` with the request's `trial`, observed `mode` and ordered `captures` array. The adapter measures the bounding rectangle at the chosen brightness contour in client pixels, left, top, width and height. Save the measurement method and source in the trial log. Each array item follows this example.
+
+```json
+{
+  "step": "wide", "image": "wide.png", "clear": true,
+  "scene": "Station", "pose": "Gate facing east", "light": "Clock lamp",
+  "exposure": "locked EV 4", "phase": "steady", "contour": "half peak above background",
+  "bounds": [1540, 260, 120, 80]
+}
+```
+
+Set `clear` only for an isolated, settled light. The comparison checks PNG dimensions and measured width divided by height. It does not infer a halo from pixels. Inspect the full frames separately. A stable oval is valid. A candidate ratio outside the relative tolerance of the reference returns 1. Incomplete evidence, mismatched conditions and unstable stock return 2. Run `python -I -B tests/DisplayChecks/test_glow.py` for synthetic comparisons.

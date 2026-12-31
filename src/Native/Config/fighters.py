@@ -18,11 +18,11 @@ def movement(modes, details, shortcut=""):
     }
 
 
-def smoothing(limits):
+def smoothing(limits, modes="offline Training, Versus and Arcade"):
     return {
         "visualinterpolation": (
             "Smooth motion in local fights",
-            "Smooths motion above 60 FPS in offline Training, Versus and Arcade. Adds up to 17 ms of "
+            f"Smooths motion above 60 FPS in {modes}. Adds up to 17 ms of "
             "visual delay. Turn off to restore the game's frame limit and VSync.",
             "Extra frames blend the last two positions. At 60 updates per second, the picture can trail "
             f"the fight by one update (16.7 ms). {limits} "
@@ -58,11 +58,17 @@ HELP = {
         ),
         **smoothing("Fight Request must be off. Flashes can still jump."),
     },
-    "Lion": movement(
-        "local fights in disconnected tournament mode",
-        "Online sessions, "
-        "spectating and replays keep the original limits.", "F7",
-    ),
+    "Lion": {
+        **movement(
+            "local fights in disconnected tournament mode",
+            "Online sessions, "
+            "spectating and replays keep the original limits.", "F7",
+        ),
+        **smoothing(
+            "Online sessions, spectating and replays keep the game's timing. Flashes can still jump.",
+            "disconnected tournament mode",
+        ),
+    },
     "GranblueFantasyVersusRising": {
         "enableconsole": console(
             "Only in offline Training, Versus, Arcade and Survival. Removed everywhere else. "
@@ -96,6 +102,12 @@ HELP = {
             "Works in Arcade, Versus, Survival, Training, Tutorial, Mission, Combo and local Team of 3 "
             "practice. Online play, matchmaking, network training and replays keep normal spacing. "
             "Attacks keep their usual reach. Reducing the space can move fighters closer immediately.",
+        ),
+        "enableconsole": console("Menus and offline fights only. Unavailable while waiting for a match, online and in replays."),
+        "disablechromaticaberration": FRINGE,
+        **smoothing(
+            "Also works in the other offline fights and practice modes. Online play, matchmaking, "
+            "network training and replays keep the usual 60 FPS."
         ),
     },
 }
