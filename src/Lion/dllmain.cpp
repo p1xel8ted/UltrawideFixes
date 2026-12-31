@@ -10,6 +10,7 @@
 #include "PauseLayout.h"
 #include "FighterBounds.h"
 #include "AssistView.h"
+#include "Interpolation.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -22,15 +23,19 @@ static void* localTable[117];
 
 static bool Project(void* player, void* viewport, Lion::Projection* data, int stereo)
 {
-    const bool success = original(player, viewport, data, stereo);
     // Only CalcSceneViewInitOptions. Widget sizing also queries the local
     // player's projection and must still see the original 16:9 rectangle.
-    if (_ReturnAddress() != g_base + 0x39BDC77) return success;
+    const bool scene = _ReturnAddress() == g_base + 0x39BDC77;
+    Interpolation::scene = scene;
+    const bool success = original(player, viewport, data, stereo);
+    Interpolation::scene = false;
+    if (!scene) return success;
     AssistView::Reset();
     if (!success || !data) return success;
     static thread_local NativeDisplay::WindowMonitor monitor;
     monitor.report(window, Log);
     MovementSettings::Poll(window);
+    MotionSettings::Poll();
     if (IsIconic(window)) return success;
     RECT client{};
     if (!GetClientRect(window, &client) || client.right != data->full.right ||
@@ -45,6 +50,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     frame.viewport = { double(after.left), double(after.top), after.width(), after.height() };
     FighterBounds::Update(static_cast<BYTE*>(player), changed ? client.right : 0, client.bottom);
     AssistView::Update(static_cast<BYTE*>(player), changed ? client.right : 0, client.bottom);
+    Interpolation::Draw();
     Meters::Fit(static_cast<BYTE*>(player), frame);
     Selection::Fit(static_cast<BYTE*>(player), frame, SelectionArt::Fit);
     PauseLayout::Fit(static_cast<BYTE*>(player), frame);
@@ -257,6 +263,7 @@ static DWORD WINAPI Start(void* module)
     {
         memcpy(localTable, stock, sizeof(localTable));
         localTable[0x370/8] = (void*)Project;
+        localTable[0x2D0/8] = (void*)Interpolation::View;
         LionUI::enabled = LionUI::slots.bind(entry, [&](BYTE* at, const char* moduleName, const char* hash) {
             return !_stricmp(moduleName, "Lion-Win64-Shipping.exe") && !_stricmp(hash, verifiedHash) &&
                 at == g_base + 0x39C51E0 && at == stock[0x370/8] && ProjectionCode(at) &&
