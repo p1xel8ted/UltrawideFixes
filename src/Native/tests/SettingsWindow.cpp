@@ -129,7 +129,14 @@ int main(int argc, char** argv)
             for (int n = 0; n < 5; ++n) frame();
             assert(helpVisible());
             if (i == 6) assert(model.blockedBy(model.fields[i]));
-            if (i == 7) snapshot(surface, "motion.bmp");
+            if (i == 7)
+            {
+                snapshot(surface, "motion.bmp");
+                assert(!model.blockedBy(model.fields[8]) && !model.blockedBy(model.fields[9]));
+                key(ImGuiKey_Space);
+                assert(!GetPrivateProfileIntW(L"Experimental", L"VisualInterpolation", 1, model.file.c_str()));
+                assert(model.blockedBy(model.fields[9]));
+            }
         }
         // The last two focus stops explain locked settings. Enable their
         // parent, then edit the newly available frame limit with the keyboard.
@@ -165,7 +172,8 @@ int main(int argc, char** argv)
         frame();
         frame();
         assert(!panel.confirming && !model.restart());
-        assert(model.blockedBy(limit) && !strcmp(limit.value, "Unlimited"));
+        assert(!model.blockedBy(limit) && !strcmp(limit.value, "Unlimited"));
+        assert(GetPrivateProfileIntW(L"Experimental", L"VisualInterpolation", 0, model.file.c_str()));
         mouse = {100*scale, 140*scale};
         for (int i = 0; i < 10; ++i) frame();
         io.AddMouseWheelEvent(0, 20);

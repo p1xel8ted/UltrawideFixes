@@ -16,9 +16,10 @@ static void RunMenuBlurTests()
     check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
         D3D11_SDK_VERSION, &device, nullptr, &context));
 
-    enum Scene { Menu, FullWidth, Fade, Loading, Collection, Profile };
+    enum Scene { Menu, FullWidth, Fade, Loading, Collection, Profile, TallMenu, TallStage, OpenBottom };
     auto run = [&](UINT width, UINT height, Scene scene) {
         const UINT side = width > height * 16 / 9 ? (width - height * 16 / 9) / 2 : 0;
+        const UINT band = height > width * 9 / 16 ? (height - width * 9 / 16) / 2 : 0;
         const bool room = scene == Collection || scene == Profile;
         const UINT left = room ? width / (scene == Profile ? 10 : 7) : 0;
         const UINT right = scene == Collection ? width / 8 : 0;
@@ -31,6 +32,14 @@ static void RunMenuBlurTests()
                 pixel = 0xffffffff;
             if (room && x >= left && x < width - right)
                 pixel = y < height/3 ? 0xff306090 : 0xff3c7299;
+            if (scene == TallMenu || scene == TallStage || scene == OpenBottom)
+            {
+                if (y >= band && y < (scene == OpenBottom ? height : height-band))
+                    pixel = y < height/2 ? 0xffda6040 : 0xff4070da;
+                if (scene == TallStage && y >= height*4/5) pixel = 0xff000000;
+                if (scene == TallMenu && y >= height-band) pixel = 0xff080a10;
+                if (scene == TallMenu && y == band/2 && x == width/2) pixel = 0xffffffff;
+            }
             if (scene == FullWidth || (scene == Menu && x >= side && x < width - side))
             {
                 // Fine white strokes on two distinct colours must lose their sharp edges in the sides.
@@ -87,6 +96,17 @@ static void RunMenuBlurTests()
                 if (right) assert(actual[width-right] != original[width-right] && actual[width-1] != original[width-1]);
                 continue;
             }
+            if ((scene == TallMenu || scene == TallStage) && width*10 == height*16 &&
+                (y < band || y >= height-band))
+            {
+                for (UINT x = 0; x < width; ++x)
+                {
+                    const BYTE* p = row + 4*x;
+                    if (pixels[width*y+x] == 0xffffffff) assert(((const UINT*)row)[x] == 0xffffffff);
+                    else assert(y < band ? p[2] > p[0] : p[0] > p[2]);
+                }
+                continue;
+            }
             assert(!memcmp(row + margin * 4, pixels.data() + width * y + margin, (width - 2 * margin) * 4));
             if (!margin || y < height / 4 || y >= height * 3 / 4) continue;
             for (UINT start : { 0u, width - margin })
@@ -105,6 +125,12 @@ static void RunMenuBlurTests()
     };
     run(960, 540, Menu);
     run(864, 540, Menu);
+    run(864, 540, TallMenu);
+    run(864, 540, TallStage);
+    run(864, 540, OpenBottom);
+    run(864, 540, Loading);
+    run(864, 540, Fade);
+    run(720, 540, TallMenu);
     run(1280, 540, Menu);
     run(1921, 540, Menu);
     run(1440, 270, Menu);
@@ -114,5 +140,5 @@ static void RunMenuBlurTests()
     run(1440, 270, Collection);
     run(1440, 270, Profile);
     run(1280, 540, Menu);
-    puts("Menu blur: map selection, WARP pixels, odd width, resize, loading and context state passed");
+    puts("Menu blur: map selection, WARP pixels, 16:10 bands, odd width, resize, loading and context state passed");
 }
