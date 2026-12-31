@@ -100,7 +100,7 @@ def infer(game, name, value):
     if name == "frameratelimit":
         return "text" if value.lower() == "unlimited" else "integer 0 1000"
     if name == "zeroview":
-        return "choice Wide|Original"
+        return "choice Original|Wide|Full"
     return "boolean" if value in ("0", "1") else "text"
 
 
