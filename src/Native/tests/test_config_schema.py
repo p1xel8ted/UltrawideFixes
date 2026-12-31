@@ -217,7 +217,7 @@ HUDAspect=16:9
             "FIST": '"FOVMultiplier", "Gameplay field of view", "1.00", Kind::Decimal, 0.5f, 2.0f, "", true',
             "Lion": '"WalkAreaPercent", "Extra movement space (%)", "100", Kind::Integer, 0, 100, "", true',
             "BladesAndBattles": '"Unlimited", Kind::Text',
-            "MegaManZeroZX": '"Wide|Original", true',
+            "MegaManZeroZX": '"Original|Wide|Full", true',
         }
         for game, expected in cases.items():
             with self.subTest(game=game):
