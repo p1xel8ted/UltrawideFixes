@@ -289,6 +289,7 @@ static const int ScreenHeight = 192;
 static const int MiddleLine = 96;
 static const int BarLines = 16;
 static const int LongestShake = 4;
+static const int ShortestCut = 32;
 // Words in a line's settings. Each layer has its own control, then its own scroll across and down.
 static const int LayersOn = 0;
 static const int CellBank = 1;
@@ -339,11 +340,31 @@ static WORD* MapCell(BYTE* video, const WORD* line, int layer, int across, int d
     return (WORD*)(video + (((line[CellBank] >> 11 & 7) << 16) + map * 0x800 + (y % 256 / 8 * 32 + x % 256 / 8) * 2) % VideoSize);
 }
 
+static const int TileSize = 32;
+
+static const BYTE* TileOf(const BYTE* video, const WORD* line, int layer, WORD cell)
+{
+    int tile = ((line[CellBank] >> 8 & 7) << 16) + (line[LayerControl + layer] >> 2 & 15) * 0x4000 + (cell & 1023) * TileSize;
+    return video + tile % VideoSize;
+}
+
 static bool EmptyCell(const BYTE* video, const WORD* line, int layer, WORD cell)
 {
-    static const BYTE nothing[32] = {};
-    int tile = ((line[CellBank] >> 8 & 7) << 16) + (line[LayerControl + layer] >> 2 & 15) * 0x4000 + (cell & 1023) * sizeof(nothing);
-    return memcmp(video + tile % VideoSize, nothing, sizeof(nothing)) == 0;
+    static const BYTE nothing[TileSize] = {};
+    return memcmp(TileOf(video, line, layer, cell), nothing, TileSize) == 0;
+}
+
+// True when the tile is drawn all the way down its left or right side. Each byte is two pixels, the left one in
+// the lower half.
+static bool SolidSide(const BYTE* video, const WORD* line, int layer, WORD cell, bool right)
+{
+    const BYTE* tile = TileOf(video, line, layer, cell);
+    if (cell & FlipAcross) right = !right;
+    for (int row = 0; row < TileSize; row += 4)
+    {
+        if ((right ? tile[row + 3] & 0xF0 : tile[row] & 0x0F) == 0) return false;
+    }
+    return true;
 }
 
 static bool LayerOn(const WORD* line, int layer)
@@ -539,17 +560,22 @@ static void MirrorCell(BYTE* video, WORD* to, const WORD* from, WORD flip)
     *to = now;
 }
 
-// True when a background picture that stands still has nothing in its outer column, all the way down, and is
-// complete in the one beside it.
+// True when a picture that stands still has nothing in its outer column, all the way down, and is complete in
+// the one beside it. One in front of or behind the level can also start part of the way down, like the rocks at
+// the start of Zero 2. Its side is then cut off straight down to the bottom.
 static bool PictureStops(void* chip, BYTE* video, int layer, int edge, int inward)
 {
+    bool complete = true;
+    int cut = 0;
     for (int number = BarLines; number < ScreenHeight - BarLines; number += 8)
     {
         const WORD* line = ScreenLine(chip, number);
         if (!LayerOn(line, layer) || !EmptyCell(video, line, layer, *MapCell(video, line, layer, edge, number))) return false;
-        if (EmptyCell(video, line, layer, *MapCell(video, line, layer, edge + inward, number))) return false;
+        WORD beside = *MapCell(video, line, layer, edge + inward, number);
+        if (EmptyCell(video, line, layer, beside)) complete = false;
+        cut = SolidSide(video, line, layer, beside, inward < 0) ? cut + 8 : 0;
     }
-    return true;
+    return complete || (layer != 1 && cut >= ShortestCut);
 }
 
 // The original view stops 8 columns short of each side of the DS screen. Past the end of a room those columns
