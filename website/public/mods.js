@@ -21,8 +21,8 @@ function pageURL(filters) {
   return url;
 }
 
-function artwork(img, mod, full = false) {
-  const sources = [...new Set(full ? [mod.picture, mod.thumbnail] : [mod.thumbnail, mod.picture])].filter(Boolean);
+function artwork(img, mod) {
+  const sources = [...new Set([mod.thumbnail, mod.picture])].filter(Boolean);
   function next() {
     if (!sources.length) img.onerror = null;
     img.src = sources.shift() || "assets/landscape.svg";
@@ -118,7 +118,7 @@ async function loadDescription(mod) {
   // The build uses the same HTML allowlist as the ultrawide release pages.
   notes.innerHTML = html;
   sectionLinks((section) => location.pathname + location.search + "#release-" + section);
-  setupScreenshots([$("picture"), ...notes.querySelectorAll("img")]);
+  setupScreenshots(notes.querySelectorAll("img"));
   if (location.hash.startsWith("#release-")) jump(decodeSection(location.hash.slice("#release-".length)));
   if (location.hash === "#reading") notes.scrollIntoView();
 }
@@ -148,11 +148,6 @@ function show(mod, mods) {
     label.textContent = value;
     $("meta").append(label);
   }
-  const picture = $("picture");
-  picture.onload = () => { $("cover").href = picture.currentSrc; };
-  artwork(picture, mod, true);
-  $("cover").href = picture.src;
-  setupScreenshots([picture]);
   for (const [name, note, id] of mod.requirements) {
     const item = document.createElement("li");
     const dependency = mods.find((m) => m.domain === mod.domain && m.id === id);

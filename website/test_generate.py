@@ -29,8 +29,13 @@ class DetailPageTests(unittest.TestCase):
                 self.assertNotIn("<!-- detail page -->", page)
                 for name in ("saveFix", "reactionPanel", "followGame"):
                     self.assertEqual(name in ids, html == "index.html")
-                for name in ("summary", "dependencies", "cover", "files"):
+                for name in ("summary", "dependencies", "files"):
                     self.assertEqual(name in ids, html == "mods.html")
+                if html == "mods.html":
+                    self.assertNotIn("cover", ids)
+                    self.assertNotIn("picture", ids)
+                    card = page.split('<template id="card">', 1)[1].split("</template>", 1)[0]
+                    self.assertIn("<img ", card)
                 self.assertTrue((output / script).read_text(encoding="utf-8").startswith(shared))
 
 

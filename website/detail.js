@@ -111,7 +111,7 @@ function setupScreenshots(images) {
   // Keep images that link elsewhere (such as support buttons) out of the viewer.
   shots = [...images].filter((image) => {
     const link = image.closest("a");
-    return !link || link.id === "cover" || link.href === image.src;
+    return !link || link.href === image.src;
   });
   shots.forEach((image, index) => {
     let link = image.closest("a");

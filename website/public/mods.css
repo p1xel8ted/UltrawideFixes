@@ -99,18 +99,6 @@ nav a[aria-current] {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-#cover {
-  width: fit-content;
-  max-width: min(100%, 420px);
-  border-radius: 10px;
-  cursor: zoom-in;
-  margin-bottom: 24px;
-}
-#picture {
-  max-width: 100%;
-  max-height: min(420px, 70vh);
-  border-radius: inherit;
-}
 #notes a[aria-haspopup="dialog"] img {
   cursor: zoom-in;
   border-radius: 6px;
@@ -139,14 +127,6 @@ nav a[aria-current] {
 @media (max-width: 900px) {
   .links .support {
     display: none;
-  }
-}
-@media (max-width: 800px) {
-  #picture {
-    max-height: min(420px, 42vh);
-  }
-  #cover {
-    margin-inline: auto;
   }
 }
 @media (max-width: 740px) {
