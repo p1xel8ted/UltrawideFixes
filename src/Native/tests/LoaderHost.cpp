@@ -42,12 +42,12 @@ int main(int argc, char** argv)
     if (!strcmp(argv[2], "adjacent") && !LoadLibraryW(L"Other.asi")) return 9;
     HMODULE fix = LoadLibraryW(L"Empty.asi");
     if (!fix || !StartLog(fix) || !g_sessionLog) return 5;
-    if (!strcmp(argv[2], "reshade"))
+    if (!strcmp(argv[2], "graphics-mods"))
     {
-        for (int i = 0; i < 5000 && NativeReShade::snapshots < 1; ++i) Sleep(1);
-        if (NativeReShade::snapshots != 1 || !LoadLibraryW(L"Late.addon")) return 12;
-        for (int i = 0; i < 5000 && NativeReShade::snapshots < 2; ++i) Sleep(1);
-        if (NativeReShade::snapshots != 2) return 13;
+        for (int i = 0; i < 5000 && NativeGraphicsMods::snapshots < 1; ++i) Sleep(1);
+        if (NativeGraphicsMods::snapshots != 1 || !LoadLibraryW(L"Late.addon")) return 12;
+        for (int i = 0; i < 5000 && NativeGraphicsMods::snapshots < 2; ++i) Sleep(1);
+        if (NativeGraphicsMods::snapshots != 2) return 13;
     }
     if (!WaitForHashes()) return 6;
     Log("Window opened");

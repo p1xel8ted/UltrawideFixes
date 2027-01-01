@@ -182,13 +182,17 @@ namespace NativeFileHashes
     }
 }
 
-namespace NativeReShade
+namespace NativeGraphicsMods
 {
-    // ReShade's SDK checks both exports because the proxy can have any name.
+    // Identify renamed proxies by paired exports without calling into them.
     static const char* Identify(HMODULE module, const wchar_t* name)
     {
         if (GetProcAddress(module, "ReShadeRegisterAddon") && GetProcAddress(module, "ReShadeUnregisterAddon"))
             return "ReShade loaded";
+        if (GetProcAddress(module, "SK_GetDLLRole") && GetProcAddress(module, "SK_GetCommandProcessor"))
+            return "Special K loaded";
+        if (!_wcsicmp(name, L"SpecialK32.dll") || !_wcsicmp(name, L"SpecialK64.dll") || !_wcsicmp(name, L"SpecialK.dll"))
+            return "Possible Special K (filename)";
         const wchar_t* ext = wcsrchr(name, L'.');
         if (!ext) return nullptr;
         bool addon = !_wcsicmp(ext, L".addon") || !_wcsicmp(ext, L".addon32") || !_wcsicmp(ext, L".addon64");
@@ -331,7 +335,7 @@ static bool StartLog(HMODULE module, bool startSettings = true)
         LogLocalLoaders();
         NativeFileHashes::Module(module);
         NativeFileHashes::Module(nullptr); // Game executable
-        StartLogWorker(NativeReShade::Run);
+        StartLogWorker(NativeGraphicsMods::Run);
     }
 #ifdef NATIVE_CONFIG_MANAGER
     if (startSettings) NativeConfig::Start(module, Log);
