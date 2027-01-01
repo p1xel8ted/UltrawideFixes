@@ -6,7 +6,7 @@
     <link rel="canonical" href="https://www.p1xel8ted.dev/" />
     <script>
       // Direct visits to the project path use the homepage. Local previews stay standalone.
-      if (["https://p1xel8ted.github.io", "https://www.p1xel8ted.dev"].includes(location.origin) && location.pathname.startsWith("/UltrawideFixes/")) {
+      if (location.origin === "https://www.p1xel8ted.dev" && location.pathname.startsWith("/UltrawideFixes/")) {
         location.replace("/" + location.search + location.hash);
       }
     </script>

@@ -3,7 +3,6 @@ import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
 import { deleteScreenshot, getScreenshot, ScreenshotError } from "./screenshots.js";
-import { siteOrigin } from "./site.js";
 
 const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", "Closed"];
 const acceptingVotes = "status IN ('Requested', 'Planned', 'In progress')";
@@ -65,7 +64,7 @@ function requireBrowser(voter) {
 async function verify(request, env, action, voter, token, session) {
   requireBrowser(voter);
   const secret = env.TURNSTILE_SECRET;
-  const host = new URL(siteOrigin(request, env) || env.SITE_ORIGIN).hostname;
+  const host = new URL(env.SITE_ORIGIN).hostname;
   const testing = secret === turnstileTestSecret;
   if (!secret || (testing && (!localHosts.has(host) || !localHosts.has(new URL(request.url).hostname)))) {
     throw new HttpError(503, "Verification is not configured.");
@@ -205,7 +204,7 @@ async function reactions(request, env, page) {
   const counts = rows => Object.fromEntries(rows.map(row => [row.reaction, row.total]));
   if (request.method === "GET") return Response.json({ counts: counts((await totals.all()).results) });
 
-  if (!siteOrigin(request, env)) throw new HttpError(403, "Origin not allowed.");
+  if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new HttpError(403, "Origin not allowed.");
   const { voter, reaction, active } = await body(request);
   if (!["+1", "heart", "hooray", "rocket"].includes(reaction) || typeof active !== "boolean") {
     throw new HttpError(400, "Choose a valid reaction.");
@@ -303,12 +302,11 @@ async function moderate(request, env, url) {
 }
 
 async function accountRoute(request, env, path) {
-  const origin = siteOrigin(request, env);
-  if (!origin) throw new HttpError(403, "Origin not allowed.");
+  if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new HttpError(403, "Origin not allowed.");
   if (request.method === "POST" && path === "/account/login") {
     const data = await body(request);
     await limitChanges(request, env, "login", "signin");
-    return Response.json(await signIn(env, data, origin));
+    return Response.json(await signIn(env, data));
   }
   const release = path.match(/^\/account\/reactions\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/);
   if (release && (request.method === "GET" || request.method === "POST")) {
@@ -370,7 +368,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
-    const publicSite = !url.pathname.startsWith("/admin/") && siteOrigin(request, env);
+    const publicSite = !url.pathname.startsWith("/admin/") && origin === env.SITE_ORIGIN;
     if (origin && origin !== url.origin && !publicSite) {
       return Response.json({ error: "Origin not allowed." }, { status: 403 });
     }
