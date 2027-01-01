@@ -71,13 +71,16 @@ async function showReactions(game, github = {}, article) {
   const row = $("siteTotals");
   const choices = ["+1", "heart", "hooray", "rocket"];
   const online = $("accountButton").dataset.api && location.protocol !== "file:";
-  if (mod && !online) return;
+  $("reactionPanel").hidden = false;
+  if (mod && !online) {
+    row.hidden = true;
+    return;
+  }
   const signedIn = profile?.account;
   if (!mod) {
     $("githubNotice").hidden = !signedIn;
     if (signedIn) $("githubNotice").textContent = "Public on GitHub as @" + signedIn.login;
   }
-  $("reactionPanel").hidden = false;
   row.setAttribute("aria-label", online ? "Reactions" : "GitHub reactions");
   function githubLinks(onlyExtras) {
     for (const [id, count] of Object.entries(github)) {

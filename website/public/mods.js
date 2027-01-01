@@ -190,7 +190,7 @@ function show(mod, mods) {
   if (mod.version) gameLabel.append(" · Version " + mod.version);
   $("meta").append(gameLabel);
   for (const value of [
-    number.format(mod.downloads) + " downloads · " + number.format(mod.endorsements) + " endorsements",
+    number.format(mod.downloads) + " downloads",
     "Updated " + date.format(new Date(mod.updated)),
   ]) {
     const label = document.createElement("span");
@@ -216,6 +216,11 @@ function show(mod, mods) {
   $("images").href = url + "?tab=images";
   $("changes").href = url + "?tab=logs";
   $("release").href = url;
+  const endorsements = $("nexusEndorsements");
+  const count = number.format(mod.endorsements);
+  endorsements.querySelector("span").textContent = count;
+  endorsements.title = count + (mod.endorsements === 1 ? " endorsement" : " endorsements") + " on Nexus Mods";
+  endorsements.setAttribute("aria-label", endorsements.title);
   showReactions(mod);
   if (mod.hasDescription) {
     loadDescription(mod).catch((error) => {

@@ -35,9 +35,11 @@ class DetailPageTests(unittest.TestCase):
                 self.assertTrue({"reactionPanel", "siteTotals"} <= set(ids))
                 for name in ("requestPanel", "githubNotice"):
                     self.assertEqual(name in ids, html == "index.html")
-                for name in ("summary", "dependencies", "files"):
+                for name in ("summary", "dependencies", "files", "nexusEndorsements"):
                     self.assertEqual(name in ids, html == "mods.html")
                 if html == "mods.html":
+                    self.assertIn('<span id="nexusEndorsements" role="img">', page)
+                    self.assertLess(page.index('id="siteTotals"'), page.index('id="nexusEndorsements"'))
                     self.assertNotIn("cover", ids)
                     self.assertNotIn("picture", ids)
                     card = page.split('<template id="card">', 1)[1].split("</template>", 1)[0]
