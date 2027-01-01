@@ -114,6 +114,41 @@ function browse(mods) {
   draw();
 }
 
+async function loadDescription(mod) {
+  const response = await fetch("descriptions/" + key(mod) + ".json");
+  if (!response.ok) throw new Error("Mod description HTTP " + response.status);
+  const { html } = await response.json();
+  const article = $("bodyText");
+  // Build-time Markdown rendering uses the same HTML allowlist as the game pages.
+  article.innerHTML = html;
+  // The homepage's base URL points at the project, not the current mod.
+  const here = location.pathname + location.search;
+  for (const link of article.querySelectorAll('a[href^="#"]')) {
+    link.href = here + link.getAttribute("href");
+  }
+  const headings = article.querySelectorAll("h2[id]");
+  if (headings.length > 1) {
+    const sections = $("sections");
+    for (const heading of headings) {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = here + "#" + heading.id;
+      link.textContent = heading.textContent;
+      item.append(link);
+      sections.querySelector("ul").append(item);
+    }
+    sections.hidden = false;
+    sections.open = matchMedia("(min-width: 901px)").matches;
+  }
+  $("readMore").href = here + "#reading";
+  $("readMore").hidden = false;
+  $("reading").hidden = false;
+  if (location.hash) {
+    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if ($("reading").contains(target)) target.scrollIntoView();
+  }
+}
+
 function show(mod, mods) {
   const url = "https://www.nexusmods.com/" + mod.domain + "/mods/" + mod.id;
   document.title = mod.name + " – " + mod.game + " | p1xel8ted";
@@ -145,6 +180,12 @@ function show(mod, mods) {
   $("changes").href = url + "?tab=logs";
   $("description").href = url;
   $("mod").hidden = false;
+  if (mod.hasDescription) {
+    loadDescription(mod).catch((error) => {
+      console.warn(error);
+      $("description").textContent = "Full description on Nexus Mods";
+    });
+  }
 }
 
 async function start() {

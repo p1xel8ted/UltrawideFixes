@@ -87,11 +87,19 @@
             </div>
             <div id="actions">
               <a id="files"><img src="assets/profiles/nexusmods.svg" width="28" alt="" /> Download on Nexus Mods</a>
-              <a id="description">Full description</a>
+              <a id="readMore" hidden>Full description ↓</a>
+              <a id="description">Nexus page</a>
               <a id="images">Images</a>
               <a id="changes">Nexus logs</a>
             </div>
           </div>
+        </div>
+        <div id="reading" tabindex="-1" hidden>
+          <details id="sections" hidden>
+            <summary>On this page</summary>
+            <ul></ul>
+          </details>
+          <article class="markdown-body" id="bodyText" aria-label="Mod description"></article>
         </div>
       </section>
       <template id="card">

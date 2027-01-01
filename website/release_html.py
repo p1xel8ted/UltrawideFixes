@@ -27,14 +27,14 @@ def _fragment(text):
 class _Release(HTMLParser):
     def __init__(self, body, tag, artwork):
         super().__init__()
-        self.base = f"https://github.com/{REPOSITORY}/releases/tag/{quote(tag, safe='')}"
+        self.base = f"https://github.com/{REPOSITORY}/releases/tag/{quote(tag, safe='')}" if tag else ""
         self.artwork = artwork
         self.assets = {m[1].lower(): m[0] for m in _ASSET.finditer(body)}
         self.parts = []
         self.skip = self.anchor = self.heading = None
         self.ids = set()
         self.screenshots = 0
-        self.banner = True
+        self.banner = bool(tag)
 
     def url(self, value):
         if not value or re.search(r"[\x00-\x1f\\]", value):
@@ -71,7 +71,7 @@ class _Release(HTMLParser):
         elif self.banner:
             label = "release-banner"
             self.banner = False
-        elif self.screenshots:
+        elif self.screenshots and self.base:
             label = "release-shot"
         extra = f' class="{label}"' if label else ""
         for key in ("width", "height"):

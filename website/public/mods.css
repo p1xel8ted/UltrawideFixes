@@ -154,7 +154,67 @@ nav a[aria-current] {
 #files:hover {
   border-color: var(--sky);
 }
+#readMore {
+  color: var(--sky);
+}
+#reading {
+  border-top: 1px solid var(--edge);
+  margin-top: 44px;
+  padding-top: 36px;
+  scroll-margin-top: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 80ch) minmax(200px, 280px);
+  gap: 24px 6%;
+  align-items: start;
+}
+#bodyText {
+  grid-area: 1 / 1;
+}
+#sections {
+  grid-area: 1 / 2;
+  position: sticky;
+  top: 24px;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  border-left: 1px solid var(--edge);
+  padding: 8px 24px;
+}
+#sections summary {
+  font: 600 19px Space, sans-serif;
+  cursor: pointer;
+}
+#sections ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+#sections a {
+  justify-content: start;
+  color: var(--muted);
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+#sections a:hover,
+#sections a:focus-visible {
+  color: var(--sky);
+}
 @media (max-width: 900px) {
+  #reading {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 28px;
+    padding-top: 24px;
+  }
+  #sections, #bodyText {
+    grid-area: auto;
+  }
+  #sections {
+    position: static;
+    border: none;
+    padding: 8px;
+  }
+  #sections a {
+    min-height: 44px;
+  }
   .links .support {
     display: none;
   }

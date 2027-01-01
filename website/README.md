@@ -37,6 +37,7 @@ preserves the original hand-picked images independently of the automated release
 From the repository root, use Python 3.11 or later and GitHub CLI with read access.
 
 ```powershell
+python -m pip install -r website/requirements.txt
 python -m unittest discover -s website
 python website/generate.py build
 ```
@@ -67,9 +68,21 @@ Each build queries the public Nexus GraphQL API for p1xel8ted's uploads in creat
 checks the uploader and keeps published, non-adult listings. No personal key is needed.
 The five largest categories appear in the dropdown. Steam background IDs come from
 `games.json` and `EXTRA_ART` in `nexus.py`. New games default to the Graveyard Keeper banner.
-Downloads, full descriptions, galleries and logs stay on Nexus.
+Downloads, galleries and logs stay on Nexus.
 
-If Nexus is unavailable the build warns and tries the last deployed index. If neither
+For the full descriptions, pass `--descriptions <checkout>` to the build command.
+The collection workflow checks out the description repository's main branch with
+the read-only `MOD_DESCRIPTIONS_READ_KEY` deploy key on each build. This includes
+the six-hour refresh. Run the workflow manually for an earlier refresh.
+
+The build matches the game domain, mod ID and UID against current public listings.
+It takes the summary from `mod.json` and renders the corresponding Markdown below
+the README title. Only the summary and sanitised body are published. Each detail
+page requests its own file in `descriptions/<domain>/<id>.json`. Listings without
+a matching README still link to Nexus. No credentials are sent to the browser.
+
+If Nexus is unavailable the build warns and tries the last deployed index, without
+publishing private content against stale data. If neither
 source works, the profile link remains available. Run the collection workflow again
 to refresh the catalogue or wait for the scheduled build.
 

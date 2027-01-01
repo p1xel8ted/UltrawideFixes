@@ -11,7 +11,7 @@ import nexus
 def mod(number=1, **values):
     return {
         "uploader": {"memberId": nexus.MEMBER}, "game": {"domainName": "game", "name": "A & B"},
-        "gameId": 5, "status": "published", "adultContent": False, "modId": number,
+        "gameId": 5, "status": "published", "adultContent": False, "modId": number, "uid": str(number),
         "name": "Widget", "version": "1.2", "summary": "More &amp; less",
         "updatedAt": "2026-01-01T00:00:00Z", "downloads": 12, "endorsements": 4,
         "pictureUrl": "https://staticdelivery.nexusmods.com/image.jpg", "thumbnailLargeUrl": None,

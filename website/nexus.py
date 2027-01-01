@@ -23,7 +23,7 @@ query Portfolio($offset: Int!) {
     nodes {
       uploader { memberId }
       game { domainName name }
-      status adultContent gameId modId name summary version downloads endorsements updatedAt
+      status adultContent gameId modId uid name summary version downloads endorsements updatedAt
       thumbnailLargeUrl pictureUrl
       modRequirements {
         nexusRequirements { nodes { gameId modId modName notes externalRequirement } }
@@ -70,7 +70,8 @@ def listing(row):
         required.append((req["modName"], req["notes"], target))
     required += [(r["gameExpansion"]["name"], r["notes"], None) for r in dlcs]
     return {
-        "game": game["name"], "domain": domain, "id": row["modId"], "name": unescape(row["name"]),
+        "game": game["name"], "domain": domain, "id": row["modId"], "uid": row["uid"],
+        "name": unescape(row["name"]),
         "summary": unescape(row["summary"] or "").strip(), "version": row["version"],
         "downloads": row["downloads"], "endorsements": row["endorsements"], "updated": row["updatedAt"],
         "thumbnail": image(row["thumbnailLargeUrl"]), "picture": image(row["pictureUrl"]),
@@ -98,7 +99,7 @@ def catalog():
     return mods
 
 
-def build_mods(output, games):
+def build_mods(output, games, descriptions=None):
     """A Nexus outage must not block a fix release. Keep the last public index when available."""
     try:
         mods = catalog()
@@ -113,6 +114,13 @@ def build_mods(output, games):
                 raise ValueError("Invalid previous mod list")
         except (OSError, HTTPException, ValueError, TypeError):
             mods = []
+        # A stale listing must not authorise publication of new private content.
+        descriptions = None
+    for mod in mods:
+        mod.pop("hasDescription", None)
+    if descriptions is not None:
+        from descriptions import write_descriptions
+        write_descriptions(output, mods, descriptions)
     steam = {**EXTRA_ART, **{g["name"]: g["steam"] for g in games if g.get("steam")}}
     for mod in mods:
         mod["steam"] = steam.get(mod["game"])

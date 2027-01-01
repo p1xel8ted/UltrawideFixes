@@ -339,6 +339,7 @@ def main():
     sync.add_argument("--steam", type=int)
     build = commands.add_parser("build", help="Check the README and build the public site")
     build.add_argument("--output", type=Path, default=HERE / "_site")
+    build.add_argument("--descriptions", type=Path, help="Local checkout of the mod description repository")
     build.add_argument("--defer-pending", action="store_true", help="Skip an early release event")
     args = parser.parse_args()
     games = read_json(CATALOG)
@@ -374,7 +375,7 @@ def main():
     write_badges(output, library)
     index = output / "index.html"
     page = render_projects(index.read_text(encoding="utf-8"), pinned_projects())
-    mods = build_mods(output, games)
+    mods = build_mods(output, games, args.descriptions)
     write_changed(index, render_mod_menu(configure_requests(page), mods))
     (output / "requests.json").write_text(json.dumps(game_requests(), ensure_ascii=False) + "\n", encoding="utf-8")
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))
