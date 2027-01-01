@@ -1,7 +1,7 @@
 [
   {"name": "1000xRESIST", "tag": "1000xRESIST", "engine": "Unity", "loader": "BepInEx 6", "steam": 1675830, "hero": true, "packages": [829604362]},
   {"name": "20 Minutes Till Dawn", "tag": "20MinutesTillDawn", "engine": "Unity", "loader": "BepInEx 5", "steam": 1966900, "packages": [160012620, 877740086]},
-  {"name": "2XKO", "tag": "2XKO", "engine": "Unreal Engine", "loader": "ASI", "artwork": false, "packages": [971534304]},
+  {"name": "2XKO", "tag": "2XKO", "engine": "Unreal Engine", "loader": "ASI", "artwork": false, "packages": [981772275]},
   {"name": "9th Dawn II", "tag": "9thDawnII", "engine": "Custom", "loader": "ASI", "steam": 279070, "packages": [888202379]},
   {"name": "Agatha Christie - Murder on the Orient Express", "tag": "AgathaChristieMOE", "engine": "Unity", "loader": "BepInEx 5", "steam": 1904790, "packages": [168750293, 877725964, 877726154]},
   {"name": "AI LIMIT", "tag": "AiLimit", "engine": "Unity", "loader": "BepInEx 6", "steam": 2407270, "packages": [830221636]},
