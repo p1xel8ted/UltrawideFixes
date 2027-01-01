@@ -51,10 +51,12 @@ class DetailPageTests(unittest.TestCase):
                 self.assertEqual(source.count("function showReactions("), 1)
 
     def test_cross_collection_updates_use_distinct_public_ids(self):
-        game = dict(name="Test", page="Test", updated="2026-01-02T01:02:03Z", downloads=12)
+        game = dict(name="Test", page="Test", tag="Test", engine="Unity", loader="ASI", packages=[],
+                    updated="2026-01-02T01:02:03Z", downloads=12)
         mod = dict(game="Test", domain="test", id=1, name="Save", updated="2026-01-03T01:02:03Z", summary="Example")
         other = dict(mod, domain="other", game="Other")
-        self.assertEqual(generate.follow_pages([game], [mod, other]), [
+        registry = generate.build_registry([game], [game], {"Test": {"assets": []}}, [mod, other])
+        self.assertEqual(generate.follow_pages(registry), [
             dict(page="Test", name="Test", updated=game["updated"]),
             dict(page="mod:test/1", game="Test", name="Save", updated=mod["updated"]),
             dict(page="mod:other/1", game="Other", name="Save", updated=other["updated"]),

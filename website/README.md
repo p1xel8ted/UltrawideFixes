@@ -6,6 +6,49 @@ engine, loader and the IDs of the current downloads. Two games can share a tag.
 The first import records existing public asset IDs. Subsequent package changes require
 a successful delivery check.
 
+## Project registry
+
+Every site build publishes [project-registry.json](https://www.p1xel8ted.dev/UltrawideFixes/project-registry.json).
+Use this file for cross-collection lookups. It covers the collection, public Nexus
+listings and the standalone tools selected in [project-sources.json](project-sources.json).
+The public site still loads the smaller indexes for each screen.
+
+Schema version 1 has two maps.
+
+- `projects` groups distribution pages by stable project ID. Keys are
+  `fix:<page>`, `mod:<domain>/<id>` and `tool:<repository>`. Vortex extensions
+  keep their Nexus IDs and have kind `tool`. Use `steam` to find related projects.
+  A repository identifies the owner’s public project collection. Missing information
+  stays null. Status `listed` says nothing about compatibility with a game update.
+- `pages` uses the exact bookmark and follow keys. Each entry links to its
+  project, public page and description when available. Fix entries list the
+  verified package IDs and filenames. A version is extracted per package when
+  unambiguous. Nexus entries retain their own versions, visibility and
+  requirements. A requirement gets a project link only for a matching listing
+  in the same domain. Other authors’ mods and DLC retain their original labels.
+
+An explicit `nexusMod` pairs the two editions under one fix project. For example,
+`Moonlighter` and `mod:moonlighter/29` both belong to `fix:Moonlighter`. The
+Graveyard Keeper fix points to Show Me Moar via `downloadPage`. Each remains
+its own project. The build derives `follow-pages.json` from the registry and
+keeps separate update dates for each page.
+
+After a local build, run these commands from the repository root to inspect a
+project, find everything using a dependency or list projects for a Steam app.
+
+```powershell
+python website/registry.py fix:Moonlighter
+python website/registry.py mod:graveyardkeeper/79
+python website/registry.py 599140
+```
+
+Use `--registry PATH` for a downloaded copy. Keep release details in
+`games.json` through the usual sync process. Add public domain defaults,
+individual listing overrides and standalone tools to `project-sources.json`.
+Only public information belongs there. Descriptions continue through the
+existing publication checks. Unknown Nexus listings appear automatically
+without a source mapping. Unavailable listings follow the site's Nexus fallback.
+
 ## Release a game
 
 After verifying a first release, run this from the repository root with the release
@@ -75,7 +118,7 @@ Mod links include the game domain because Nexus mod numbers are unique only with
 Each build queries the public Nexus GraphQL API for p1xel8ted's uploads in creation order,
 checks the uploader and keeps published, non-adult listings. No personal key is needed.
 The five largest categories appear in the dropdown. Steam background IDs come from
-`games.json` and `EXTRA_ART` in `nexus.py`. New games default to the Graveyard Keeper banner.
+`games.json` and domain mappings in `project-sources.json`. New games default to the Graveyard Keeper banner.
 Downloads, galleries and logs stay on Nexus.
 
 When a GitHub fix is also on Nexus, set `"nexusMod": "moonlighter/29"` in its

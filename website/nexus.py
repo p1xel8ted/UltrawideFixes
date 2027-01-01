@@ -8,13 +8,9 @@ import sys
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from registry import mod_key, steam_ids
+
 MEMBER = 4404677
-# Steam artwork for games outside the ultrawide catalogue.
-EXTRA_ART = {
-    "Sun Haven": 1432860, "Cult of the Lamb": 1313140, "Potion Permit": 1337760,
-    "Pharaoh: A New Era": 1351080, "Roots of Pacha": 1245560, "NieR Replicant": 1113560,
-    "Godsworn": 1328990,
-}
 QUERY = """
 query Portfolio($offset: Int!) {
   mods(filter: {uploaderId: {value: "4404677", op: EQUALS}},
@@ -122,16 +118,17 @@ def build_mods(output, games, descriptions=None):
     if descriptions is not None:
         from descriptions import write_descriptions
         write_descriptions(output, mods, descriptions)
-    steam = {**EXTRA_ART, **{g["name"]: g["steam"] for g in games if g.get("steam")}}
+    steam = steam_ids(games)
+    by_name = {g["name"]: g["steam"] for g in games if g.get("steam")}
     # Only hide a listing while the collection has a downloadable GitHub fix.
     fixes = {
         g["nexusMod"]: g.get("page", g["tag"]) for g in games
         if g.get("nexusMod") and g.get("packages") and not g.get("retired") and not g.get("external")
     }
     for mod in mods:
-        mod["steam"] = steam.get(mod["game"])
+        mod["steam"] = steam.get(mod["domain"], by_name.get(mod["game"]))
         mod.pop("ultrawidePage", None)  # Recheck even when reusing a cached index.
-        page = fixes.get(f"{mod['domain']}/{mod['id']}")
+        page = fixes.get(mod_key(mod))
         if page:
             mod["ultrawidePage"] = page
     (output / "mods.json").write_text(json.dumps(mods, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

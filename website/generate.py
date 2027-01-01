@@ -17,6 +17,7 @@ from downloads import read_history, total_downloads, validate_history, write_bad
 from nexus import build_mods, render_mod_menu
 from projects import pinned_projects, render_projects
 from readme import REPOSITORY, render_readme
+from registry import build_registry, follow_pages
 from release_html import render_release
 
 HERE = Path(__file__).resolve().parent
@@ -361,14 +362,6 @@ def build_details(output):
         write_changed(output / script, shared + "\n" + code)
 
 
-def follow_pages(library, mods):
-    """Names and update dates for visitors following items in both collections."""
-    pages = [dict(page=g["page"], name=g["name"], updated=g["updated"]) for g in library]
-    pages.extend(dict(page=f'mod:{m["domain"]}/{m["id"]}', name=m["name"], game=m["game"], updated=m["updated"])
-                 for m in mods)
-    return pages
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -419,7 +412,11 @@ def main():
     page = render_projects(index.read_text(encoding="utf-8"), pinned_projects())
     mods = build_mods(output, games, args.descriptions)
     write_changed(index, render_mod_menu(page, mods))
-    following = json.dumps(follow_pages(library, mods), ensure_ascii=False, separators=(",", ":"))
+    registry = build_registry(games, library, public_releases(rows), mods)
+    payload = json.dumps(registry, ensure_ascii=False, separators=(",", ":"))
+    (output / "project-registry.json").write_text(payload + "\n", encoding="utf-8")
+    print(f'Indexed {len(registry["projects"])} projects and {len(registry["pages"])} pages')
+    following = json.dumps(follow_pages(registry), ensure_ascii=False, separators=(",", ":"))
     (output / "follow-pages.json").write_text(following + "\n", encoding="utf-8")
     (output / "requests.json").write_text(json.dumps(game_requests(), ensure_ascii=False) + "\n", encoding="utf-8")
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))

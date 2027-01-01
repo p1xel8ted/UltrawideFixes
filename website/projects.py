@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from readme import REPOSITORY
+from registry import OWNER, SOURCES
 
 PINS = """
 query($login: String!) {
@@ -21,11 +22,11 @@ query($login: String!) {
 # Only display names and icons are local. GitHub supplies the pins and descriptions.
 LABELS = {
     "p1xel8ted/game-mods": ("Game Mods", "pad"),
-    "p1xel8ted/specialklocalupdater": ("Special K Local Updater", "update"),
-    "p1xel8ted/bepinexpackager": ("BepInEx Packager", "pack"),
     "p1xel8ted/graveyard-keeper-mods": ("Graveyard Keeper Mods", "grave"),
     "p1xel8ted/sun-haven-mods": ("Sun Haven Mods", "farm"),
 }
+LABELS.update({f"{OWNER}/{repo}".casefold(): (tool["name"], tool["icon"])
+               for repo, tool in SOURCES["tools"].items()})
 
 
 def pinned_projects():
