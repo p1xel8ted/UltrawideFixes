@@ -24,6 +24,8 @@ def compare(plan, run):
         costs = {}
         findings = set()
         resizes = set()
+        clients = []
+        expected = fixed
         for mode in ("stock", "candidate"):
             durations = []
             for target in (low, high):
@@ -38,8 +40,10 @@ def compare(plan, run):
                     raise ValueError("Need measured client, internal render and capture sizes separately.")
                 if observed["render"] != target:
                     raise ValueError(f"Requested {target}, actually rendered {observed['render']}.")
-                if fixed is not None and observed["client"] != fixed:
-                    resizes.add(f"{mode} client {observed['client']} at render {target}, expected {fixed}")
+                client = observed["client"].copy()
+                clients.append(client)
+                if expected is not None and client != expected:
+                    resizes.add(f"{mode} client {client} at render {target}, expected {expected}")
                 frames, seconds = observed["frames"], observed["seconds"]
                 if (type(frames) is not int or frames < 1 or type(seconds) not in (int, float)
                         or not math.isfinite(seconds) or seconds < 3):
@@ -53,19 +57,31 @@ def compare(plan, run):
                 print(f"{mode} effect={enabled} render={target} client={observed['client']} "
                       f"capture={observed['capture']} {ms:.2f} ms/frame", flush=True)
             costs[mode] = durations[1] / durations[0]
+            # Older adapters already measure the window. Only stock can establish a fixed size.
+            if mode == "stock" and fixed is None and clients[0] == clients[1]:
+                expected = clients[0]
             # Flag a discontinuity, not the ordinary cost of shading more pixels.
             if costs[mode] >= 2 * area:
                 findings.add(mode + " slowdown")
         if costs["candidate"] >= 2 * max(1, costs["stock"]):
             findings.add("excess candidate slowdown")
-        return findings, resizes
+        return findings, resizes, clients
 
-    first, windows = pair(True)
+    first, windows, clients = pair(True)
+    if fixed is not None:
+        window = f"Required client {fixed}."
+    elif clients[0] == clients[1]:
+        window = f"Fixed stock client {clients[0]}."
+    else:
+        window = f"Variable stock client {clients[0]} to {clients[1]}. No fixed size assumed."
     if not first and not windows:
-        return 0, "Measured both render sizes with and without the fix. No severe scaling change."
+        return 0, f"Measured both render sizes with and without the fix. {window} No severe scaling change."
+    print(window, flush=True)
     print("Repeat suspected change: " + ", ".join(sorted(first | windows)), flush=True)
-    repeat, repeated_windows = pair(True)
+    repeat, repeated_windows, repeated_clients = pair(True)
     # A resize changes the workload. Verify it independently before attributing any slowdown.
+    if clients != repeated_clients:
+        return 2, "Inconsistent client sizes between repeats. Review the recorded trials."
     if windows and windows == repeated_windows:
         return 1, "Repeated window size change: " + ", ".join(sorted(windows))
     if windows != repeated_windows or first != repeat:
@@ -75,11 +91,13 @@ def compare(plan, run):
         return 1, "Repeated framing change: " + detail
     if plan.get("alwaysOn") is True:
         return 1, f"Repeatable {detail}. Effect cannot be disabled. Cause unverified."
-    off, windows = pair(False)
-    repeat, repeated_windows = pair(False)
+    off, windows, off_clients = pair(False)
+    repeat, repeated_windows, repeated_clients = pair(False)
+    if off_clients != repeated_clients:
+        return 2, f"Repeated {detail}. Inconsistent effect-off client sizes between repeats."
     if windows and windows == repeated_windows:
         return 1, f"Repeated {detail}. Effect-off window size changed twice: " + ", ".join(sorted(windows))
-    if windows != repeated_windows or off != repeat:
+    if windows != repeated_windows or off != repeat or clients != off_clients:
         return 2, f"Repeated {detail}. Inconsistent effect-off controls."
     cause = "also seen without the effect" if first <= off else "changes with the effect"
     shared = {"stock slowdown", "candidate slowdown"} <= first

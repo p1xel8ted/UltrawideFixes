@@ -4,6 +4,8 @@ Managed builds run `Test-DisplayCallbacks.ps1` through `Test-ManagedFix.ps1` bef
 
 The test runner calls `check.py` with the reviewed game folder, build and a function that runs one isolated trial. It checks playback discovery independently and keeps callback and observed results separate. An unknown sizing implementation needs an adapter. For new hooks, provide the full-screen owner and a distinct fixed-size control. A corrected final frame cannot erase an earlier failure.
 
+The test launcher also schedules Unity frame diagnostics for affected managed builds. It supplies a checker for the two candidate launches, `cycle` and `report`. Each launch needs its own log with uninterrupted measurements and short and long interval counts for stable positive caps with VSync off. Inspect `frames.txt` alongside `results.json`. These counts describe the observed intervals. They do not identify the cause of a delay.
+
 ## Render size at a fixed aspect
 
 Run this comparison for pixel-dependent effects and buffers on any loader. Keep the standard 3200×600 trial. Test the same scene and pose at a higher internal resolution, normally 5120×960. Use a supported render scale if needed. The window and screenshot can differ from the render size. Record the actual target or viewport used by the effect. A desktop mode, requested resolution or scaled screenshot cannot establish this.
@@ -12,7 +14,9 @@ For each size, run stock and candidate with the same settings and uninterrupted 
 
 When a render scale setting should leave the window alone, set `display.pixels.fixedClient` to its expected drawable size in physical pixels, for example `[5120, 960]`. Use the same window for both internal sizes with and without the fix. Measure the client area independently in every trial, including effect-off controls. The capture may have another size. Compare the HUD and controls in the saved pictures. Omit `fixedClient` for modes that intentionally resize the window.
 
-A repeated client mismatch flags a window fault even when frame time is unchanged. If the window varies between repeats, the comparison remains unverified. Resolve the size mismatch before drawing conclusions about slowdowns.
+Without `fixedClient`, the runner compares the two measured stock client sizes automatically, including on older plans. If they match, the candidate must keep that size at both render targets. If they differ, the runner reports both sizes and assumes no fixed window. The same rule applies separately with the effect off. No adapter changes are needed.
+
+A repeated client mismatch flags a window fault even when frame time is unchanged. Changes in client size across repeats or between enabled and disabled controls leave the timing comparison unverified. Resolve the size mismatch before drawing conclusions about slowdowns.
 
 The runner looks for a large change in mean frame time, comparing high to low. It flags at least twice the pixel-count ratio or a candidate ratio at least twice both 1 and the stock ratio. These are review thresholds. No particular resolution is presumed faulty. A suspected change triggers a complete repeat. For a repeated slowdown the runner also compares two sets with the effect disabled when available. A shared slowdown warrants game investigation. Candidate-only changes warrant a fix review. Neither establishes causation.
 
@@ -20,7 +24,9 @@ Run `python -I -B tests/DisplayChecks/test_pixels.py` to check scheduling and cl
 
 ## Glow proportions
 
-On native projection, viewport or effect changes, use the [projected effects](../../src/Native/NativeDisplay.md#projected-effects) cue. Add `glow` to the display plan when the same light can be isolated. Keep the separate pixel scope. This example uses an illustrative tolerance. Set it from observed stock variation and pixel rounding before measuring the candidate.
+Native ASI display runs automatically check glow proportions, including on older plans. Use the [projected effects](../../src/Native/NativeDisplay.md#projected-effects) cue. If the build has no applicable light, give the reason in `display.noGlow`. This decision is independent of `pixels` and `noPixels`.
+
+When both `glow` and `noGlow` are absent on a native run, the stock request includes `"observeGlow": true`. Return the following `glow` object in the stock observation alongside the usual evidence. Set the tolerance from observed stock variation and pixel rounding before measuring the candidate. The runner validates the context against both stock captures, then requests the same light from the candidate. Missing context leaves the run unverified. A reviewed `display.glow` object on any loader supplies the same context directly.
 
 ```json
 {

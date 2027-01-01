@@ -40,6 +40,20 @@ class Pixels(unittest.TestCase):
                         row["client"] = [3200, 600]
             if mode == "missing":
                 del row["client"]
+            if mode == "different capture":
+                row["capture"] = q["target"]
+                row["client"] = [2560, 480] if stock else [3200, 600]
+            if mode in ("stock drift", "off drift", "off variable", "off fixed"):
+                if q["enabled"] and high and not stock:
+                    row["frames"] = 45
+                if mode == "stock drift" and len(calls) > 4:
+                    row["client"] = [5120, 960]
+                if mode == "off drift" and len(calls) > 12:
+                    row["client"] = [5120, 960]
+                if mode == "off variable" and not q["enabled"]:
+                    row["client"] = q["target"]
+                if mode == "off fixed" and (q["enabled"] or not stock):
+                    row["client"] = q["target"]
             if mode == "missed":
                 row["render"] = [3200, 600]
             if mode == "crop" and high and not stock:
@@ -95,6 +109,34 @@ class Pixels(unittest.TestCase):
         self.assertEqual((code, len(calls)), (1, 16))
         self.assertIn("candidate client", message)
         self.assertNotIn("changes with the effect", message)
+
+    def test_infer_from_stock_only(self):
+        code, message, calls = self.scenario("fixed")
+        self.assertEqual((code, len(calls)), (0, 4))
+        self.assertIn("Fixed stock client [5120, 960]", message)
+        self.assertTrue(all("fixedClient" not in q for q in calls))
+        code, message, calls = self.scenario("variable")
+        self.assertEqual((code, len(calls)), (0, 4))
+        self.assertIn("Variable stock client", message)
+        for mode in ("resize", "unsteady", "different capture"):
+            with self.subTest(mode=mode):
+                code, message, calls = self.scenario(mode)
+                self.assertEqual((code, len(calls)), (1, 8))
+                self.assertIn("candidate client [3200, 600]", message)
+                self.assertIn("expected [2560, 480]" if mode == "different capture" else "expected [5120, 960]", message)
+                self.assertTrue(all("fixedClient" not in q for q in calls))
+        with self.assertRaises(ValueError):
+            self.scenario("missing")
+
+    def test_inferred_controls(self):
+        for mode in ("once", "stock drift", "off drift", "off variable"):
+            with self.subTest(mode=mode):
+                self.assertEqual(self.scenario(mode)[0], 2)
+        for mode in ("control", "off fixed"):
+            with self.subTest(mode=mode):
+                code, message, calls = self.scenario(mode)
+                self.assertEqual((code, len(calls)), (1, 16))
+                self.assertIn("Effect-off window size changed twice", message)
 
     def test_invalid_client(self):
         for value in (None, [], [True, 960], [5120, 0], "5120x960"):
