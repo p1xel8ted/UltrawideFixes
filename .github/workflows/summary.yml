@@ -14,10 +14,21 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check GitHub Models before sending issue text
+        id: models
+        shell: bash
+        run: |
+          # A working endpoint rejects an unauthenticated request. We have seen
+          # HTTP 200 with a plain OK instead of a completion.
+          status=$(curl --silent --show-error --max-time 15 --output /dev/null \
+            --write-out '%{http_code}' --json '{}' https://models.github.ai/inference/chat/completions) || status=000
+          case "$status" in
+            400|401|403|422) echo "available=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::notice::GitHub Models unavailable (HTTP $status). Skipping summary." ;;
+          esac
 
       - name: Run AI inference
+        if: steps.models.outputs.available == 'true'
         id: inference
         uses: actions/ai-inference@v1
         with:
@@ -27,8 +38,9 @@ jobs:
             Body: ${{ github.event.issue.body }}
 
       - name: Comment with AI summary
+        if: steps.inference.outputs.response != ''
         run: |
-          gh issue comment $ISSUE_NUMBER --body "$RESPONSE"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$RESPONSE"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
