@@ -168,10 +168,11 @@ static Target At(const char* name, const MethodInfo* method)
     return At(name, method != nullptr ? method->code : nullptr);
 }
 
-static Il2CppObject* Call(const MethodInfo* method, void* self, void* arg0 = nullptr, void* arg1 = nullptr, void* arg2 = nullptr)
+static Il2CppObject* Call(const MethodInfo* method, void* self, void* arg0 = nullptr, void* arg1 = nullptr, void* arg2 = nullptr,
+    void* arg3 = nullptr, void* arg4 = nullptr, void* arg5 = nullptr)
 {
     if (method == nullptr) return nullptr;
-    void* args[3] = { arg0, arg1, arg2 };
+    void* args[] = { arg0, arg1, arg2, arg3, arg4, arg5 };
     Il2CppObject* exception = nullptr;
     Il2CppObject* result = il2cpp_runtime_invoke(method, self, args, &exception);
     return exception == nullptr ? result : nullptr;

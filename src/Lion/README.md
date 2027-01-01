@@ -86,7 +86,7 @@ The portrait and stage materials use the image height to sample their textures. 
 
 For a new build, check both widget trees, the mask mesh and material, and the signatures of `SetDrawSize`, `SetHeightOverride`, `USizeBoxSlot::SetPadding`, `UOverlaySlot::SetPadding`, `SetScalarParameterValue` and `SetActorHiddenInGame`. Compare the same champion, stage preview, reveal and grids with stock. Check the scale and position of individual details near both edges, including after resizing to 16:9 and back.
 
-## Pause, prompt and results backgrounds
+## Menu, pause and results backgrounds
 
 The primary layout clips every menu to 16:9. `Backdrops.h` follows it to the screens on show and scales only their backgrounds around the centre, each with its own clipping. Buttons, labels and input targets keep their layout. Going back to 16:9 restores the original scale and clipping.
 
@@ -98,10 +98,17 @@ The primary layout clips every menu to 16:9. `Backdrops.h` follows it to the scr
 | The Climb results and map | Artwork enlarged in proportion, map vignette stretched |
 | The Climb game over | Tint stretched, banner widened |
 | The Climb augment choice and victory | Shade, stretched |
+| The Climb difficulty menu | Map artwork enlarged in proportion through its margins |
+| Champions and Settings tabs | Artwork enlarged in proportion |
+| Main menu | Flat panel behind the champion, enlarged in the 3D level |
+
+The difficulty menu opens with an animation that writes the scale of its artwork after the fix has run. Its margins and picture size are changed instead, by matching amounts, so the menu still measures 1920x1080 and its cards stay put. The game also stops drawing the 3D view behind some menus. When no view has been drawn for a tenth of a second, the fix updates backgrounds from the layout's own projection query.
+
+The main menu has one small level per champion and skin, `MAP_HomeScreen_*`, all with the same camera and panel (`HomeScreen.h`). The camera is turned 1.2 degrees, so the panel gets 2% more than the window needs.
 
 The log names each background it changes, and each screen it passes that has none listed. To add one, find its layers in the widget asset and add them to `screens[]`. A new widget that only holds other screens goes in `holders[]`. A layer is skipped unless its slot fills the screen as expected.
 
-When updating, verify the menu stack, the slots, their pivots and the signatures of `UWidget::SetRenderScale` and `UWidget::SetClipping`. Resize with each screen open and reopen it afterwards.
+When updating, verify the menu stack, the slots, their pivots and the signatures of `UWidget::SetRenderScale`, `UWidget::SetClipping`, `UOverlaySlot::SetPadding` and `USceneComponent::SetRelativeScale3D`. Check the brush size in `UImage` too. Resize with each screen open and reopen it afterwards.
 
 ## Gameplay HUD
 

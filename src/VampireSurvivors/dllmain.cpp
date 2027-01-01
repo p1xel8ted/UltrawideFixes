@@ -1,3 +1,4 @@
+#include <vector>
 #include <windows.h>
 #include <winternl.h>
 #include <MinHook.h>
@@ -387,7 +388,6 @@ static const MethodInfo* g_newObject;
 static const MethodInfo* g_objectTransform;
 static const MethodInfo* g_componentObject;
 static const MethodInfo* g_partsBelow;
-static const MethodInfo* g_destroyNow;
 static const MethodInfo* g_getParent;
 static const MethodInfo* g_setParent;
 static const MethodInfo* g_getLayerTint;
@@ -527,6 +527,288 @@ static void FillView(void* map, const Area* areas, int count, const Position& vi
     }
 }
 
+// ---- Sides of maps that do not repeat ----
+
+// How a map is carried on past its left and right side: how many of its columns are repeated, negative when every
+// other repeat is mirrored, and how many thin or empty columns at the edge are covered instead of repeated. 0 repeats
+// leaves that side alone.
+struct MapSides
+{
+    const char* name;
+    int repeat[2];
+    int skip[2];
+};
+
+// Chosen by eye for each map. The others already end in something that needs nothing beside it.
+static const MapSides SideTable[] = {
+    { "01CastleGrounds", { 1, 1 } },
+    { "03Mountains", { -5, -8 } },
+    { "04Cave", { 1, 1 } },
+    { "Moonspell", { 6, 2 } },
+    { "Foscari", { 6, 6 } },
+    { "Foscari2", { 1, 1 } },
+    { "ADV_FOSCARI_001", { 1, 1 } },
+    { "ADV_FOSCARI_003", { 6, 6 } },
+    { "ADV_FOSCARI_004", { 12, 12 }, { 11, 0 } },
+    { "ADV_FOSCARI_005", { 6, 6 } },
+    { "Polus", { -7, -13 } },
+    { "ADV_CHAL_001_Meeting", { 1, 1 } },
+    { "ADV_CHAL_002_Security", { -7, -13 } },
+    { "ADV_CHAL_004_Ghosted", { 1, 1 } },
+    { "FB_Galuga", { 6, 18 } },
+    { "FB_ADV_001", { 13, 7 }, { 0, 4 } },
+    { "FB_ADV_003", { -6, -10 } },
+    { "FB_ADV_006", { 18, 12 } },
+    { "OTC_001_007_Ecclesia", { 6, 6 } },
+    { "TP_CastleDraculaNew", { 6, 1 } },
+    { "Bloodmoon Manor", { -8, 1 } },
+    { "ADV_BLOODMOON_001", { 8, 2 }, { 2, 0 } },
+    { "ADV_BLOODMOON_002", { 2, 2 } },
+    { "ADV_BLOODMOON_003", { 1, -40 } },
+    { "ADV_BLOODMOON_004", { -5, -40 } },
+    { "ADV_BLOODMOON_005", { 2, 2 } },
+    { "ADV_BLOODMOON_007", { 2, 2 } },
+    { "PlanarBazaar", { 1, 1 } },
+    { "Treasury", { -12, -12 } },
+};
+
+struct SideLayer
+{
+    void* from;
+    void* to;
+    Tint tint;
+};
+
+struct Matrix
+{
+    float m[16];
+};
+
+static const float TileSize = 0.32f;
+
+static SideLayer g_sideLayers[MaxLayers];
+static int g_sideLayerCount;
+static std::vector<void*> g_sideKept;
+static void* g_sidesOf;
+static const MapSides* g_sides;
+static int g_sideColumns;
+static int g_sideWidth;
+static int g_sideBottom;
+static int g_sideTop;
+static std::vector<bool> g_sideFilled[2];
+static bool g_sidesOn;
+
+static Il2CppObject* g_tileRendererType;
+static const MethodInfo* g_addPart;
+static const MethodInfo* g_getLayer;
+static const MethodInfo* g_setLayer;
+static const MethodInfo* g_getLocalPosition;
+static const MethodInfo* g_setLocalPosition;
+static const MethodInfo* g_getTilesFrom;
+static const MethodInfo* g_getTilesSize;
+static const MethodInfo* g_getTileAnchor;
+static const MethodInfo* g_setTileAnchor;
+static const MethodInfo* g_rendererOn;
+static const MethodInfo* g_getMaterial;
+static const MethodInfo* g_setMaterial;
+static const MethodInfo* g_getSortingLayer;
+static const MethodInfo* g_setSortingLayer;
+static const MethodInfo* g_getSortingOrder;
+static const MethodInfo* g_setSortingOrder;
+static const MethodInfo* g_getTileOrder;
+static const MethodInfo* g_setTileOrder;
+
+template <typename T>
+static void CopyValue(const MethodInfo* get, const MethodInfo* set, void* from, void* to)
+{
+    T value = CallValue<T>(get, from);
+    Call(set, to, &value);
+}
+
+// Gives every drawn layer of the map an empty one beside it. The game reads its own layers to find floors and walls,
+// so nothing is added to those.
+static void StartSides(void* map)
+{
+    for (void* kept : g_sideKept)
+    {
+        il2cpp_gchandle_free(kept);
+    }
+
+    g_sideKept = { il2cpp_gchandle_new(map, false) };
+    g_sidesOf = map;
+    g_sides = nullptr;
+    g_sideLayerCount = g_sideColumns = g_sideWidth = 0;
+    char name[64];
+    TextOf(Call(g_getName, map), name, sizeof(name));
+    for (const MapSides& row : SideTable)
+    {
+        size_t length = strlen(row.name);
+        if (strncmp(name, row.name, length) == 0 && (name[length] == '\0' || name[length] == '(')) g_sides = &row;
+    }
+
+    if (g_sides == nullptr)
+    {
+        Log("Stage map \"%s\": nothing is added past its sides.", name);
+        return;
+    }
+
+    bool on = true;
+    Il2CppObject* layers = Call(g_partsBelow, Call(g_componentObject, map), g_tilemapType, &on);
+    for (int i = 0; i < ArrayLength(layers) && g_sideLayerCount < MaxLayers; i++)
+    {
+        void* from = ArrayItem(layers, i);
+        void* look = Call(g_getComponent, from, g_tileRendererType);
+        char layerName[64];
+        TextOf(Call(g_getName, from), layerName, sizeof(layerName));
+        if (look == nullptr || !CallValue<bool>(g_rendererOn, look) || strcmp(layerName, "Spawning") == 0) continue;
+
+        void* object = il2cpp_object_new(g_objectClass);
+        Call(g_newObject, object);
+        void* place = Call(g_objectTransform, object);
+        Call(g_setParent, place, Call(g_getParent, Call(g_getTransform, from)));
+        CopyValue<Position>(g_getLocalPosition, g_setLocalPosition, Call(g_getTransform, from), place);
+        CopyValue<int>(g_getLayer, g_setLayer, Call(g_componentObject, from), object);
+        void* to = Call(g_addPart, object, g_tilemapType);
+        void* toLook = Call(g_addPart, object, g_tileRendererType);
+        if (!Exists(to) || !Exists(toLook)) continue;
+
+        CopyValue<Position>(g_getTileAnchor, g_setTileAnchor, from, to);
+        CopyValue<int>(g_getSortingLayer, g_setSortingLayer, look, toLook);
+        CopyValue<int>(g_getSortingOrder, g_setSortingOrder, look, toLook);
+        CopyValue<int>(g_getTileOrder, g_setTileOrder, look, toLook);
+        Call(g_setMaterial, toLook, Call(g_getMaterial, look));
+        g_sideKept.push_back(il2cpp_gchandle_new(from, false));
+        g_sideKept.push_back(il2cpp_gchandle_new(to, false));
+        g_sideLayers[g_sideLayerCount++] = { from, to, {} };
+
+        Cell start = CallValue<Cell>(g_getTilesFrom, from), size = CallValue<Cell>(g_getTilesSize, from);
+        g_sideWidth = max(g_sideWidth, start.x + size.x);
+        g_sideBottom = g_sideLayerCount == 1 ? start.y : min(g_sideBottom, start.y);
+        g_sideTop = g_sideLayerCount == 1 ? start.y + size.y - 1 : max(g_sideTop, start.y + size.y - 1);
+    }
+
+    Log("Stage map \"%s\": %d columns and %d rows of tiles on %d drawn layers. Its border is carried on where the view passes a side.",
+        name, g_sideWidth, g_sideTop - g_sideBottom + 1, g_sideLayerCount);
+}
+
+static int FillSideRow(int side, int row)
+{
+    int length = abs(g_sides->repeat[side]), skip = g_sides->skip[side];
+    bool mirrored = g_sides->repeat[side] < 0;
+    int added = 0;
+    for (int i = -skip; i < g_sideColumns; i++)
+    {
+        int step = (i + skip) % (mirrored ? length * 2 : length);
+        bool turned = mirrored && step < length;
+        int fromEdge = (turned ? step : (mirrored ? length * 2 : length) - 1 - step) + skip;
+        Cell from = { side == 0 ? fromEdge : g_sideWidth - 1 - fromEdge, row, 0 };
+        Cell to = { side == 0 ? -1 - i : g_sideWidth + i, row, 0 };
+        for (int k = 0; k < g_sideLayerCount; k++)
+        {
+            void* tile = Call(g_getTile, g_sideLayers[k].from, &from);
+            if (tile == nullptr) continue;
+            Il2CppObject* boxed = Call(g_getTileTurn, g_sideLayers[k].from, &from);
+            if (boxed == nullptr) continue;
+            Matrix turn = Field<Matrix>(boxed, 0x10);
+            if (turned)
+            {
+                // Tiles turn around their lower left corner.
+                turn.m[0] = -turn.m[0];
+                turn.m[4] = -turn.m[4];
+                turn.m[12] = TileSize - turn.m[12];
+            }
+
+            Call(g_setTile, g_sideLayers[k].to, &to, tile);
+            Call(g_setTileTurn, g_sideLayers[k].to, &to, &turn);
+            added++;
+        }
+    }
+
+    return added;
+}
+
+// A wide window reaches past the left or right side of these maps, where the game has nothing to draw. The rows are
+// filled as they come into view, because some maps are hundreds of rows tall.
+static void CarryOnSides(void* map, const Position& view, float halfWidth, float halfHeight)
+{
+    if (map != g_sidesOf) StartSides(map);
+    if (g_sides == nullptr || g_sideLayerCount == 0 || !Exists(g_sideLayers[0].from)) return;
+
+    int columns = (int)ceilf(halfWidth / TileSize) + 2;
+    if (columns > g_sideColumns)
+    {
+        g_sideColumns = columns;
+        for (std::vector<bool>& filled : g_sideFilled)
+        {
+            filled.assign(g_sideTop - g_sideBottom + 1, false);
+        }
+    }
+
+    Position corner = CallValue<Position>(g_getWorldPosition, Call(g_getTransform, g_sideLayers[0].from));
+    int bottom = max(g_sideBottom, (int)floorf((view.y - halfHeight - corner.y) / TileSize) - 2);
+    int top = min(g_sideTop, (int)floorf((view.y + halfHeight - corner.y) / TileSize) + 2);
+    float past[2] = { corner.x - (view.x - halfWidth), view.x + halfWidth - corner.x - g_sideWidth * TileSize };
+    for (int side = 0; side < 2; side++)
+    {
+        if (g_sides->repeat[side] == 0 || past[side] < -FillMargin - g_sides->skip[side] * TileSize) continue;
+        int rows = 0, tiles = 0;
+        for (int row = bottom; row <= top; row++)
+        {
+            if (g_sideFilled[side][row - g_sideBottom]) continue;
+            g_sideFilled[side][row - g_sideBottom] = true;
+            tiles += FillSideRow(side, row);
+            rows++;
+        }
+
+        // The rows after these come in one or two at a time.
+        if (rows > 4) Log("Stage map: %d columns added past the %s side for the %d rows in view, %d tiles.", g_sideColumns, side == 0 ? "left" : "right", rows, tiles);
+    }
+
+    // The game darkens, colours and fades its maps during some events.
+    for (int i = 0; i < g_sideLayerCount; i++)
+    {
+        SideLayer& layer = g_sideLayers[i];
+        Tint tint = CallValue<Tint>(g_getLayerTint, layer.from);
+        if (memcmp(&tint, &layer.tint, sizeof(tint)) == 0) continue;
+        layer.tint = tint;
+        Call(g_setLayerTint, layer.to, &tint);
+    }
+}
+
+static void FindSideParts()
+{
+    g_tileRendererType = TypeOf("UnityEngine.Tilemaps", "TilemapRenderer");
+    g_addPart = FindMethodTaking("UnityEngine", "GameObject", "AddComponent", 1, 0, "System.Type");
+    g_getLayer = FindMethod("UnityEngine", "GameObject", "get_layer", 0);
+    g_setLayer = FindMethod("UnityEngine", "GameObject", "set_layer", 1);
+    g_getLocalPosition = FindMethod("UnityEngine", "Transform", "get_localPosition", 0);
+    g_setLocalPosition = FindMethod("UnityEngine", "Transform", "set_localPosition", 1);
+    g_getTilesFrom = FindMethod("UnityEngine.Tilemaps", "Tilemap", "get_origin", 0);
+    g_getTilesSize = FindMethod("UnityEngine.Tilemaps", "Tilemap", "get_size", 0);
+    g_getTileAnchor = FindMethod("UnityEngine.Tilemaps", "Tilemap", "get_tileAnchor", 0);
+    g_setTileAnchor = FindMethod("UnityEngine.Tilemaps", "Tilemap", "set_tileAnchor", 1);
+    g_rendererOn = FindMethod("UnityEngine", "Renderer", "get_enabled", 0);
+    g_getMaterial = FindMethod("UnityEngine", "Renderer", "get_sharedMaterial", 0);
+    g_setMaterial = FindMethod("UnityEngine", "Renderer", "set_sharedMaterial", 1);
+    g_getSortingLayer = FindMethod("UnityEngine", "Renderer", "get_sortingLayerID", 0);
+    g_setSortingLayer = FindMethod("UnityEngine", "Renderer", "set_sortingLayerID", 1);
+    g_getSortingOrder = FindMethod("UnityEngine", "Renderer", "get_sortingOrder", 0);
+    g_setSortingOrder = FindMethod("UnityEngine", "Renderer", "set_sortingOrder", 1);
+    g_getTileOrder = FindMethod("UnityEngine.Tilemaps", "TilemapRenderer", "get_sortOrder", 0);
+    g_setTileOrder = FindMethod("UnityEngine.Tilemaps", "TilemapRenderer", "set_sortOrder", 1);
+
+    const void* needed[] = { g_tileRendererType, g_addPart, g_getLayer, g_setLayer, g_getLocalPosition, g_setLocalPosition, g_getTilesFrom, g_getTilesSize,
+        g_getTileAnchor, g_setTileAnchor, g_rendererOn, g_getMaterial, g_setMaterial, g_getSortingLayer, g_setSortingLayer, g_getSortingOrder, g_setSortingOrder,
+        g_getTileOrder, g_setTileOrder };
+    g_sidesOn = g_columnsOn && g_extraOn;
+    for (const void* item : needed)
+    {
+        g_sidesOn = g_sidesOn && item != nullptr;
+    }
+
+    Log("Sides of maps that do not repeat: %s.", g_sidesOn ? "everything needed was found" : "something needed is missing, so they end where the game's map ends");
+}
+
 static void* g_stageMaps;
 static void* g_stageMapsKept;
 static bool g_mapsPlaced;
@@ -565,7 +847,7 @@ static void PlaceCopies(void* self)
     {
         memcpy(logged, state, sizeof(state));
         Log("Stage map: %d of %.2fx%.2f, the view is %.2f wide. %s", count, current.halfWidth * 2, current.halfHeight * 2, halfWidth * 2,
-            count == 1 ? "This stage does not repeat, so its map is left alone."
+            count == 1 ? "This stage does not repeat, so its map stays where it is."
             : count == 2 && halfWidth + FillMargin > current.halfWidth ? "It repeats sideways, and picture-only copies go where the view reaches past both."
             : count == 4 && halfWidth + SpawnMargin > current.halfWidth ? "A copy is moved to the far side when the view reaches past it."
             : "The game's own copies fill it.");
@@ -606,6 +888,7 @@ static void PlaceCopies(void* self)
 
     memcpy(last, &areas[2], sizeof(last));
     if ((count == 2 || count == 4) && g_extraOn) FillView(first, areas, count, view, halfWidth, halfHeight);
+    if (count == 1 && g_wide && g_sidesOn) CarryOnSides(first, view, halfWidth, halfHeight);
 }
 
 static void (*g_placeMaps)(void* self, const MethodInfo* method);
@@ -648,7 +931,6 @@ static void InstallMaps()
     g_objectTransform = FindMethod("UnityEngine", "GameObject", "get_transform", 0);
     g_componentObject = FindMethod("UnityEngine", "Component", "get_gameObject", 0);
     g_partsBelow = FindMethodTaking("UnityEngine", "GameObject", "GetComponentsInChildren", 2, 0, "System.Type");
-    g_destroyNow = FindMethod("UnityEngine", "Object", "DestroyImmediate", 1);
     g_getParent = FindMethod("UnityEngine", "Transform", "get_parent", 0);
     g_setParent = FindMethod("UnityEngine", "Transform", "SetParent", 1);
     g_getLayerTint = FindMethod("UnityEngine.Tilemaps", "Tilemap", "get_color", 0);
@@ -657,6 +939,7 @@ static void InstallMaps()
         && g_objectTransform != nullptr && g_componentObject != nullptr && g_partsBelow != nullptr && g_destroyNow != nullptr && g_getParent != nullptr
         && g_setParent != nullptr && g_getLayerTint != nullptr && g_setLayerTint != nullptr && g_instantiate != nullptr && g_setActive != nullptr;
     Log("Extra map copies: %s.", g_extraOn ? "everything needed was found" : "something needed is missing, so only the game's own copies are used");
+    FindSideParts();
     InstallFeature("Repeating stage maps", {
         Require("the map copies", g_maps > 0 && g_mapAreas > 0 && g_updateMapWalls != nullptr),
         Require("the camera", g_getTransform != nullptr && g_mainCamera != nullptr && g_cameraSize != nullptr && g_getWorldPosition != nullptr && g_setWorldPosition != nullptr),
@@ -664,6 +947,194 @@ static void InstallMaps()
     });
     InstallFeature("Driving stage maps", {
         Detour(At("TilingTileset.MoveTilesetForHorizontalRoad", FindMethod("VampireSurvivors.Objects", "TilingTileset", "MoveTilesetForHorizontalRoad", 1)), &MoveRoadHook, &g_moveRoad),
+    });
+}
+
+// ---- Castlevania credits ----
+
+// These play in front of a castle and then in space, and both end inside a wide window. Each picture of the castle
+// is carried on with pieces of its own ends, mirrored back and forth. left and right are how much of it makes a
+// piece, chosen so the castle itself never shows twice.
+struct CreditsPicture
+{
+    const char* path;
+    float left;
+    float right;
+};
+
+static const CreditsPicture CreditsPictures[] = {
+    { "Rotator/BackgroundSprite", 1, 0.1f },
+    { "Rotator/CastleSprite", 0.43f, 0.17f },
+};
+
+static const char PieceName[] = "Carried on";
+// How many widths of the picture are added on each side. 48:9 needs 1.2.
+static const float CreditsReach = 1.5f;
+
+static Il2CppObject* g_spriteLookType;
+static Il2CppObject* g_sortTogetherType;
+static const MethodInfo* g_getLookSprite;
+static const MethodInfo* g_setLookSprite;
+static const MethodInfo* g_getLookColour;
+static const MethodInfo* g_setLookColour;
+static const MethodInfo* g_setLookFlip;
+static const MethodInfo* g_getLookMode;
+static const MethodInfo* g_setLookMode;
+static const MethodInfo* g_setLookSize;
+static const MethodInfo* g_newSprite;
+static const MethodInfo* g_spriteUnits;
+static const MethodInfo* g_spriteTexture;
+
+static void AddPieces(void* art, void* sprite, const CreditsPicture& picture)
+{
+    Edges whole = CallValue<Edges>(g_getSpriteRect, sprite);
+    float units = CallValue<float>(g_spriteUnits, sprite);
+    float width = whole.right / units;
+    void* first = nullptr;
+    int counts[2];
+    for (int side = 0; side < 2; side++)
+    {
+        float part = side == 0 ? picture.left : picture.right;
+        Edges cut = whole;
+        cut.right = whole.right * part;
+        if (side == 1) cut.left = whole.left + whole.right - cut.right;
+        Point middle = { 0.5f, 0.5f };
+        unsigned int spare = 0;
+        int rectangle = 0;
+        void* piece = Call(g_newSprite, nullptr, Call(g_spriteTexture, sprite), &cut, &middle, &units, &spare, &rectangle);
+        counts[side] = (int)ceilf(CreditsReach / part);
+        for (int i = 0; i < counts[side] && piece != nullptr; i++)
+        {
+            void* copy = Call(g_instantiate, nullptr, first == nullptr ? art : first, art);
+            if (copy == nullptr) return;
+            if (first == nullptr)
+            {
+                first = copy;
+                for (int left = CallValue<int>(g_childCount, copy); left-- > 0; )
+                {
+                    Call(g_destroyNow, nullptr, Call(g_getGameObject, Call(g_getChild, copy, &left)));
+                }
+            }
+
+            // Each one reaches a hair under the one before it, which hides the join.
+            float x = width / 2 + (i + 0.5f) * part * width - (i + 1) * 0.02f;
+            float place[] = { side == 0 ? -x : x, 0, 0 };
+            float scale[] = { 1, 1, 1 };
+            bool flip = i % 2 == 0;
+            Call(g_setName, copy, il2cpp_string_new(PieceName));
+            Call(g_setLocalPosition, copy, place);
+            Call(g_setScale, copy, scale);
+            void* look = Call(g_getComponent, copy, g_spriteLookType);
+            Call(g_setLookSprite, look, piece);
+            Call(g_setLookFlip, look, &flip);
+        }
+    }
+
+    // Keeps the pieces at the same depth as the picture, in front of the black and behind what passes the castle.
+    Call(g_addPart, Call(g_getGameObject, art), g_sortTogetherType);
+    Log("Castlevania credits: %s is %.1f wide, carried on with %d pieces on the left and %d on the right.", picture.path, width, counts[0], counts[1]);
+}
+
+static void CarryOnCastle(void* scene, const CreditsPicture& picture)
+{
+    void* art = ChildAt(scene, picture.path);
+    void* look = art != nullptr ? Call(g_getComponent, art, g_spriteLookType) : nullptr;
+    void* sprite = look != nullptr ? Call(g_getLookSprite, look) : nullptr;
+    if (!Exists(sprite)) return;
+    if (g_wide && ChildNamed(art, PieceName) == nullptr)
+    {
+        AddPieces(art, sprite, picture);
+    }
+
+    // The game fades the picture in and out, so the pieces take its colour.
+    Colour colour = CallValue<Colour>(g_getLookColour, look);
+    int count = CallValue<int>(g_childCount, art);
+    for (int i = 0; i < count; i++)
+    {
+        void* piece = Call(g_getChild, art, &i);
+        if (piece == nullptr || !HasName(piece, PieceName)) continue;
+        void* pieceLook = Call(g_getComponent, piece, g_spriteLookType);
+        Colour current = CallValue<Colour>(g_getLookColour, pieceLook);
+        if (memcmp(&current, &colour, sizeof(colour)) != 0)
+        {
+            Call(g_setLookColour, pieceLook, &colour);
+        }
+    }
+}
+
+static void WidenSpace(void* scene)
+{
+    // One plain colour on a square that fills the view up to 2.47:1.
+    void* space = ChildAt(scene, "AnimCamera/Space");
+    if (space != nullptr)
+    {
+        Position scale = CallValue<Position>(g_getScale, space);
+        float wanted = scale.y * max(1.0f, g_shape / 2.4f);
+        if (fabsf(scale.x - wanted) > 0.1f)
+        {
+            Log("Castlevania credits: the space behind the stars made %.0f wide, it was %.0f.", wanted, scale.x);
+            scale.x = wanted;
+            Call(g_setScale, space, &scale);
+        }
+    }
+
+    for (const char* path : { "AnimCamera/Stars1", "AnimCamera/Stars2" })
+    {
+        void* stars = ChildAt(scene, path);
+        void* look = stars != nullptr ? Call(g_getComponent, stars, g_spriteLookType) : nullptr;
+        void* sprite = look != nullptr ? Call(g_getLookSprite, look) : nullptr;
+        int repeated = 2;
+        if (!g_wide || !Exists(sprite) || CallValue<int>(g_getLookMode, look) == repeated) continue;
+        Edges drawn = CallValue<Edges>(g_getSpriteRect, sprite);
+        float units = CallValue<float>(g_spriteUnits, sprite);
+        Point size = { drawn.right / units * 3, drawn.top / units };
+        Call(g_setLookMode, look, &repeated);
+        Call(g_setLookSize, look, &size);
+        Log("Castlevania credits: %s repeated three times across, %.1f wide.", path, size.x);
+    }
+}
+
+static void (*g_creditsUpdate)(void* self, const MethodInfo* method);
+
+static void CreditsUpdateHook(void* self, const MethodInfo* method)
+{
+    g_creditsUpdate(self, method);
+    void* scene = Call(g_getTransform, self);
+    if (scene == nullptr) return;
+    for (const CreditsPicture& picture : CreditsPictures)
+    {
+        CarryOnCastle(scene, picture);
+    }
+    WidenSpace(scene);
+}
+
+static void InstallCredits()
+{
+    g_spriteLookType = TypeOf("UnityEngine", "SpriteRenderer");
+    g_sortTogetherType = TypeOf("UnityEngine.Rendering", "SortingGroup");
+    g_getLookSprite = FindMethod("UnityEngine", "SpriteRenderer", "get_sprite", 0);
+    g_setLookSprite = FindMethod("UnityEngine", "SpriteRenderer", "set_sprite", 1);
+    g_getLookColour = FindMethod("UnityEngine", "SpriteRenderer", "get_color", 0);
+    g_setLookColour = FindMethod("UnityEngine", "SpriteRenderer", "set_color", 1);
+    g_setLookFlip = FindMethod("UnityEngine", "SpriteRenderer", "set_flipX", 1);
+    g_getLookMode = FindMethod("UnityEngine", "SpriteRenderer", "get_drawMode", 0);
+    g_setLookMode = FindMethod("UnityEngine", "SpriteRenderer", "set_drawMode", 1);
+    g_setLookSize = FindMethod("UnityEngine", "SpriteRenderer", "set_size", 1);
+    g_newSprite = FindMethod("UnityEngine", "Sprite", "Create", 6);
+    g_spriteUnits = FindMethod("UnityEngine", "Sprite", "get_pixelsPerUnit", 0);
+    g_spriteTexture = FindMethod("UnityEngine", "Sprite", "get_texture", 0);
+
+    const void* needed[] = { g_spriteLookType, g_sortTogetherType, g_addPart, g_getLookSprite, g_setLookSprite, g_getLookColour, g_setLookColour, g_setLookFlip, g_getLookMode,
+        g_setLookMode, g_setLookSize, g_newSprite, g_spriteUnits, g_spriteTexture, g_getSpriteRect, g_setLocalPosition };
+    bool found = g_layoutOn;
+    for (const void* item : needed)
+    {
+        found = found && item != nullptr;
+    }
+
+    InstallFeature("Castlevania credits", {
+        Require("Unity's sprite code and the menu layout", found),
+        Detour(At("TPCreditsScene.Update", FindMethod("VampireSurvivors.UI", "TPCreditsScene", "Update", 0)), &CreditsUpdateHook, &g_creditsUpdate),
     });
 }
 
@@ -951,6 +1422,7 @@ static int InitHook(const char* domainName)
     InstallLayout();
     InstallPlayArea();
     InstallMaps();
+    InstallCredits();
     InstallIntroSkip();
     return result;
 }

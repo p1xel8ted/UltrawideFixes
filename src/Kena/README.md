@@ -20,6 +20,10 @@ The fix writes `Kena.Ultrawide.log` in the same folder. Remove the ASI to disabl
 
 ## Settings
 
+Press **F5** to edit the fix. Changes save to the INI. The console setting takes effect on the next launch. The startup logo is skipped automatically. Story movies still play.
+
+Use Kena’s graphics menu for VSync and the frame limit. Its presets are 30, 60, 120, 144, 165, 240 and Unlimited. For a different cap, select Unlimited and enter `t.MaxFPS 180` in the console, replacing 180 with the desired FPS. Restart the game to return to the saved menu setting.
+
 Press **Right Ctrl+U** to cycle the gameplay HUD or **Right Ctrl+I** to cycle the title and pause controls. Kena binds Left Ctrl to Dodge. If you bind Right Ctrl, U or I in Kena, the affected shortcut yields to your saved binding.
 
 Each press saves one change. The cycle starts at 16:9, then goes through 21:9, 32:9 and Auto before returning to 16:9. It skips duplicate widths and presets that don’t fit the current window. At 16:9 or narrower there’s only one layout.
@@ -33,6 +37,16 @@ Use **Right Ctrl** with **+/=** or **-** to change the gameplay field of view in
 | HUDAspect | 16:9 | Positions the gameplay HUD. |
 | UIAspect | 16:9 | Positions the title menu, pause buttons and Back prompt. The pause and Options backgrounds always fill the screen. |
 | FOVMultiplier | 1.00 | Multiplies the current vertical gameplay FOV from 0.50 to 2.00. Changes apply live. |
-| SkipIntro | 1 | Skips the startup movie. Set to 0 before launch to keep it. |
+| EnableConsole | 1 | Press **~** or **F10** to enter Unreal commands. Set to 0 and restart to leave the console as shipped. |
+| DisableChromaticAberration | 1 | Removes colour fringes in the player view. Set to 0 for Kena’s original effect. |
+| DisableVignette | 1 | Removes corner shading in the player view. Set to 0 for Kena’s original shading. Separate menu and gameplay overlays are unchanged. |
 
 The loading illustration keeps its original proportions. Black space can appear beside it on wide displays.
+
+## Verification on Steam build 10345375
+
+Kena 2.08 uses both effects. The final player view on the title screen reached 0.15 scene fringe and 0.50 vignette. A forest gameplay view measured 0 and 0.108 respectively. All four switch combinations were checked in the title view. The fix changes the completed blend for that view only. It leaves camera and volume settings intact so switching removal off restores the next game blend.
+
+The cooked assets include menu, journal, spirit mask, healing and dead-zone vignette materials and a photo mode adjustment. These are separate from the two engine fields. The asset name search found no custom chromatic aberration material. This check did not cover every shader, story scene, close-up, photo mode, combat effect or scripted transition.
+
+The native FPS selector applies the FPSLimit sections in DefaultGameUserSettings.ini. The final preset sets t.MaxFPS to zero. Presentation captures confirmed different frame intervals at the lower presets and Unlimited, and a sync interval of 1 with VSync on and 0 with it off. No simulation, frame pacing or sync override is installed.

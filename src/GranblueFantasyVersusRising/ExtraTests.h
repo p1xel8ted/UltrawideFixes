@@ -111,54 +111,6 @@ namespace ExtraTests
         ObjectTable = nullptr;
     }
 
-    static BYTE lens[0x1400];
-    static void FinishOne(BYTE*, void*) {}
-    static void Lens()
-    {
-        float& fringe = *(float*)(lens + 0x10C4);
-        float& vignette = *(float*)(lens + 0x12B8);
-        for (int on = 0; on < 4; on++)
-        {
-            PostProcessing::removeFringe = (on & 1) != 0;
-            PostProcessing::removeVignette = (on & 2) != 0;
-            fringe = 1.5f;
-            vignette = 0.4f;
-            PostProcessing::Apply(lens);
-            assert(fringe == (on & 1 ? 0 : 1.5f) && vignette == (on & 2 ? 0 : 0.4f));
-        }
-
-        // A call from anywhere but the player's view changes nothing.
-        PostProcessing::finishView = FinishOne;
-        fringe = vignette = 1;
-        PostProcessing::FinishViewHook(lens, nullptr);
-        assert(fringe == 1 && vignette == 1);
-        PostProcessing::finishView = nullptr;
-
-        // The places are taken only from code that uses them.
-        static BYTE image[0x400];
-        g_base = image;
-        g_imageSize = sizeof(image);
-        Target target = PostProcessing::FinishView;
-        target.at = image;
-        target.matches = 1;
-        auto put = [&](int at, const char* code, int size, int place)
-        {
-            memcpy(image + at, code, size);
-            memcpy(image + at + size, &place, 4);
-        };
-        put(0x85, "\x89\xB3", 2, 0x10C4);
-        put(0xCE, "\x89\xB3", 2, 0x12B8);
-        put(0x1AA, "\x48\x8D\x93", 3, 0xEB0);
-        assert(PostProcessing::Layout(target));
-        for (int at : { 0x87, 0xD0, 0x1AD })
-        {
-            image[at] ^= 8;
-            assert(!PostProcessing::Layout(target));
-            image[at] ^= 8;
-        }
-        g_base = nullptr;
-    }
-
     static bool CopyAll(BYTE*, BYTE*) { makes++; return true; }
     static void DarkCorners()
     {
@@ -289,6 +241,5 @@ namespace ExtraTests
         WidenedPanels();
         DarkCorners();
         ConsoleSlot();
-        Lens();
     }
 }

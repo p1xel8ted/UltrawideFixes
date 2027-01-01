@@ -14,7 +14,14 @@ static Target matrix = { "perspective matrix",
 static Target local = { "local player projection call",
     "41 0F B6 96 94 00 00 00 48 8D 8D ? ? ? ? 4C 8B CE 4D 8B C7 E8 ? ? ? ? 48 8B 0D ? ? ? ? 48 8D 54 24 70" };
 
+static BYTE* ObjectField(BYTE*, size_t);
+#include "Console.h"
+#include "Lens.h"
+#include "Startup.h"
+
 static const std::initializer_list<Target*> Targets = {
+    &Console::event, &Lens::endView, &Lens::player,
+    &Startup::setup, &Startup::config,
     &projection, &bounds, &matrix, &local, &Menu::addScreen, &Menu::renderScale,
     &Hud::worldRef, &Hud::modeRef, &Hud::namesRef, &Hud::objectsRef, &Hud::treeRef,
     &Hud::childAt, &Hud::inViewport, &Hud::scale, &Hud::translate, &Hud::hudRef,
@@ -70,7 +77,18 @@ static void Calculate(BYTE* view, BYTE axis, void* viewport, Framing::View* data
     const bool constrained = (view[0x30] & 1) != 0;
     HWND window = Controls::Window();
     Controls::Read();
-    const int percent = PlayerView() ? Controls::fov : 100;
+    Console::Ensure();
+    const bool gameplay = PlayerView();
+    const int percent = gameplay ? Controls::fov : 100;
+    static thread_local int lastWorld = -2, lastGameplay = -1;
+    const int world = Hud::Ready() ? Hud::Index(Hud::World()) : -1;
+    if (world != lastWorld || int(gameplay) != lastGameplay)
+    {
+        Log("World object %d. %s", world, gameplay ?
+            "Following the player with the gameplay FOV." : "Keeping the menu or scripted camera's FOV.");
+        lastWorld = world;
+        lastGameplay = gameplay;
+    }
 
     const float originalX = data->m[0], originalY = data->m[5];
     const RECT fitted = data->fitted;
@@ -120,8 +138,11 @@ static void InstallGameFeatures(HMODULE module)
     if (length <= 4 || length >= MAX_PATH) return;
     wcscpy_s(Controls::ini + length - 4, 5, L".ini");
     Controls::Read(true);
+    Startup::Install();
     Resolution::Install(Controls::ini);
     Hud::Install();
     Menu::Install();
+    Console::Install();
+    Lens::Install();
     InstallCamera();
 }

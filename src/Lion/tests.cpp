@@ -80,6 +80,17 @@ static void CheckBackdrops()
     // At 1920x1200 the bottom edge of a 400 unit gradient has to move down 60.
     CHECK(std::abs(400 * (FillWindow(tall.scale, Fill::Bottom, 400).scale.y - 1) / 2 - 60) < 1e-9);
 
+    CHECK(Same(Enlarge({}), {}));
+    CHECK(Same(Enlarge(wide.scale), Enlarged{{-1920, -1080, -1920, -1080}, {5760, 3240}, 2}));
+    for (auto size : {wide.scale, tall.scale, Scale{1.34375, 1}})
+    {
+        const auto big = Enlarge(size);
+        const double cover = size.x > size.y ? size.x : size.y;
+        CHECK(std::abs(big.picture.width - 1920 * cover) < 1e-3 && std::abs(big.picture.height - 1080 * cover) < 1e-3);
+        CHECK(std::abs(big.picture.width + big.margin.left + big.margin.right - 1920) < 1e-3);
+        CHECK(std::abs(big.picture.height + big.margin.top + big.margin.bottom - 1080) < 1e-3);
+    }
+
     for (int reject : {0, 1, 2})
     {
         Backdrop layer = wide;

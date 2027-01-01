@@ -301,7 +301,6 @@ static Target* const Targets[] = {
     &KeepInView, &FollowFighters, &GameMode, &LobbyTraining,
     &Battle::WorldTick, &Battle::SendChanges, &Battle::UpdateTransform, &Battle::AddPart, &Battle::RemovePart, &Battle::RenderMatrix,
     &Battle::SendPose, &Battle::BoneMatrices, &Battle::ViewFamily, &Battle::Present, &Battle::DrawnText,
-    &PostProcessing::FinishView, &PostProcessing::PlayerCall,
     &DrawingLists::DrawPanel, &DrawingLists::Reuse, &DrawingLists::KeptSize,
     &Battle::SceneView, &Battle::StageClock, &Battle::StageClockUsed,
     &Battle::SendEffect, &Battle::CopyParticles, &Battle::CopyMeshes, &Battle::GpuPacket, &Battle::GpuTiming, &Battle::GpuElapsed
@@ -2160,7 +2159,6 @@ static bool FindGameCode()
     World = AddressIn(WorldUse, 3, sizeof(void*));
     bool modeKnown = World != nullptr && ResolveFightMode();
     Battle::Install(Found(Lobby::Update) ? Lobby::Update.at : nullptr, modeKnown);
-    PostProcessing::Install();
     Lobby::Install();
     DrawingLists::Install();
     g_fitHud = InstallFeature("Fight HUD in the window's shape", { Require(ViewPoint), Require(BattleStateClass), Require(WidgetPartClass),

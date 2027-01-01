@@ -16,6 +16,12 @@ The fix adds the monitor resolution to the video menu if needed and selects it o
 
 ## Controls
 
+Press F5 to open the settings panel. Changes save to the INI. The console setting takes effect after restarting the game.
+
+The fix skips startup logos and keeps story movies. It removes chromatic aberration and vignette from the player view by default. Turn either removal off to restore the game's effect. Use the game's Video menu for FPS (including No Limit) and V-Sync.
+
+Press the backtick/tilde key below Esc on a US keyboard to open the Unreal console. Press Esc to close it. Set `EnableConsole=0` to leave the game's console behaviour unchanged.
+
 | Shortcut | INI setting | Effect |
 | --- | --- | --- |
 | Ctrl+H | HUDAspect | Move the HUD in from the screen edges |
