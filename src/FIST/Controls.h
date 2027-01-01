@@ -11,6 +11,7 @@ namespace Controls
     static constexpr auto camera = L"02. Camera";
     static constexpr const wchar_t* values[] = { L"Auto", L"16:9", L"21:9", L"32:9" };
     static int hud = 1, menu = 1, fov = 100;
+    static bool removeFringe = true, removeVignette = true;
     static unsigned ctrl;
     static bool held[256];
 
@@ -30,6 +31,14 @@ namespace Controls
         static ULONGLONG next;
         if (!force && GetTickCount64() < next) return;
         next = GetTickCount64() + 500;
+        const bool fringe = GetPrivateProfileIntW(L"Post-Processing", L"DisableChromaticAberration", 1, ini) != 0;
+        const bool vignette = GetPrivateProfileIntW(L"Post-Processing", L"DisableVignette", 1, ini) != 0;
+        if (force || fringe != removeFringe || vignette != removeVignette)
+        {
+            removeFringe = fringe;
+            removeVignette = vignette;
+            Log("DisableChromaticAberration=%d, DisableVignette=%d.", fringe, vignette);
+        }
         wchar_t text[32]{}, *end{};
         GetPrivateProfileStringW(camera, L"FOVMultiplier", L"1.00", text, _countof(text), ini);
         const double multiplier = wcstod(text, &end);

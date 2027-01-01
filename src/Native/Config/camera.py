@@ -13,6 +13,9 @@ def camera(details, shortcut="Ctrl+Plus / Minus (0.05 steps), Ctrl+0 to reset"):
 
 HELP = {
     "FIST": {
+        "disablechromaticaberration": FRINGE,
+        "disablevignette": VIGNETTE,
+        "enableconsole": console("Use the key below Esc on a US keyboard. Restart after changing this setting."),
         "hudaspect": hud(
             "Affects the main bar, skills, counters and quest text. Boss bars and prompts stay put.",
             "Ctrl+H"

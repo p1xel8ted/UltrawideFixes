@@ -94,6 +94,25 @@ static void TestInput()
 {
     using namespace Controls;
     assert(GetFullPathNameW(L"test.ini", MAX_PATH, ini, nullptr));
+    Read(true);
+    assert(removeFringe && removeVignette && hud == 1 && menu == 1);
+    for (int flags = 0; flags < 4; ++flags)
+    {
+        assert(WritePrivateProfileStringW(L"Post-Processing", L"DisableChromaticAberration",
+            flags & 1 ? L"1" : L"0", ini));
+        assert(WritePrivateProfileStringW(L"Post-Processing", L"DisableVignette",
+            flags & 2 ? L"1" : L"0", ini));
+        Read(true);
+        alignas(float) BYTE view[0x1200]{};
+        float& fringe = *reinterpret_cast<float*>(view + 0x1004);
+        float& vignette = *reinterpret_cast<float*>(view + 0x11f0);
+        fringe = .5f;
+        vignette = 1;
+        Lens::Apply(view + 1);
+        assert(fringe == .5f && vignette == 1);
+        Lens::Apply(view);
+        assert(fringe == (flags & 1 ? 0 : .5f) && vignette == (flags & 2 ? 0 : 1));
+    }
     for (int side : {0, 1 << 24})
     {
         ResetKeys();
@@ -336,6 +355,7 @@ static void CheckFile(const wchar_t* path)
     }
     failAt = nullptr;
     Hud::Install();
+    assert(Startup::Matches() && Lens::Layout() && CallsTarget(Lens::player, 9, Lens::endView));
     assert(Hud::Ready() && Hud::hudReady);
     Menu::Install();
     assert(Menu::movieReady);
