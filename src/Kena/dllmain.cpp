@@ -214,7 +214,10 @@ static Slots Children(BYTE* panel)
 
 static bool Matches(BYTE* slot, const Bounds& bounds)
 {
-    return memcmp(slot + anchorOffset, &bounds, sizeof(bounds)) == 0;
+    // Unreal can normalise a centred -0.0 anchor to +0.0.
+    const auto& actual = *reinterpret_cast<const Bounds*>(slot + anchorOffset);
+    return actual.left == bounds.left && actual.top == bounds.top &&
+        actual.right == bounds.right && actual.bottom == bounds.bottom;
 }
 
 static void Place(BYTE* slot, const Bounds& bounds)
@@ -266,7 +269,7 @@ static bool Fit(BYTE* menu, bool apply)
     return ok;
 }
 
-enum class Kind { Pause, Hud, Title, Panel, Options };
+enum class Kind { Pause, Hud, Title, Panel, Options, Movie };
 struct Widget { BYTE* object; int index; Kind kind; };
 static Widget tracked[20];
 static Widget sequence, movie, intro, loading, photo;
@@ -317,7 +320,7 @@ static void Apply(const Widget& widget)
     float scale = Scale(gameplay ? hud : widget.kind == Kind::Title ? ui : -1);
     float extra = (scale - 1) * 0.5f;
     const bool options = widget.kind == Kind::Options;
-    float margin = (widget.kind == Kind::Panel || options) ? (vertical - 1) * 0.5f : 0;
+    float margin = (widget.kind == Kind::Panel || widget.kind == Kind::Movie || options) ? (vertical - 1) * 0.5f : 0;
     Bounds full{-extra, -margin, 1 + extra, 1 + margin};
     if (options)
     {
@@ -342,7 +345,7 @@ static void Apply(const Widget& widget)
     }
     Place(root, full);
     Log("At %dx%d the %s canvas changed from 0..1 to %.4f..%.4f. Readback %s.", width, height,
-        gameplay ? "HUD" : widget.kind == Kind::Title ? "title" : "menu background",
+        gameplay ? "HUD" : widget.kind == Kind::Title ? "title" : widget.kind == Kind::Movie ? "movie" : "menu background",
         full.left, full.right, Matches(root, full) ? "matched" : "failed");
 }
 
@@ -375,7 +378,8 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
         controller = {pc, pc ? *reinterpret_cast<int*>(pc + indexOffset) : -1, Kind::Hud};
         Log("Gameplay camera controller %s.", pc ? "resolved" : "unavailable, using widget state");
     }
-    if (Is(widget, L"WBP_FullscreenVideo_C")) { movie = marker; }
+    bool video = Is(widget, L"WBP_FullscreenVideo_C");
+    if (video) { movie = {widget, marker.index, Kind::Movie}; }
     if (Is(widget, L"WBP_IntroCinematicPlayer_C")) { intro = marker; }
     if (Is(widget, L"WBP_LoadingScreen_C")) { loading = marker; }
     // The photo pawn adds this root to the viewport. Its prompt bar is a child.
@@ -383,7 +387,7 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
     // These panels have full-size backgrounds and a fixed-width centre column.
     bool panel = Is(widget, L"WBP_LoadMenu_C") || Is(widget, L"WBP_ManualSave_C") ||
         Is(widget, L"WBP_ChooseDifficulty_C") || Is(widget, L"WBP_MochiMessageBox_C");
-    bool adjust = panel || options || (pause && width > 0 && height > 0 && Fit(widget, false));
+    bool adjust = video || panel || options || (pause && width > 0 && height > 0 && Fit(widget, false));
     BYTE* type = Link(widget, 0x10);
     if (type)
     {
@@ -404,6 +408,13 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
             adjust ? "Using the full background and centred controls" : "Unexpected layout or size, keeping the game layout");
     }
     addWidget(viewport, widget, adjust ? false : borders, z);
+    // The ScaleBox fits the complete movie and keeps the original black backing.
+    // Give it the whole window even when the menus are set to 16:9.
+    if (video)
+    {
+        Apply(movie);
+        return;
+    }
     if (!adjust && !gameplay && !title) { return; }
     Widget* available = nullptr;
     for (Widget& entry : tracked)
@@ -579,6 +590,7 @@ static void Project(BYTE* view, BYTE axis, void* viewport, BYTE* data)
     display.report(frame, Log);
     if (resized || width * 9 < height * 16 || vertical > 1) { changed |= MeasureParent(); }
     if (!resized && !changed) { return; }
+    if (Attached(movie)) { Apply(movie); }
     Log("The game renders %dx%d with axis setting %u.", w, h, axis);
     for (Widget& entry : tracked)
     {

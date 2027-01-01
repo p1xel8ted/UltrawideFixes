@@ -58,6 +58,32 @@ static void Select(const char* key, const char* value)
     widthsDirty |= ReadDisplay();
 }
 
+static void MovieFrames()
+{
+    Widget title = tracked[1];
+    tracked[1] = {};
+    movie = {title.object, title.index, Kind::Movie};
+    hud = ui = 16;
+    width = 3200;
+    height = 600;
+    vertical = 1;
+    Apply(movie);
+    Check(Matches(Link(movie.object, 0x28), {-1, 0, 2, 1}), "movie fills 48:9 with centred menus");
+    width = 1920;
+    height = 1200;
+    vertical = 1200.f / 1080;
+    Apply(movie);
+    const auto& bounds = slots[1].anchors;
+    Check(bounds.left == 0 && bounds.right == 1 && fabsf(bounds.top + bounds.bottom - 1) < 0.00001f &&
+        fabsf(bounds.bottom - bounds.top - vertical) < 0.00001f, "movie fills 16:10 after resize");
+    vertical = 1;
+    height = 1080;
+    Apply(movie);
+    Check(Matches(Link(movie.object, 0x28), {0, 0, 1, 1}), "movie returns to 16:9");
+    movie = {};
+    tracked[1] = title;
+}
+
 static void PhotoFrames()
 {
     // In photo mode the gameplay HUD stays attached underneath the photo UI.
@@ -157,6 +183,7 @@ int main()
         tracked[i] = {items[i].object, i, i ? Kind::Title : Kind::Hud};
     }
 
+    MovieFrames();
     PhotoFrames();
     hud = ui = -1; // Force the first Project call to read both shipped defaults.
     Frame("shipped 16:9", 5120, 1, 1);
