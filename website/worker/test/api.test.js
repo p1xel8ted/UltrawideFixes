@@ -341,7 +341,7 @@ test("management uses the verified GitHub owner ID, not the login or a client cl
   const ordinary = await account("/login", {}, {...grant, manager:true, id:10510767});
   assert.equal(ordinary.account.manager, undefined);
   const guest = {authorization:"Bearer " + ordinary.token};
-  for (const route of ["maintenance","requests","library","bugs"]) {
+  for (const route of ["maintenance","requests","library","bugs","issues"]) {
     await account("/manage/" + route, guest, undefined, 403);
     await account("/manage/" + route, {}, undefined, 401);
   }
@@ -365,6 +365,23 @@ test("management uses the verified GitHub owner ID, not the login or a client cl
   await upload(counts,200);
   await call("/admin/bugs",{headers:{authorization:syncAuth}},401);
   assert.deepEqual((await account("/manage/bugs",auth)).counts,counts);
+  const item = {id:"n:77",title:"Test",page:"mod:game/1",github:"Game-Mods#2",state:"closed",
+    status:"new",nexus:"77",similar:[],updated:"2026-12-01T00:00:00Z"};
+  const send = (row,status,token=syncAuth) => call("/admin/issues",{method:"PUT",
+    headers:{authorization:token,"Content-Type":"application/json"},body:JSON.stringify({items:[row]})},status);
+  await send(item,401,authorization);
+  await send({...item,body:"private"},400);
+  await send({...item,github:"https://example.org"},400);
+  await send(item,200);
+  await call("/admin/issues",{headers:{authorization:syncAuth}},401);
+  const review = {id:item.id,revision:"abc"};
+  await account("/manage/issues/review",guest,review,403);
+  await account("/manage/issues/review",auth,review);
+  const inbox = await account("/manage/issues",auth);
+  assert.deepEqual(inbox.items,[item]);
+  assert.equal(inbox.reviews[item.id],"abc");
+  await account("/manage/issues/review",auth,{...review,revision:""});
+  assert.deepEqual((await account("/manage/issues",auth)).reviews,{});
   const preflight = await mf.dispatchFetch(api + "/account/manage/requests/1", {method:"OPTIONS", headers:{origin:site}});
   assert.match(preflight.headers.get("Access-Control-Allow-Methods"), /PATCH, DELETE/);
   const rows = await account("/manage/maintenance",auth);

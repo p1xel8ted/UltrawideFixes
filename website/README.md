@@ -330,6 +330,12 @@ regular build and leaves the last deployment intact. Reconcile the specific rele
 and rerun sync with its verified evidence. If only deployment failed, rerun the
 workflow without repeating any release writes.
 
+## Owner issue inbox
+
+Open [Maintenance → Issues](https://www.p1xel8ted.dev/UltrawideFixes/manage/#issues) to review GitHub issues, Nexus reports and player feedback. The refresh workflow reads the six project repositories and Nexus hourly. Issue events in UltrawideFixes also trigger a refresh. The dashboard Refresh button reads the latest stored snapshot. A failed import leaves the previous snapshot in place.
+
+An importer marker from the owner or Actions bot links a Nexus report to its GitHub copy. GitHub controls the open queue for these pairs. Status differences, possible duplicates and closed entries have separate filters. Private Nexus reports omit the title and body. Player problems are grouped by listing. Mark reviewed hides that revision from Needs review and can be undone. No dashboard action changes GitHub or Nexus.
+
 ## Compatibility reports
 
 The fix and mod detail pages show public totals for each listing, listed version and latest observed Steam build. The release date identifies listings without a version. The Steam build is public context. The site cannot identify the installed game build.

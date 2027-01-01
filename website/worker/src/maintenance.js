@@ -109,7 +109,7 @@ export async function maintenance(env, method) {
   if (method !== "GET") throw new AccountError(405, "Read only.");
   const [registry, history, feedback] = await Promise.all([
     read(env, "project-registry"), read(env, "steam-history").catch(() => ({})),
-    env.DB.prepare(`SELECT page,version,build,status,count(*) AS total FROM compatibility
+    env.DB.prepare(`SELECT page,version,build,status,count(*) AS total,max(updated) AS updated FROM compatibility
       GROUP BY page,version,build,status`).all(),
   ]);
   if (registry.schemaVersion !== 1) throw new AccountError(502, "Invalid project registry.");

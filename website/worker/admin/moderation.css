@@ -32,6 +32,16 @@ header .wrap {
   letter-spacing: -1px;
 }
 #logout, .merge, #close { margin-left: auto; }
+header .brand { display:inline-flex; gap:12px; align-items:center; color:inherit; text-decoration:none; }
+header .brand:hover { color:var(--sky); }
+header .brand:focus-visible { outline:2px solid var(--sky); outline-offset:5px; }
+#issue-state, #issue-source { min-width:0; max-width:100%; }
+#evidence .triage { margin-top:18px; }
+@media(max-width:600px) {
+  .tools #issue-state, .tools #issue-source { flex-basis:100%; }
+  .project-row.issue { grid-template-columns:minmax(0,1fr); }
+  .project-row.issue span:nth-child(2), .project-row.issue .impact { text-align:left; }
+}
 svg, a, .pending { color: var(--sky); }
 main { padding-block: 40px; }
 h1, h2 { font-weight: 600; line-height: 1.2; margin: 0; }

@@ -1,7 +1,8 @@
+import { issueInbox } from "./inbox.js";
 const $ = id => document.getElementById(id);
 const bugs = "Nexus bugs";
 const players = "Player reports";
-const queues = ["All", "Review first", "Changed", "Quiet", "Unknown", "Inactive", players, bugs];
+const queues = ["All", "Issues", "Review first", "Changed", "Quiet", "Unknown", "Inactive", players, bugs];
 const feedback = row => (row.feedback || []).filter(entry => entry.current);
 const issues = row => feedback(row).reduce((sum,entry) => sum + (entry.status === "working" ? 0 : entry.total), 0);
 const matchesQueue = (row,key) => key === players ? row.feedback?.length : key === "All" || row.queue === key;
@@ -46,11 +47,20 @@ export function maintenance({ api, run, message }) {
   let rows = [];
   let tracked = [];
   let checked;
-  let queue = "All";
+  let queue = location.hash === "#issues" ? "Issues" : "All";
   const review = $("review");
   const filters = [$("project-search"), $("kind"), $("source")];
+  const inbox = issueInbox({api,run,message,element,link,title,inspect,render});
+  const criteria = $("criteria").textContent;
 
   function render() {
+    const unified = queue === "Issues";
+    $("criteria").textContent = unified ?
+      "Imported reports appear once. GitHub determines whether a linked issue is open. Reviewing an entry only changes this dashboard." : criteria;
+    $("kind").hidden = $("source").hidden = unified;
+    $("issue-state").hidden = $("issue-source").hidden = !unified;
+    filters[0].placeholder = unified ? "Search issues or games" : "Search games, mods or loaders";
+    filters[0].setAttribute("aria-label",filters[0].placeholder);
     const term = filters[0].value.trim().toLowerCase();
     const matches = row => (!filters[1].value || filters[1].value === row.kind) &&
       (!filters[2].value || filters[2].value === row.source) &&
@@ -61,9 +71,10 @@ export function maintenance({ api, run, message }) {
     for (const button of $("queues").children) {
       const key = button.value;
       button.setAttribute("aria-pressed", key === queue);
-      button.lastChild.textContent = key === bugs ? (checked ? total("open") + " open" : "—") :
+      button.lastChild.textContent = key === "Issues" ? inbox.count() : key === bugs ? (checked ? total("open") + " open" : "—") :
         matching.filter(row => matchesQueue(row,key)).length;
     }
+    if (unified) return inbox.show(term);
     const shown = queue === bugs ? reports : matching.filter(row => matchesQueue(row,queue));
     if (queue === players) shown.sort((a,b) => issues(b)-issues(a) || feedback(b).length-feedback(a).length);
     $("count").textContent = count(new Set(shown.map(row => row.project)).size, "project");
@@ -107,11 +118,12 @@ export function maintenance({ api, run, message }) {
     }));
   }
 
-  function inspect(row) {
+  function inspect(row, item) {
     $("review-name").textContent = title(row);
     $("review-release").textContent = [release(row), row.engine, row.updated?.slice(0, 10), row.status !== "listed" && row.status].filter(Boolean).join(" · ");
     const body = $("evidence");
     body.replaceChildren();
+    if (item) inbox.details(item, body);
     if (row.feedback?.length) {
       body.append(element("h3","Player reports"));
       for (const entry of [...row.feedback].sort((a,b) => Number(b.current)-Number(a.current))) {
@@ -121,6 +133,8 @@ export function maintenance({ api, run, message }) {
       body.append(element("small","Steam builds reflect public updates, not the player's installed build."));
       const notes = element("div","");
       body.append(notes);
+      const action = body.querySelector(".triage");
+      if (action) action.disabled = true;
       run(async () => {
         const items = await api("/feedback/" + row.page).catch(error => {
           if (error.status === 401 || error.status === 403) throw error;
@@ -134,9 +148,10 @@ export function maintenance({ api, run, message }) {
           notes.append(element("small", [date(item.updated),item.status,item.version,item.build && "Build " + item.build]
             .filter(Boolean).join(" · ")), element("p",item.note));
         }
-      });
+      }).finally(() => { if (action) action.disabled = false; });
     }
-    if (row.url !== row.bugs?.url) body.append(link("Open project", row.url));
+    if (row.url && row.url !== row.bugs?.url) body.append(link("Open project", row.url));
+    if (item) { review.showModal(); review.scrollTop = 0; return; }
     if (row.bugs) {
       const {open, closed, data, url} = row.bugs;
       body.append(element("h3", "Nexus reports · " + open + " open · " + closed + " closed"),
@@ -169,10 +184,12 @@ export function maintenance({ api, run, message }) {
   }
 
   async function load() {
-    const [projects, snapshot] = await Promise.all([api("/maintenance"), api("/bugs").catch(() => null)]);
+    const [projects, snapshot, entries] = await Promise.all([api("/maintenance"), api("/bugs").catch(() => null),
+      api("/issues").catch(() => null)]);
     rows = projects;
     checked = snapshot?.checked;
     tracked = history(rows, snapshot?.counts || {});
+    inbox.load(entries, rows, tracked);
     rows.sort((a, b) => queues.indexOf(a.queue) - queues.indexOf(b.queue) ||
       Math.max(b.posts, b.builds) - Math.max(a.posts, a.builds) ||
       b.usedBy.length - a.usedBy.length || b.age - a.age || title(a).localeCompare(title(b)));
@@ -181,6 +198,7 @@ export function maintenance({ api, run, message }) {
   }
 
   function clear() {
+    inbox.clear();
     review.close();
     rows = [];
     tracked = [];
@@ -196,7 +214,14 @@ export function maintenance({ api, run, message }) {
     const button = element("button", key);
     button.value = key;
     button.append(element("span", ""));
-    button.onclick = () => { queue = key; render(); };
+    button.onclick = () => {
+      if ((queue === "Issues") !== (key === "Issues")) filters[0].value = "";
+      if (key === "Issues" || location.hash === "#issues") {
+        window.history.replaceState(null,"",location.pathname + location.search + (key === "Issues" ? "#issues" : ""));
+      }
+      queue = key;
+      render();
+    };
     $("queues").append(button);
   }
   filters.forEach(input => input.oninput = render);

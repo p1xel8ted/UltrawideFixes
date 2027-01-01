@@ -255,6 +255,31 @@ function authorize(request, token) {
 
 async function moderate(request, env, url, owner = false) {
   const db = env.DB;
+  if (request.method === "PUT" && url.pathname === "/admin/issues") {
+    authorize(request, env.BUG_SYNC_TOKEN);
+    const { items } = await body(request, false, 1_048_576);
+    const refs = new Set();
+    const statuses = ["new","investigating","known_issue","needs_more_info","fixed","duplicate","not_a_bug","wont_fix"];
+    if (!Array.isArray(items) || !items.length) throw new HttpError(400, "Missing issue list.");
+    for (const row of items) {
+      if (!row || typeof row !== "object" || Object.keys(row).length !== 9 ||
+          !["github","nexus","state","status","title","page","updated"].every(k => typeof row[k] === "string") ||
+          (!row.github && !row.nexus) || refs.has(row.id) ||
+          row.id !== (row.nexus ? "n:" + row.nexus : "g:" + row.github) ||
+          (row.github ? !/^[\w.-]+#[1-9]\d*$/.test(row.github) || !["open","closed"].includes(row.state) : row.state) ||
+          (row.nexus ? !/^\d+$/.test(row.nexus) || !statuses.includes(row.status) || !row.page.startsWith("mod:") : row.status) ||
+          (row.page && !validPage(row.page)) || row.title.length > 450 || row.updated.length > 48 ||
+          !Number.isFinite(Date.parse(row.updated)) || !Array.isArray(row.similar) || row.similar.length > 10) {
+        throw new HttpError(400, "Invalid inbox entry.");
+      }
+      refs.add(row.id);
+    }
+    if (items.some(row => row.similar.some(id => !refs.has(id) || id === row.id))) {
+      throw new HttpError(400, "Unknown related issue.");
+    }
+    await db.prepare("INSERT OR REPLACE INTO issue_inbox VALUES(1,unixepoch(),?)").bind(JSON.stringify(items)).run();
+    return Response.json({ok:true});
+  }
   if (request.method === "PUT" && url.pathname === "/admin/bugs") {
     authorize(request, env.BUG_SYNC_TOKEN);
     const data = await body(request, false, 65536);
@@ -280,6 +305,20 @@ async function moderate(request, env, url, owner = false) {
   }
 
   if (!owner) authorize(request, env.ADMIN_TOKEN);
+  if (url.pathname === "/admin/issues" && request.method === "GET") {
+    const snapshot = await db.prepare("SELECT checked,items FROM issue_inbox WHERE id=1").first();
+    const reviews = await db.prepare("SELECT item,revision FROM issue_reviews").all();
+    return Response.json({checked:snapshot?.checked, items:snapshot ? JSON.parse(snapshot.items) : [],
+      reviews:Object.fromEntries(reviews.results.map(r => [r.item,r.revision]))});
+  }
+  if (url.pathname === "/admin/issues/review" && request.method === "POST") {
+    const {id, revision} = await body(request);
+    if (typeof id !== "string" || !/^(g|n|p):[\w.:#/-]{1,140}$/.test(id) ||
+        typeof revision !== "string" || revision.length > 512) throw new HttpError(400, "Invalid review.");
+    if (revision) await db.prepare("INSERT OR REPLACE INTO issue_reviews VALUES(?,?)").bind(id,revision).run();
+    else await db.prepare("DELETE FROM issue_reviews WHERE item=?").bind(id).run();
+    return Response.json({ok:true});
+  }
   if (url.pathname === "/admin/bugs" && request.method === "GET") {
     const row = await db.prepare("SELECT checked, counts FROM nexus_bugs WHERE id=1").first();
     return Response.json(row ? { checked: row.checked, counts: JSON.parse(row.counts) } : null);

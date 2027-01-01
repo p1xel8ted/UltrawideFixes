@@ -12,12 +12,14 @@
   <body>
     <header>
       <div class="wrap">
+        <a class="brand" href="https://www.p1xel8ted.dev/" aria-label="p1xel8ted home">
         <svg viewBox="0 0 44 28" width="44" height="28" aria-hidden="true" fill="currentColor">
           <path fill-rule="evenodd" d="M0 2h2V0h40v2h2v20h-2v2H2v-2H0zm3 1v18h38V3Z" />
           <path d="M6 18v-3h3v-3h3V9h3v3h3v3h3v-3h3V9h3V6h3v3h3v3h3v3h2v3ZM13 26h18v2H13Z" />
           <path fill="#fff" d="M7 6h3v3H7z" />
         </svg>
         p1xel8ted
+        </a>
         <button id="logout" hidden>Sign out</button>
       </div>
     </header>
@@ -60,6 +62,14 @@
           </select>
           <select id="source" aria-label="Download source">
             <option value="">Both sources</option><option>GitHub</option><option>Nexus</option>
+          </select>
+          <select id="issue-state" aria-label="Issue status" hidden>
+            <option value="active">Needs review</option><option value="open">All open</option>
+            <option value="different">Status differs</option><option value="duplicates">Possible duplicates</option>
+            <option value="reviewed">Reviewed</option><option value="closed">Closed</option><option value="all">All history</option>
+          </select>
+          <select id="issue-source" aria-label="Issue source" hidden>
+            <option value="">All sources</option><option>GitHub</option><option>Nexus</option><option>Players</option>
           </select>
           <button id="reload-projects">Refresh</button>
         </div>
