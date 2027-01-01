@@ -435,6 +435,8 @@ The weekly job reads the live public registry, release details and mod descripti
 It compares current packages with GitHub and checks download headers, cover images,
 installation notes, outgoing links and pinned dependencies. Retired downloads and
 intentionally disabled artwork are excluded. It never edits a release or Nexus.
+The public Nexus API verifies the author's listing IDs, URLs and versions.
+External Nexus links are checked directly and may block automated requests.
 
 The Actions summary previews findings. Download the `catalogue-audit` artifact for
 the complete JSON report. Errors include repeat 404/410 responses and mismatched

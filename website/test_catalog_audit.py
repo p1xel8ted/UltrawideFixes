@@ -9,6 +9,18 @@ import catalog_audit as audit
 
 
 class CatalogueTests(unittest.TestCase):
+    @patch("catalog_audit.nexus.catalog")
+    def test_nexus_identity_and_version(self, catalog):
+        catalog.return_value = [dict(domain="game", id=1, uid="33", version="2")]
+        url = "https://www.nexusmods.com/game/mods/1"
+        a = audit.Audit([], [])
+        a.check_nexus({"mod:game/1": dict(nexus=url, uid="33", version="1")})
+        a.queue("one", url + "/")
+        self.assertFalse(a.jobs)
+        self.assertEqual(a.findings[0]["level"], "review")
+        a.queue("two", url + "2")
+        self.assertEqual(len(a.jobs), 1)
+
     def test_package_checks(self):
         blob = b"PK\x03\x04data"
         digest = "sha256:" + hashlib.sha256(blob).hexdigest()

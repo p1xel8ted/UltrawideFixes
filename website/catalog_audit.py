@@ -15,6 +15,8 @@ from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit, urldefrag
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import nexus
+
 ROOT = "https://www.p1xel8ted.dev/UltrawideFixes/"
 MAGIC = {".zip": b"PK\x03\x04", ".7z": b"7z\xbc\xaf\x27\x1c"}
 
@@ -136,12 +138,34 @@ class Audit:
         self.loaders = [r["tag_name"] for r in loaders if not r["draft"] and not r["prerelease"]]
         self.findings = []
         self.jobs = defaultdict(set)
+        self.nexus_urls = set()
+
+    def check_nexus(self, pages):
+        try:
+            listings = {"mod:{domain}/{id}".format(**m): m for m in nexus.catalog()}
+        except (HTTPException, ValueError, KeyError, OSError):
+            self.add("Nexus", "Public catalogue unavailable, trying direct links", "unknown")
+            return
+        for key, page in pages.items():
+            if "nexus" not in page:
+                continue
+            listing = listings.get(key)
+            if not listing:
+                self.add(key, "Listing missing from public Nexus catalogue", "review")
+                continue
+            canonical = "https://www.nexusmods.com/{domain}/mods/{id}".format(**listing)
+            if page["nexus"] != canonical or page["uid"] != listing["uid"]:
+                self.add(key, "Nexus URL or ID differs from public listing")
+                continue
+            self.nexus_urls.add(canonical)
+            if page.get("version") != listing["version"]:
+                self.add(key, "Website version differs from Nexus " + str(listing["version"]), "review")
 
     def add(self, key, message, level="error", url=""):
         self.findings.append(dict(page=key, level=level, message=message, url=url))
 
     def queue(self, key, url, kind="link", metadata=()):
-        if url:
+        if url and urldefrag(url).url.rstrip("/") not in self.nexus_urls:
             self.jobs[urldefrag(url).url, kind, metadata].add(key)
 
     def packages(self, key, page, data):
@@ -224,6 +248,8 @@ class Audit:
         pages = json.loads(read("project-registry.json"))["pages"]
         if not pages or not self.releases or not self.loaders:
             raise ValueError("Missing catalogue or upstream release data")
+        if online:
+            self.check_nexus(pages)
         games = {g["page"]: g for g in assignment(read("games.js"))}
         disabled = {g.get("page", g["tag"]) for g in json.loads(Path(__file__).with_name("games.json").read_text("utf-8"))
                     if g.get("artwork") is False}
@@ -283,6 +309,7 @@ def main():
     count = audit.run((lambda path: (args.site / path).read_text("utf-8")) if args.site else live,
                       not args.offline)
     stats = Counter(kind for _, kind, _ in audit.jobs)
+    stats["nexus"] = len(audit.nexus_urls)
     stats["checksums"] = sum(bool(meta[2]) for _, kind, meta in audit.jobs if kind == "package")
     findings = sorted(audit.findings, key=lambda row: (row["level"], row["page"]))
     Path("audit.json").write_text(json.dumps(dict(pages=count, targets=stats, findings=findings),
@@ -290,7 +317,8 @@ def main():
     counts = Counter(row["level"] for row in findings)
     mode = "Offline metadata" if args.offline else "Full downloads" if args.deep else "Download headers"
     print(f"## Catalogue audit\n\n{mode} · {count} pages · {stats['package']} packages "
-          f"({stats['checksums']} checksums available) · {stats['art']} images · {stats['link']} links\n")
+          f"({stats['checksums']} checksums available) · {stats['art']} images · {stats['link']} links "
+          f"· {stats['nexus']} Nexus listings via API\n")
     print(f"{counts['error']} errors · {counts['review']} for review · {counts['unknown']} inconclusive\n")
     for item in findings[:40]:
         line = f"{item['level']} | {item['page'][:72]} | {item['message']} | {item['url'][:135]}"
