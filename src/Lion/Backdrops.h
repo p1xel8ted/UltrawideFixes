@@ -234,6 +234,28 @@ namespace Backdrops
             before.scale.x, before.scale.y, desired.scale.x, desired.scale.y, unsigned(before.clip), unsigned(desired.clip));
     }
 
+    // The notice's heading wraps to a box as wide as itself, so the layout pass
+    // that follows a background change breaks it in two. Keep it on one line.
+    static void KeepHeading(BYTE* root, const Screen& screen)
+    {
+        static int failed = -1;
+        auto text = Selection::Child(Selection::Child(root, "VerticalBox", "OverlaySlot"), "LionCommonTextBlock",
+            "VerticalBoxSlot", "ModalHeader");
+        if (!text || !(Read<BYTE>(text, 0x17D) & 1) || Read<int>(text, 0xC) == failed) return;
+        auto type = WidgetClass(text) ? Ref(text, 0x10) : nullptr;
+        for (int i = 0; type && i < 12 && !Named(type, "TextBlock"); ++i) type = Ref(type, 0x40);
+        auto wrap = Named(type, "TextBlock") ? Setter(type, "SetAutoWrapText", sizeof(bool), 0x31B27C0) : nullptr;
+        bool on = false;
+        if (wrap) reinterpret_cast<ProcessEvent>(g_base + 0x13C0A50)(text, wrap, &on);
+        if (Read<BYTE>(text, 0x17D) & 1)
+        {
+            failed = Read<int>(text, 0xC);
+            Log("%s: the heading may wrap because its setter %s.", screen.title, wrap ? "was rejected" : "did not match");
+            return;
+        }
+        Log("%s: heading kept on one line, wrapping 1 to 0.", screen.title);
+    }
+
     static void Report(BYTE* widget)
     {
         static DWORD known[128];
@@ -274,6 +296,7 @@ namespace Backdrops
         {
             if (!Is(widget, screen.type)) continue;
             for (const auto& layer : screen.layers) FitLayer(Root(widget), screen, layer, window);
+            if (Is(widget, "WBP_Disconnected_Splash_C")) KeepHeading(Root(widget), screen);
             return;
         }
         for (auto holder : holders)
