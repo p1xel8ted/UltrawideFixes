@@ -37,7 +37,7 @@ LIVE = {
     "DawnOfWar4": {"uiaspect"},
     "DrunkenGoddessReflux": WIDTHS | {"handsaspect", "frameratelimit", "vsync"},
     "FIST": CAMERA,
-    "GranblueFantasyVersusRising": WALK | {"lobbyfps", "enableconsole", "disablechromaticaberration", "disablevignette"},
+    "GranblueFantasyVersusRising": WALK | {"lobbyfps", "enableconsole", "disablevignette"},
     "GuiltyGearStrive": WALK,
     "HyperLightDrifter": WIDTHS,
     "Kena": CAMERA,
