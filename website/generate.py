@@ -1,6 +1,7 @@
 """Build The Ultra-Wide Collection from the tracked catalog and public GitHub releases."""
 
 import argparse
+from collections import Counter
 import html as html_text
 from http.client import HTTPException
 from io import BytesIO
@@ -271,6 +272,7 @@ def write_game_pages(output, games, rows):
     changes = {}
     folder.mkdir(exist_ok=True)
     by_tag = public_releases(rows)
+    tag_counts = Counter(game["tag"] for game in games)
     for game in games:
         tag = game["tag"]
         page = game.get("page", tag)
@@ -288,7 +290,15 @@ def write_game_pages(output, games, rows):
                     filename = asset["name"]
                     url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{quote(filename, safe='')}"
                     files.append(dict(name=filename, url=url))
-        detail = dict(notes=notes, files=files, reactions=github_reactions(row),
+        archive = []
+        if files and tag_counts[tag] == 1 and not game.get("external"):
+            for asset in row["assets"]:
+                name = asset["name"]
+                if asset.get("state") == "uploaded" and re.fullmatch(r"999\.[^/\\]+\.(?:zip|7z)", name, re.I):
+                    url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{quote(name, safe='')}"
+                    archive.append(dict(name=name, url=url, uploaded=asset["created_at"]))
+            archive.sort(key=lambda a: a["uploaded"], reverse=True)
+        detail = dict(notes=notes, files=files, archive=archive, reactions=github_reactions(row),
                       external=game.get("external", ""), retired=game.get("retired", ""))
         data = json.dumps(detail, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         (folder / f"{page}.js").write_text(f"document.currentScript.release = {data};\n", encoding="utf-8")

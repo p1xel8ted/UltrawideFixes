@@ -265,6 +265,10 @@ The newest verified `01.` package sets the update date. Retired games show
 the retirement reason and omit the download buttons. For a release hosted on
 Nexus Mods, set `external` to its public mod URL.
 
+Older versions lists uploaded `999.` ZIP and 7z packages by upload date, newest first.
+Only active, single-game GitHub releases with current downloads qualify. The
+installation guide and version checks continue to use the current packages.
+
 Editing a release requests a fresh build from main. A refresh also runs every six
 hours and can be triggered with `gh workflow run collection.yml --ref main`.
 

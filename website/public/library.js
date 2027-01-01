@@ -377,7 +377,7 @@ function loadRelease(game) {
   });
 }
 
-function downloadLinks({ files, external, retired }) {
+function downloadLinks({ files, external, retired, archive = [] }) {
   if (retired) return;
   const panel = $("packages");
   if (files.length > 1) {
@@ -409,6 +409,25 @@ function downloadLinks({ files, external, retired }) {
     }
   }
   if (!files.length && external) download("Get on Nexus Mods", external);
+  if (!archive.length) return;
+  const older = document.createElement("details");
+  older.className = "archive";
+  const summary = document.createElement("summary");
+  summary.textContent = "Older versions";
+  const warning = document.createElement("p");
+  warning.textContent = "Older files may not work with the current game version.";
+  older.append(summary, warning);
+  for (const file of archive) {
+    const link = document.createElement("a");
+    link.href = file.url;
+    link.textContent = file.name;
+    const date = document.createElement("time");
+    date.dateTime = file.uploaded;
+    date.textContent = dateFormat.format(new Date(file.uploaded));
+    link.append(date);
+    older.append(link);
+  }
+  panel.append(older);
 }
 
 async function openGame(game) {

@@ -1373,6 +1373,29 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   color: var(--muted);
   font-size: 0.8125rem;
 }
+#packages .archive {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+#packages .archive summary {
+  cursor: pointer;
+  padding: 11px 0;
+}
+#packages .archive summary:focus-visible { outline-offset: 0; }
+#packages .archive p { margin: 6px 0; }
+#packages .archive a {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 9px 0;
+  font-weight: 500;
+  color: var(--sky);
+}
+#packages .archive time {
+  display: block;
+  color: var(--muted);
+  font-size: .8125rem;
+}
 #packages .package {
   justify-content: flex-start;
   font-size: 0.875rem;

@@ -532,7 +532,10 @@ class SyncTests(unittest.TestCase):
             self.assertNotIn("private-folder", payload)
             detail = (output / "releases" / "Game.js").read_text(encoding="utf-8")
             self.assertIn("Wider menus.", detail)
-            self.assertNotIn("999.old.zip", detail)
+            data = json.loads(detail.split(" = ",1)[1].strip().removesuffix(";"))
+            self.assertNotIn("999.old.zip", [item["name"] for item in data["files"]])
+            self.assertEqual([item["name"] for item in data["archive"]], ["999.old.zip"])
+            self.assertTrue(data["archive"][0]["url"].endswith("/Game/999.old.zip"))
             self.assertNotIn("private-folder", detail)
 
 
