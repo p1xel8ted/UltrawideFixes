@@ -332,7 +332,9 @@ workflow without repeating any release writes.
 
 ## Public languages and accessibility
 
-The globe button opens language and display settings. Auto follows the browser’s preferred supported language. Preferences stay in local storage on this device. The owner dashboard stays in English.
+The globe button opens language and display settings. Auto follows each browser’s preferred supported language. Guests keep their settings on this device. Signing in restores account settings or imports existing local choices for a new account. Save and Reset followed by Save sync across devices. The owner dashboard stays in English.
+
+New personal settings should sync through the signed-in account by default. Keep guest storage separate and preserve existing account choices when a new browser signs in.
 
 English release notes and public mod descriptions are the source. The site build reads only rendered public content. Each language has an interface dictionary in `interface/` and a cache keyed by English text in `translations/`. Correct a translation by editing the corresponding JSON value. Keep the English key intact.
 

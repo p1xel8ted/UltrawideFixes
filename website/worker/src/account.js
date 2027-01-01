@@ -66,11 +66,12 @@ export async function isOwner(voter) {
 }
 
 export async function accountData(db, { voter, login }) {
-  const [saved, following, votes, requests] = await db.batch([
+  const [saved, following, votes, requests, preferences] = await db.batch([
     db.prepare("SELECT page FROM account_saves WHERE voter = ? ORDER BY page").bind(voter),
     db.prepare("SELECT page, updated FROM account_follows WHERE voter = ?").bind(voter),
     db.prepare("SELECT request_id FROM votes WHERE voter = ? ORDER BY request_id").bind(voter),
     db.prepare("SELECT id, name, status FROM requests WHERE owner = ? ORDER BY id DESC").bind(voter),
+    db.prepare("SELECT display FROM account_preferences WHERE voter = ?").bind(voter),
   ]);
   return {
     login,
@@ -79,6 +80,7 @@ export async function accountData(db, { voter, login }) {
     following: Object.fromEntries(following.results.map(row => [row.page, row.updated])),
     votes: votes.results.map(row => row.request_id),
     requests: requests.results,
+    ...(preferences.results.length ? { display: JSON.parse(preferences.results[0].display) } : {}),
   };
 }
 

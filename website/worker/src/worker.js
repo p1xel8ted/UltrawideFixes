@@ -416,6 +416,24 @@ async function accountRoute(request, env, path) {
   if (request.method === "GET" && path === "/account") {
     return Response.json({ account: await accountData(env.DB, session) });
   }
+  if (request.method === "POST" && path === "/account/preferences") {
+    await limitChanges(request, env, "account", session.voter);
+    const { login, display, initial } = await body(request);
+    if (login !== session.login) throw new HttpError(409, "Account changed.");
+    const { language, size, contrast, motion, underline } = display || {};
+    if (!["auto","en","de","es","fr","pt","ru","zh","ja","ko","pl"].includes(language) ||
+        ![100,115,130,150].includes(size) || Object.keys(display).length !== 5 ||
+        ![contrast, motion, underline, initial].every(value => typeof value === "boolean")) {
+      throw new HttpError(400, "Invalid display preferences.");
+    }
+    // A first visit from another device must never overwrite an existing preference.
+    const result = await env.DB.prepare(`INSERT INTO account_preferences (voter, display) VALUES (?, ?)
+      ON CONFLICT(voter) DO UPDATE SET display = excluded.display WHERE ? = 0`)
+      .bind(session.voter, JSON.stringify(display), Number(initial)).run();
+    const saved = result.meta.changes ? display : JSON.parse(await env.DB.prepare(
+      "SELECT display FROM account_preferences WHERE voter = ?").bind(session.voter).first("display"));
+    return Response.json({ display: saved });
+  }
   if (logout) {
     await revoke(env.DB, session.digest);
     if (remembered && remembered.digest !== session.digest) await revoke(env.DB, remembered.digest);

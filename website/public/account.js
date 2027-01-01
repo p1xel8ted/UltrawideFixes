@@ -11,6 +11,12 @@ let token;
 let catalog;
 export let account;
 
+function forgetLogin() {
+  const marker = localStorage.getItem(rememberedKey);
+  window.dispatchEvent(new CustomEvent("site-logout", {detail:marker}));
+  localStorage.removeItem(rememberedKey);
+}
+
 export function authorization() {
   if (token === "Session") return { Authorization: "Session" };
   return token ? { Authorization: "Bearer " + token } : {};
@@ -123,7 +129,7 @@ async function restore(params) {
       return (await call("")).account;
     } catch (error) {
       if (error.status !== 401) throw error;
-      if (token === "Session") localStorage.removeItem(rememberedKey);
+      if (token === "Session") forgetLogin();
       sessionStorage.removeItem(sessionKey);
       token = null;
     }
@@ -214,7 +220,7 @@ export async function initialize(games, params) {
       if (error.status !== 401) return report(error);
     }
     sessionStorage.removeItem(sessionKey);
-    localStorage.removeItem(rememberedKey);
+    forgetLogin();
     localStorage.setItem("uwf-owner-logout", crypto.randomUUID());
     location.reload();
   };

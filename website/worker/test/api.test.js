@@ -180,6 +180,28 @@ async function setup(t, discordStatus, bindings = {}) {
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
 
+test("display settings follow the GitHub identity and only seed an empty account", async t => {
+  const { account, github } = await setup(t, null, loginSettings);
+  const first = bearer(await account("/login", {}, grant));
+  const display = { language:"ja", size:150, motion:true, contrast:false, underline:true };
+  const data = { login:github.login, display, initial:true };
+  await account("/preferences", {}, data, 401);
+  await account("/preferences", first, {...data, login:"other"}, 409);
+  for (const bad of [{size:500}, {language:"xx"}, {motion:1}, {extra:0}]) {
+    await account("/preferences", first, {...data, display:{...display,...bad}}, 400);
+  }
+  await account("/preferences", first, data);
+  const reset = { language:"auto", size:100, motion:false, contrast:false, underline:false };
+  assert.deepEqual((await account("/preferences", first, {...data, display:reset})).display, display);
+  github.login = "renamed";
+  const second = await account("/login", {}, grant);
+  assert.deepEqual(second.account.display, display);
+  await account("/preferences", bearer(second), {login:github.login, display:reset, initial:false});
+  assert.deepEqual((await account("", first)).account.display, reset);
+  github.id++;
+  assert.equal((await account("/login", {}, grant)).account.display, undefined);
+});
+
 test("release reactions rotate encrypted credentials once without extending site access", async t => {
   const { account, mf, db, github } = await setup(t, null, loginSettings);
   github.refresh = crypto.randomUUID();

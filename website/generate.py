@@ -389,7 +389,12 @@ def build_details(output, registry=None):
     # Both homepage loaders adopt the page body and load a single classic script.
     # Include the shared code at build time so local previews work over file: too.
     shared = (HERE / "detail.js").read_text(encoding="utf-8")
-    shared += "\n" + (HERE / "public" / "preferences.js").read_text(encoding="utf-8")
+    preferences = (HERE / "public" / "preferences.js").read_text(encoding="utf-8")
+    # Standalone game hubs have no account button to carry the public API origin.
+    api = os.getenv("REQUESTS_API", "").rstrip("/")
+    preferences = preferences.replace('"__ACCOUNT_API__"', json.dumps(api))
+    (output / "preferences.js").write_text(preferences, encoding="utf-8")
+    shared += "\n" + preferences
     shared += "\n" + (HERE / "reactions.js").read_text(encoding="utf-8")
     for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
         page = (output / html).read_text(encoding="utf-8")

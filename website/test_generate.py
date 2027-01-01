@@ -32,6 +32,8 @@ class DetailPageTests(unittest.TestCase):
             for name in ("index.html", "mods.html", "library.js", "mods.js", "checklist.js"):
                 shutil.copyfile(generate.HERE / "public" / name, output / name)
             generate.build_details(output)
+            hubs = (output / "preferences.js").read_text(encoding="utf-8")
+            self.assertIn('const api = "https://test.example.workers.dev"', hubs)
             for html, script in (("index.html", "library.js"), ("mods.html", "mods.js")):
                 page = (output / html).read_text(encoding="utf-8")
                 ids = re.findall(r'\bid="([^"]+)"', page)

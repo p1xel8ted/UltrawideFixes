@@ -83,6 +83,7 @@ async function loadBookmarks(items, params) {
     }
   }
   if (profile?.account) {
+    document.dispatchEvent(new CustomEvent("site-account", {detail:profile.account}));
     for (const item of items) if (profile.account.saved.includes(item.page)) saved.add(item);
   } else {
     function restoreGuest() {

@@ -1,4 +1,4 @@
-// Shared by the two catalogues and the game hubs. Never send preferences or page text off-site.
+// Shared by the two catalogues and the game hubs. Only signed-in preferences sync.
 (() => {
   const bar = document.querySelector("header .bar");
   if (!bar || document.getElementById("preferences")) return;
@@ -9,17 +9,27 @@
   const locale = code => ({zh:"zh-Hans", pt:"pt-BR"})[code] || code;
   const supported = code => Object.hasOwn(languages, code);
   const preferred = (navigator.languages || [navigator.language]).map(tag => tag.split("-")[0]).find(supported) || "en";
-  const key = "uwf-display";
-  const defaults = {language:"auto", size:100, contrast:false, motion:false, underline:false};
-  function read() {
+  const guestKey = "uwf-display";
+  const api = "__ACCOUNT_API__";
+  // Use the browser's non-secret sign-in marker, never a session token, as the cache key.
+  function cacheKey() {
     try {
-      const options = JSON.parse(localStorage.getItem(key));
+      const marker = localStorage.getItem("uwf-site-login");
+      if (marker) return guestKey + ":" + marker;
+    } catch {}
+    return guestKey;
+  }
+  let key = cacheKey(), login, edited = false, writing = Promise.resolve();
+  const defaults = {language:"auto", size:100, contrast:false, motion:false, underline:false};
+  function read(storageKey = key) {
+    try {
+      const options = JSON.parse(localStorage.getItem(storageKey));
       if (options && [100,115,130,150].includes(options.size) &&
           (options.language === "auto" || supported(options.language))) return options;
     } catch {}
     return {...defaults};
   }
-  let settings = read();
+  let settings = cached(key) ? read() : read(guestKey);
   let current = "en", ui = {}, content = {}, original = false, revision = 0;
   const selected = () => settings.language === "auto" ? preferred : settings.language;
   window.siteLocale = locale(selected());
@@ -84,12 +94,102 @@
   get("prefsReset").onclick = () => fill(defaults);
   get("prefsSave").onclick = () => {
     settings = values();
-    try { localStorage.setItem(key, JSON.stringify(settings)); } catch {}
+    edited = !login;
+    store(key, settings);
+    if (login) save(settings, false);
     dialog.close();
     applyLanguage();
   };
   window.addEventListener("storage", event => {
-    if (event.key === key) { settings = read(); show(settings); applyLanguage(); }
+    if (event.key === key && event.newValue) { settings = read(); show(settings); applyLanguage(); }
+    if (event.key === "uwf-site-login" && event.oldValue) clearCache(event.oldValue);
+    if (!get("accountButton") && ["uwf-site-login","uwf-owner-logout"].includes(event.key)) location.reload();
+  });
+
+  function store(name, data) {
+    try {
+      if (data) localStorage.setItem(name, JSON.stringify(data));
+      else localStorage.removeItem(name);
+    } catch {}
+  }
+  function cached(name) {
+    try { return JSON.parse(localStorage.getItem(name)); } catch { return null; }
+  }
+  function clearCache(marker) {
+    const oldKey = marker ? guestKey + ":" + marker : key;
+    if (oldKey === guestKey) return;
+    store(oldKey, null);
+    store(oldKey + ":pending", null);
+    if (key === oldKey) {
+      key = guestKey;
+      login = null;
+      adopt(read());
+    }
+  }
+  window.addEventListener("site-logout", event => clearCache(event.detail));
+  async function request(data) {
+    const token = sessionStorage.getItem("uwf-session");
+    if (!api || (!token && !localStorage.getItem("uwf-site-login"))) return;
+    const result = await fetch(api + (data ? "/account/preferences" : "/account"), {
+      method:data ? "POST" : "GET", credentials:"include", redirect:"error",
+      headers:{Authorization:token ? "Bearer " + token : "Session",
+        ...(data && {"Content-Type":"application/json"})},
+      body:data && JSON.stringify(data), keepalive:!!data, signal:AbortSignal.timeout(15000)
+    });
+    if (!result.ok) throw new Error("Account preferences unavailable");
+    return result.json();
+  }
+  function adopt(display) {
+    store(key, display);
+    if (JSON.stringify(settings) === JSON.stringify(display)) return;
+    settings = display;
+    if (!dialog.open) show(settings);
+    applyLanguage();
+  }
+  function save(display, initial) {
+    const pending = key + ":pending";
+    const data = {login, display, initial};
+    store(pending, data);
+    // Serialize quick changes and keep failed writes for the next authenticated visit.
+    writing = writing.then(async () => {
+      const result = await request(data);
+      if (!result || data.login !== login || JSON.stringify(cached(pending)) !== JSON.stringify(data)) return;
+      store(pending, null);
+      if (initial) adopt(result.display);
+    }).catch(() => {});
+  }
+  function restore(account) {
+    if (!account?.login) return;
+    login = account.login;
+    key = cacheKey();
+    if (key === guestKey) key += ":tab:" + login;
+    const pending = cached(key + ":pending");
+    if (edited) {
+      edited = false;
+      store(key, settings);
+      save(settings, false);
+    } else if (pending?.login === login && !pending.initial) {
+      adopt(read(key));
+      save(settings, false);
+    } else if (account.display) {
+      store(key + ":pending", null);
+      adopt(account.display);
+    } else if (cached(guestKey)) {
+      adopt(read(guestKey));
+      save(settings, true);
+    }
+  }
+  document.addEventListener("site-account", event => restore(event.detail));
+  async function refresh() {
+    const before = revision;
+    try {
+      const result = await request();
+      if (result && (before === revision || !login)) restore(result.account);
+    } catch { /* The current device remains usable offline. */ }
+  }
+  window.addEventListener("online", refresh);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && login && !dialog.open) refresh();
   });
 
   const notice = document.createElement("div");
@@ -205,4 +305,5 @@
   show(settings);
   open.lastChild.textContent = selected().toUpperCase();
   applyLanguage();
+  if (!get("accountButton")) refresh();
 })();
