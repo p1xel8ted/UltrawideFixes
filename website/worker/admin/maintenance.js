@@ -1,4 +1,5 @@
 import { issueInbox } from "./inbox.js";
+import { priority, comparePriority } from "./priority.js";
 const $ = id => document.getElementById(id);
 const bugs = "Nexus bugs";
 const players = "Player reports";
@@ -18,7 +19,8 @@ function history(rows, counts) {
     const open = (data.new || 0) + (data.investigating || 0) + (data.known_issue || 0) + (data.needs_more_info || 0);
     const closed = (data.fixed || 0) + (data.duplicate || 0) + (data.not_a_bug || 0) + (data.wont_fix || 0);
     const row = listings.get(page) || {page, project:page, name:key === "cuisineer/1" ? "Cuisineer Tweaks" : key,
-      source:"Nexus", kind:"mod", changed:[], usedBy:[], url};
+      source:"Nexus", kind:"mod", changed:[], usedBy:[], url, age:null, posts:0, builds:0,
+      partial:true, status:data.hidden ? "hidden" : "unlisted", queue:"Unknown"};
     row.bugs = {url, open, closed, data};
     return row;
   }).sort((a,b) => b.bugs.open - a.bugs.open || b.bugs.closed - a.bugs.closed);
@@ -28,6 +30,7 @@ const title = row => row.game && !row.name.toLowerCase().includes(row.game.toLow
 const release = row => [row.source, row.release, row.loader].filter(Boolean).join(" · ");
 const date = time => time ? new Date(time * 1000).toISOString().slice(0, 10) : "unavailable";
 const count = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
+const downloads = row => (row.approximate ? "≈" : "") + row.downloads.toLocaleString("en-US") + " downloads";
 function element(tag, text, className = "") {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -52,11 +55,15 @@ export function maintenance({ api, run, message }) {
   const filters = [$("project-search"), $("kind"), $("source")];
   const inbox = issueInbox({api,run,message,element,link,title,inspect,render});
   const criteria = $("criteria").textContent;
+  const sort = $("priority-sort");
+  let coverage = "";
 
   function render() {
     const unified = queue === "Issues";
     $("criteria").textContent = unified ?
-      "Imported reports appear once. GitHub determines whether a linked issue is open. Reviewing an entry only changes this dashboard." : criteria;
+      "Imported reports appear once. GitHub determines whether a linked issue is open. Reviewing an entry only changes this dashboard." :
+      queue === bugs ? "Nexus shows the original report statuses. Priority uses the GitHub status for linked reports." : criteria;
+    sort.hidden = unified || queue === bugs || queue === players;
     $("kind").hidden = $("source").hidden = unified;
     $("issue-state").hidden = $("issue-source").hidden = !unified;
     filters[0].placeholder = unified ? "Search issues or games" : "Search games, mods or loaders";
@@ -77,9 +84,14 @@ export function maintenance({ api, run, message }) {
     if (unified) return inbox.show(term);
     const shown = queue === bugs ? reports : matching.filter(row => matchesQueue(row,queue));
     if (queue === players) shown.sort((a,b) => issues(b)-issues(a) || feedback(b).length-feedback(a).length);
+    if (!sort.hidden && sort.value !== "priority") {
+      shown.sort((a,b) => sort.value === "name" ? title(a).localeCompare(title(b)) :
+        sort.value === "open" ? b.open.length - a.open.length :
+        (b[sort.value] ?? -1) - (a[sort.value] ?? -1));
+    }
     $("count").textContent = count(new Set(shown.map(row => row.project)).size, "project");
     $("project-summary").textContent = shown.length ?
-      count(shown.length, "listing") + " · GitHub and Nexus are tracked separately. Select a listing to see what changed." :
+      count(shown.length, "listing") + " · Select a listing for its score breakdown." + coverage :
       "No matches. Try another filter.";
     if (queue === bugs) {
       $("project-summary").textContent = !checked ? "Nexus history unavailable." : !shown.length ?
@@ -105,15 +117,22 @@ export function maintenance({ api, run, message }) {
         const counts = feedback(row).map(r => r.total + " " + r.status);
         changes.push(counts.join(" · ") || "Past reports only");
       }
-      if (row.bugs?.open) changes.push(row.bugs.open + " open on Nexus");
+      if (row.open.length) changes.push(count(row.open.length,"open issue"));
       if (row.posts) changes.push(count(row.posts, "update post"));
       if (row.builds) changes.push(count(row.builds, "observed build"));
       if (row.changed.length) changes.push(row.changed.length === 1 ? "1 dependency changed" : row.changed.length + " dependencies changed");
       const signal = element("span", changes.shift() || (row.partial ? "Limited data" : "No changes found"));
       if (changes.length) signal.append(element("small", changes.join(" · ")));
       const age = element("span", row.age === null ? "No date" : count(row.age, "day") + " ago", "impact");
+      if (row.downloads != null) age.append(element("small", downloads(row)));
       if (row.usedBy.length) age.append(element("small", "Required by " + row.usedBy.length));
-      button.append(left, element("span", row.queue, row.queue), signal, age);
+      const rank = element("span",row.queue,row.queue);
+      if (row.queue !== "Inactive") {
+        const score = element("strong",String(row.score),"priorityScore");
+        score.setAttribute("aria-label","Priority " + row.score + " out of 100");
+        rank.prepend(score);
+      }
+      button.append(left, rank, signal, age);
       return button;
     }));
   }
@@ -124,6 +143,28 @@ export function maintenance({ api, run, message }) {
     const body = $("evidence");
     body.replaceChildren();
     if (item) inbox.details(item, body);
+    if (!item && row.queue !== "Inactive") {
+      body.append(element("h3","Priority " + row.score + " / 100"));
+      for (const factor of row.factors) {
+        const line = element("div",factor.label,"scoreLine");
+        line.append(element("strong","+" + factor.points));
+        body.append(line);
+      }
+      if (!row.score) body.append(element("p","No priority signals in the available data."));
+      if (row.queue === "Review first" && row.score < 24) {
+        body.append(element("p","Flagged by the 90-day reminder after four or more game updates."));
+      }
+      if (row.downloads != null) body.append(element("small", downloads(row)));
+      if (row.partial) body.append(element("p","Steam history is incomplete for this listing."));
+      if (coverage) body.append(element("small",coverage.slice(3)));
+    }
+    if (!item && row.open.length) {
+      body.append(element("h3",count(row.open.length,"open issue")));
+      for (const issue of row.open) {
+        const url = issue.github ? "https://github.com/p1xel8ted/" + issue.github.replace("#","/issues/") : row.bugs?.url || row.url;
+        body.append(link((issue.github || "Nexus #" + issue.nexus) + " · " + issue.heading,url));
+      }
+    }
     if (row.feedback?.length) {
       body.append(element("h3","Player reports"));
       for (const entry of [...row.feedback].sort((a,b) => Number(b.current)-Number(a.current))) {
@@ -189,10 +230,14 @@ export function maintenance({ api, run, message }) {
     rows = projects;
     checked = snapshot?.checked;
     tracked = history(rows, snapshot?.counts || {});
-    inbox.load(entries, rows, tracked);
-    rows.sort((a, b) => queues.indexOf(a.queue) - queues.indexOf(b.queue) ||
-      Math.max(b.posts, b.builds) - Math.max(a.posts, a.builds) ||
-      b.usedBy.length - a.usedBy.length || b.age - a.age || title(a).localeCompare(title(b)));
+    // Hidden mods with reports are absent from the public registry.
+    rows.push(...tracked.filter(row => !rows.includes(row)));
+    const reports = inbox.load(entries, rows, tracked);
+    coverage = !entries?.checked ? " · Issue data unavailable" :
+      Date.now()/1000 - entries.checked > 10800 ? " · Issue data over three hours old" : "";
+    if (!rows.some(row => row.downloads != null)) coverage += " · Download counts unavailable";
+    for (const row of rows) Object.assign(row,priority(row,reports));
+    rows.sort(comparePriority);
     render();
     message("");
   }
@@ -204,6 +249,7 @@ export function maintenance({ api, run, message }) {
     tracked = [];
     checked = null;
     queue = "All";
+    sort.value = "priority";
     for (const input of filters) input.value = "";
     for (const button of $("queues").children) button.lastChild.textContent = "";
     for (const id of ["review-name", "review-release", "evidence", "project-rows", "project-summary"])
@@ -225,6 +271,7 @@ export function maintenance({ api, run, message }) {
     $("queues").append(button);
   }
   filters.forEach(input => input.oninput = render);
+  sort.onchange = render;
   $("reload-projects").onclick = () => run(load);
   $("dismiss").onclick = () => review.close();
   return { load, clear };

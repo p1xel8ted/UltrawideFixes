@@ -346,7 +346,7 @@ An importer marker from the owner or Actions bot links a Nexus report to its Git
 
 The fix and mod detail pages show public totals for each listing, listed version and latest observed Steam build. The release date identifies listings without a version. The Steam build is public context. The site cannot identify the installed game build.
 
-Each signed-in account can replace or withdraw its current report. Only partial and broken reports accept a private note. The GitHub link opens a separate draft without the note. The owner dashboard’s Player reports tab retains earlier counts and shows the latest 100 notes per listing. Reports do not change the automated maintenance classification.
+Each signed-in account can replace or withdraw its current report. Only partial and broken reports accept a private note. The GitHub link opens a separate draft without the note. The owner dashboard’s Player reports tab retains earlier counts and shows the latest 100 notes per listing. Current partial or broken reports raise the [maintenance priority](worker/README.md#review-submissions).
 
 ## Public languages and accessibility
 

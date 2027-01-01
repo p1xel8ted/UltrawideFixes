@@ -52,7 +52,7 @@
       </div>
       <p id="message" role="status"></p>
       <div id="maintenance" hidden>
-        <p id="criteria">Review first flags listings at least 90 days old with 4 or more update posts or observed builds. Changes suggest a retest. They don’t confirm a problem.</p>
+        <p id="criteria">Priority runs from 0 to 100. Review first includes scores of 24 or more and listings at least 90 days old with four or more update posts or observed builds.</p>
         <div id="queues"></div>
         <div class="tools">
           <input type="search" id="project-search" placeholder="Search games, mods or loaders" aria-label="Search projects" autocomplete="off" />
@@ -62,6 +62,13 @@
           </select>
           <select id="source" aria-label="Download source">
             <option value="">Both sources</option><option>GitHub</option><option>Nexus</option>
+          </select>
+          <select id="priority-sort" aria-label="Sort projects">
+            <option value="priority">Highest priority</option>
+            <option value="open">Most open issues</option>
+            <option value="downloads">Most downloads</option>
+            <option value="age">Oldest release</option>
+            <option value="name">Name (A–Z)</option>
           </select>
           <select id="issue-state" aria-label="Issue status" hidden>
             <option value="active">Needs review</option><option value="open">All open</option>

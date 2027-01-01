@@ -374,7 +374,7 @@ def build_management(output):
     source = HERE / "worker" / "admin"
     target = output / "manage"
     target.mkdir(exist_ok=True)
-    for name in ("moderation.js", "maintenance.js", "inbox.js", "moderation.css"):
+    for name in ("moderation.js", "maintenance.js", "inbox.js", "priority.js", "moderation.css"):
         shutil.copyfile(source / name, target / name)
     html = (source / "index.html").read_text(encoding="utf-8")
     client = os.environ["UW_LOGIN_CLIENT_ID"]
@@ -472,6 +472,10 @@ def main():
     mods = build_mods(output, games, args.descriptions)
     write_changed(index, render_mod_menu(page, mods))
     registry = build_registry(games, library, public_releases(rows), mods)
+    # Public per-listing totals. Never combine GitHub and Nexus downloads.
+    counts = {item["page"]: [item["downloads"], item.get("approximate", False)] for item in library}
+    counts.update({f'mod:{mod["domain"]}/{mod["id"]}': [mod["downloads"], False] for mod in mods})
+    (output / "download-counts.json").write_text(json.dumps(counts, separators=(",", ":")), encoding="utf-8")
     build_details(output, registry)
     build_management(output)
     from translate_site import build_packs

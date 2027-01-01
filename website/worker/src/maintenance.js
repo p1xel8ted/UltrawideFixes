@@ -146,13 +146,20 @@ export function report({ projects, pages }, history, now) {
 
 export async function maintenance(env, method) {
   if (method !== "GET") throw new AccountError(405, "Read only.");
-  const [registry, history, feedback] = await Promise.all([
+  const [registry, history, downloads, feedback] = await Promise.all([
     read(env, "project-registry"), read(env, "steam-history").catch(() => ({})),
+    read(env, "download-counts").catch(() => ({})),
     env.DB.prepare(`SELECT page,version,build,status,count(*) AS total,max(updated) AS updated FROM compatibility
       GROUP BY page,version,build,status`).all(),
   ]);
   if (registry.schemaVersion !== 1) throw new AccountError(502, "Invalid project registry.");
   const rows = report(registry, history, Date.now() / 1000);
+  for (const row of rows) {
+    const totals = downloads?.[row.page];
+    if (!Array.isArray(totals) || !Number.isSafeInteger(totals[0]) || totals[0] < 0) continue;
+    row.downloads = totals[0];
+    row.approximate = totals[1] === true;
+  }
   const byPage = new Map(rows.map(row => [row.page,row]));
   for (const entry of feedback.results) {
     const row = byPage.get(entry.page);

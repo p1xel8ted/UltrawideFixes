@@ -165,6 +165,10 @@ dialog::backdrop { background: #05080ed9; }
 .project-row span:first-child { font-size:16px; font-weight:600; }
 .project-row small { display:block; font-weight:400; margin-top:4px; }
 .project-row .impact { text-align:right; }
+.priorityScore { display:block; font-size:18px; line-height:1.25; color:var(--fg); }
+.scoreLine { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px solid var(--edge); }
+.scoreLine strong { color:var(--sky); }
+#priority-sort { max-width:100%; }
 .Quiet, .Inactive { color:var(--muted); }
 .Review { color:#ffbc86; }
 .Changed { color:var(--sky); }
@@ -179,12 +183,14 @@ dialog::backdrop { background: #05080ed9; }
 @media(max-width:780px){
   #project-search { flex-basis:100%; }
   .tools select { flex:1; }
+  .tools #priority-sort { flex:1 1 155px; }
   .project-row { grid-template-columns:minmax(0,1fr) auto; gap:8px; }
   .project-row span:nth-child(3), .project-row small { font-size:13px; color:var(--muted); }
   .project-row span:nth-child(2) { text-align:right; }
   #queues { gap:4px 12px; }
 }
 @media(max-width:480px){
+  .tools #priority-sort { flex-basis:100%; }
   .tools button { width:100%; }
   .project-row .impact { font-size:12px; }
   #review { padding:16px; }

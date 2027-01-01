@@ -41,6 +41,7 @@ export function issueInbox({api,run,message,element,link,title,inspect,render}) 
   function load(snapshot, rows, tracked) {
     checked = snapshot?.checked;
     entries = combine(snapshot,rows,tracked,title);
+    return entries;
   }
   function clear() {
     entries = [];

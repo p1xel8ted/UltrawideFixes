@@ -14,12 +14,24 @@ cookies remain scoped to management and logout. The Worker checks the authentica
 numeric GitHub identity for every `/account/manage/` request. The site copy
 does not accept moderator credentials. The Worker root retains the token option.
 
-Maintenance is read-only. It compares each listing’s timestamp with public Steam
-update posts, observed public branch builds and updates to direct dependencies.
-Review first means at least 90 days old with four posts or four observed builds.
-The counts overlap and are never added. Quiet means no change was found in
-available data. Unknown includes missing or incomplete coverage. Neither is
-a compatibility verdict. Retired and deprecated listings appear under Inactive.
+The dashboard calculates a retest priority for each listing when it loads or refreshes.
+Review first includes scores of 24 or higher. The 90-day reminder also flags listings
+with four or more Steam posts or builds since release, even below that score.
+Retired and deprecated listings stay inactive. A zero score only means that the
+available data provided no reason to prioritise a retest.
+
+| Evidence | Points |
+| --- | --- |
+| Current player reports | 36 if any broken, otherwise 24 for partial, plus 4 per additional problem, capped at 40 |
+| Mapped open issues | 14 for the first, 5 per additional issue, capped at 24. A linked pair follows GitHub and counts once |
+| Game updates | 4 times the larger count of posts or observed builds since release, capped at 16 |
+| Updated dependencies | 3 each, capped at 6 |
+| Release age | 1 per 30 days, capped at 6 |
+| Listing downloads | 1 at 10 downloads, another at each power of ten, capped at 5 |
+| Dependent listings | 1 each, capped at 3 |
+
+The last three factors apply only if at least one of the first four contributed.
+Reviewing an inbox entry does not close an issue or change its score.
 
 For fallback access, sign in at the Worker root with the moderator token. The dashboard keeps the
 token in memory until sign-out or reload. Expand a pending report to read it,

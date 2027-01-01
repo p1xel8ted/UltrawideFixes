@@ -74,6 +74,10 @@ async function setup(t, discordStatus, bindings = {}) {
         assert.equal(request.headers.get("Authorization"), "Bearer " + github.token);
         return Response.json({ login: github.login, id: github.id, email: "private@example.org" });
       }
+      if (request.url === site + "/UltrawideFixes/download-counts.json") {
+        assert.equal(request.headers.has("Authorization"), false);
+        return Response.json({Game:[3456,true], "mod:game/1":[88,false]});
+      }
       if (request.url === site + "/UltrawideFixes/steam-history.json") {
         assert.equal(request.headers.has("Authorization"), false);
         return Response.json({"123":{builds:[[1700000000, 765]]}});
@@ -427,6 +431,9 @@ test("management uses the verified GitHub owner ID, not the login or a client cl
   const rows = await account("/manage/maintenance",auth);
   assert.equal(rows.length,2);
   assert.equal(rows[0].queue,"Unknown");
+  assert.equal(rows[0].downloads,3456);
+  assert.equal(rows[0].approximate,true);
+  assert.equal(rows[1].downloads,88);
   assert.deepEqual(rows, await call("/admin/maintenance",{headers:{authorization}}));
   await account("/manage/maintenance",auth,{},405);
   await account("/logout",auth,{});
