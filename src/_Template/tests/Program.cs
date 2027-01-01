@@ -221,7 +221,7 @@ internal static class Program
         Expect("Registered", "required callback and another mod on the same target");
     }
 
-    public static int Main()
+    public static int Main(string[] args)
     {
         var assembly = Assembly.GetExecutingAssembly();
         Registration(new Harmony("ultrawide.templates.scalertests"), assembly);
@@ -232,6 +232,7 @@ internal static class Program
         IgnoreOtherCanvases();
         ChangeScaleModeWhileWide();
         var version = typeof(Harmony).Assembly.GetName().Version;
+        if (args.Length > 0 && version.ToString() != args[0]) throw new Exception($"Unexpected HarmonyX {version}");
         Console.WriteLine($"{assembly.GetName().Name} (0Harmony {version}) passed {checks - failures} of {checks} checks.");
         return failures == 0 ? 0 : 1;
     }

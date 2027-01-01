@@ -79,21 +79,13 @@
         /// <returns>The modified IL instructions.</returns>
         [HarmonyTranspiler]
         [UsedImplicitly]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
         {
-            var originalInstructions = instructions.ToList();
             var getResolutionsMethod = AccessTools.Property(typeof(Screen), nameof(Screen.resolutions))?.GetGetMethod();
             var myResolutionsMethod = AccessTools.Method(typeof(ScreenResolutionsPatch), nameof(MyResolutions));
 
-            foreach (var instruction in originalInstructions)
-            {
-                if (instruction.Calls(getResolutionsMethod))
-                {
-                    instruction.operand = myResolutionsMethod;
-                }
-
-                yield return instruction;
-            }
+            return Ultrawide.TranspilerChecks.ReplaceCall(instructions, original, getResolutionsMethod,
+                myResolutionsMethod, message => Plugin.Log.LogWarning(message));
         }
     }
 }

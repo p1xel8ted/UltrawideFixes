@@ -20,7 +20,12 @@ namespace BepInEx
 
         public sealed class ManualLogSource
         {
-            public void LogInfo(object value) => Lines.Add(value.ToString());
+            public static bool Throw;
+            public void LogInfo(object value)
+            {
+                if (Throw) throw new Exception("fixture logging failed");
+                Lines.Add(value.ToString());
+            }
             public void LogWarning(object value) => Lines.Add(value.ToString());
         }
     }
@@ -105,13 +110,43 @@ internal static class Program
             throw new Exception($"Expected one message containing {string.Join(", ", tokens)}.");
     }
 
+    private static int ReadHeight() => 902;
+    private static readonly List<string> CallWarnings = new();
+    private static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+        Ultrawide.TranspilerChecks.ReplaceCall(instructions, original,
+            typeof(Display).GetProperty(nameof(Display.Height)).GetGetMethod(),
+            typeof(Program).GetMethod(nameof(ReadHeight), BindingFlags.NonPublic | BindingFlags.Static),
+            CallWarnings.Add);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ValidCall() => Display.Height;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int MissingCall() => 601;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ReplacedCall() => ReadHeight();
+
+    private static void Transpiler()
+    {
+        var harmony = new Harmony(Owner);
+        var rewrite = new HarmonyMethod(typeof(Program), nameof(Rewrite));
+        foreach (string method in new[] { nameof(ValidCall), nameof(ReplacedCall), nameof(MissingCall) })
+            harmony.Patch(AccessTools.Method(typeof(Program), method), transpiler: rewrite);
+        if (ValidCall() != 902 || ReplacedCall() != 902 || MissingCall() != 601 ||
+            CallWarnings.Count != 1 || !CallWarnings[0].Contains(nameof(MissingCall)) ||
+            !CallWarnings[0].Contains("get_Height"))
+            throw new Exception("Unexpected transpiler result: " + string.Join(", ", CallWarnings));
+    }
+
     private static void Run(string name)
     {
         var harmony = new Harmony(Owner);
         switch (name)
         {
+            case "transpiler": Transpiler(); return;
             case "assembly":
-                Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), Owner);
+            case "batch":
+                if (name == "batch") harmony.PatchAll(Assembly.GetExecutingAssembly());
+                else Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), Owner);
                 if (Selected.Calls != 1 || Disabled.Calls != 1)
                     throw new Exception($"Selector ran {Selected.Calls} times, Prepare ran {Disabled.Calls} times.");
                 Expect("Unknown registration", "dynamic targets", "DynamicPrefix", "Display.Refresh()", Owner);
@@ -142,6 +177,21 @@ internal static class Program
                 Deferred.Install(harmony, target, postfix);
                 Expect("Registered", "Postfix", "Program.AfterResize", "Display.Resize()", Owner);
                 break;
+            case "partial":
+            case "logger":
+                Disabled.Throw = true;
+                BepInEx.Logging.ManualLogSource.Throw = name == "logger";
+                try { harmony.PatchAll(Assembly.GetExecutingAssembly()); }
+                catch (Exception e) when (e.GetBaseException().Message == "fixture preparation failed")
+                {
+                    var earlier = typeof(Display).GetMethod(nameof(Display.Resize), new[] { typeof(int) });
+                    if (Harmony.GetPatchInfo(earlier)?.Prefixes.Count(p => p.owner == Owner) != 1)
+                        throw new Exception("Earlier registration lost.");
+                    if (name == "partial")
+                        Expect("Registered", "Sized.BeforeResize", Owner);
+                    return;
+                }
+                throw new Exception("Batch failure was swallowed.");
             case "failure":
                 Disabled.Throw = true;
                 try { Harmony.CreateAndPatchAll(typeof(Disabled), Owner); }
@@ -149,14 +199,14 @@ internal static class Program
                 throw new Exception("Patch failure was swallowed.");
             default: throw new ArgumentException(name);
         }
-        if (name == "assembly")
+        if (name is "assembly" or "batch")
             Expect("Registered", "Prefix", "Sized.BeforeResize", "Display.Resize(System.Int32)", Owner);
-        if (name is "assembly" or "processor")
+        if (name is "assembly" or "batch" or "processor")
         {
             if (Display.Height != 601) throw new Exception("Getter patch did not execute.");
             Expect("Registered", "Postfix", "Dimensions.AdjustHeight", "Display.get_Height()", Owner);
         }
-        int count = name is "failure" or "removed" ? 0 : name == "assembly" ? 2 : 1;
+        int count = name is "failure" or "removed" ? 0 : name is "assembly" or "batch" ? 2 : 1;
         if (Lines.Count(line => line.StartsWith("Registered")) != count ||
             Lines.Count(line => line.StartsWith("Missing")) != (name == "removed" ? 1 : 0))
             throw new Exception("Unexpected registration or missing hook.");
@@ -164,7 +214,12 @@ internal static class Program
 
     public static int Main(string[] args)
     {
-        try { Run(args.Single()); }
+        try
+        {
+            if (args.Length > 1 && typeof(Harmony).Assembly.GetName().Version.ToString() != args[1])
+                throw new Exception("Unexpected HarmonyX version");
+            Run(args[0]);
+        }
         catch (Exception e)
         {
             Console.Error.WriteLine(string.Join(Environment.NewLine, Lines));

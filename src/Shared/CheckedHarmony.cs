@@ -6,7 +6,7 @@ using HarmonyLib;
 namespace Ultrawide;
 
 // Keep Harmony responsible for creating IDs, applying patches and propagating
-// installation failures. Inspect only the batch that just completed.
+// installation failures. A failed factory call never gives us an owner to inspect.
 internal static class CheckedHarmony
 {
     internal static Harmony CreateAndPatchAll(Assembly assembly, string harmonyInstanceId = null)
@@ -27,37 +27,38 @@ internal static class CheckedHarmony
 
     internal static void PatchAll(Harmony harmony, Assembly assembly)
     {
-        harmony.PatchAll(assembly);
-        Inspect(harmony, checks => InspectAssembly(checks, assembly));
+        try { harmony.PatchAll(assembly); }
+        finally { Inspect(harmony, checks => InspectAssembly(checks, assembly)); }
     }
 
     internal static void PatchAll(Harmony harmony, Type type)
     {
-        harmony.PatchAll(type);
-        Inspect(harmony, checks => checks.InspectClass(type, false));
+        try { harmony.PatchAll(type); }
+        finally { Inspect(harmony, checks => checks.InspectClass(type, false)); }
     }
 
     internal static List<MethodInfo> PatchClass(Harmony harmony, Type type)
     {
-        var methods = harmony.CreateClassProcessor(type).Patch();
-        Inspect(harmony, checks => checks.InspectClass(type, true));
-        return methods;
+        try { return harmony.CreateClassProcessor(type).Patch(); }
+        finally { Inspect(harmony, checks => checks.InspectClass(type, true)); }
     }
 
     internal static MethodInfo Patch(Harmony harmony, MethodBase original, HarmonyMethod prefix = null,
         HarmonyMethod postfix = null, HarmonyMethod transpiler = null, HarmonyMethod finalizer = null,
         HarmonyMethod ilmanipulator = null)
     {
-        var method = harmony.Patch(original, prefix, postfix, transpiler, finalizer, ilmanipulator);
-        Inspect(harmony, checks =>
+        try { return harmony.Patch(original, prefix, postfix, transpiler, finalizer, ilmanipulator); }
+        finally
         {
-            checks.InspectPatch(original, HarmonyPatchType.Prefix, prefix);
-            checks.InspectPatch(original, HarmonyPatchType.Postfix, postfix);
-            checks.InspectPatch(original, HarmonyPatchType.Transpiler, transpiler);
-            checks.InspectPatch(original, HarmonyPatchType.Finalizer, finalizer);
-            checks.InspectPatch(original, HarmonyPatchType.ILManipulator, ilmanipulator);
-        });
-        return method;
+            Inspect(harmony, checks =>
+            {
+                checks.InspectPatch(original, HarmonyPatchType.Prefix, prefix);
+                checks.InspectPatch(original, HarmonyPatchType.Postfix, postfix);
+                checks.InspectPatch(original, HarmonyPatchType.Transpiler, transpiler);
+                checks.InspectPatch(original, HarmonyPatchType.Finalizer, finalizer);
+                checks.InspectPatch(original, HarmonyPatchType.ILManipulator, ilmanipulator);
+            });
+        }
     }
 
     private static void InspectAssembly(HookChecks checks, Assembly assembly)
@@ -79,7 +80,7 @@ internal static class CheckedHarmony
         }
         catch (Exception error)
         {
-            // A diagnostic failure must never change the result of a successful install.
+            // A diagnostic failure must never change the installation result or mask its exception.
             try { Diagnostics.Write($"Unknown registration for {harmony.Id} ({error.GetType().Name})."); }
             catch (Exception) { /* The logger itself is unavailable. */ }
         }
