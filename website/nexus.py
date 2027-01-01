@@ -1,0 +1,128 @@
+"""Build a small index of p1xel8ted's public Nexus listings. Downloads stay on Nexus."""
+from collections import Counter
+from html import escape, unescape
+from http.client import HTTPException
+import json
+import re
+import sys
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+MEMBER = 4404677
+# Steam artwork for games outside the ultrawide catalogue.
+EXTRA_ART = {
+    "Sun Haven": 1432860, "Cult of the Lamb": 1313140, "Potion Permit": 1337760,
+    "Pharaoh: A New Era": 1351080, "Roots of Pacha": 1245560, "NieR Replicant": 1113560,
+    "Godsworn": 1328990,
+}
+QUERY = """
+query Portfolio($offset: Int!) {
+  mods(filter: {uploaderId: {value: "4404677", op: EQUALS}},
+       sort: [{createdAt: {direction: ASC}}], count: 50, offset: $offset) {
+    totalCount
+    nodes {
+      uploader { memberId }
+      game { domainName name }
+      status adultContent gameId modId name summary version downloads endorsements updatedAt
+      thumbnailLargeUrl pictureUrl
+      modRequirements {
+        nexusRequirements { nodes { gameId modId modName notes externalRequirement } }
+        dlcRequirements { gameExpansion { name } notes }
+      }
+    }
+  }
+}
+"""
+
+
+def fetch_page(offset):
+    body = json.dumps({"query": QUERY, "variables": {"offset": offset}}).encode()
+    req = Request("https://api.nexusmods.com/v2/graphql", data=body, headers={
+        "Content-Type": "application/json", "Application-Name": "p1xel8ted.dev",
+        "Application-Version": "1.0", "User-Agent": "p1xel8ted.dev/1.0",
+    })
+    with urlopen(req, timeout=15) as response:
+        result = json.load(response)
+    if result.get("errors"):
+        raise ValueError(result["errors"][0]["message"])
+    return result["data"]["mods"]
+
+
+def image(url):
+    parsed = urlsplit(url or "")
+    if parsed.scheme == "https" and parsed.netloc in ("images.nexusmods.com", "staticdelivery.nexusmods.com"):
+        return url
+    return ""
+
+
+def listing(row):
+    game = row["game"]
+    domain = game["domainName"]
+    if not re.fullmatch(r"[a-z0-9-]+", domain) or not isinstance(row["modId"], int):
+        raise ValueError("Unexpected Nexus game or mod ID")
+    requirements = row.get("modRequirements") or {}
+    nexus = (requirements.get("nexusRequirements") or {}).get("nodes") or []
+    dlcs = requirements.get("dlcRequirements") or []
+    required = []
+    for req in nexus:
+        same_game = not req["externalRequirement"] and req["gameId"] == str(row["gameId"])
+        target = int(req["modId"]) if same_game and req["modId"] else None
+        required.append((req["modName"], req["notes"], target))
+    required += [(r["gameExpansion"]["name"], r["notes"], None) for r in dlcs]
+    return {
+        "game": game["name"], "domain": domain, "id": row["modId"], "name": unescape(row["name"]),
+        "summary": unescape(row["summary"] or "").strip(), "version": row["version"],
+        "downloads": row["downloads"], "endorsements": row["endorsements"], "updated": row["updatedAt"],
+        "thumbnail": image(row["thumbnailLargeUrl"]), "picture": image(row["pictureUrl"]),
+        "requirements": [[unescape(name), unescape(notes or ""), target] for name, notes, target in required if name],
+    }
+
+
+def catalog():
+    mods = []
+    seen = set()
+    total = None
+    while total is None or len(seen) < total:
+        page = fetch_page(len(seen))
+        if total is None:
+            total = page["totalCount"]
+        if total != page["totalCount"] or not page["nodes"]:
+            raise ValueError("Incomplete Nexus result")
+        for row in page["nodes"]:
+            key = (row["game"]["domainName"], row["modId"])
+            if key in seen or row["uploader"]["memberId"] != MEMBER:
+                raise ValueError("Unexpected owner or repeated Nexus listing")
+            seen.add(key)
+            if row["status"] == "published" and row["adultContent"] is False:
+                mods.append(listing(row))
+    return mods
+
+
+def build_mods(output, games):
+    """A Nexus outage must not block a fix release. Keep the last public index when available."""
+    try:
+        mods = catalog()
+    except (OSError, HTTPException, ValueError, TypeError, KeyError) as error:
+        print(f"::warning::Nexus refresh failed: {error}", file=sys.stderr)
+        try:
+            with urlopen("https://www.p1xel8ted.dev/UltrawideFixes/mods.json", timeout=10) as response:
+                mods = json.load(response)
+            if not isinstance(mods, list) or not all(isinstance(m, dict) and
+                    re.fullmatch(r"[a-z0-9-]+", m.get("domain", "")) and isinstance(m.get("game"), str)
+                    for m in mods):
+                raise ValueError("Invalid previous mod list")
+        except (OSError, HTTPException, ValueError, TypeError):
+            mods = []
+    steam = {**EXTRA_ART, **{g["name"]: g["steam"] for g in games if g.get("steam")}}
+    for mod in mods:
+        mod["steam"] = steam.get(mod["game"])
+    (output / "mods.json").write_text(json.dumps(mods, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"Included {len(mods)} public Nexus mods")
+    return mods
+
+
+def render_mod_menu(page, mods):
+    counts = Counter((mod["domain"], mod["game"]) for mod in mods)
+    links = [f'<a href="/mods/?game={domain}" target="_self">{escape(name)} <span>{count}</span></a>'
+             for (domain, name), count in counts.most_common(5)]
+    return page.replace("<!-- mod shortcuts -->", "\n              ".join(links))

@@ -386,7 +386,7 @@ class SyncTests(unittest.TestCase):
         history.write_text('{"Game": {"prior": 2100, "approximate": true}}', encoding="utf-8")
         build = ["generate.py", "build", "--output", str(output)]
         with patch.object(generate, "CATALOG", catalog), patch.object(generate, "README", readme), \
-                patch.object(generate, "HISTORY", history), \
+                patch.object(generate, "HISTORY", history), patch.object(generate, "build_mods", return_value=[]), \
                 patch.object(generate, "releases", return_value=[self.row]), patch("builtins.print"), \
                 patch.object(generate, "github_pages", return_value=[]) as requests, \
                 patch.object(generate, "pinned_projects", return_value=[]) as pins:

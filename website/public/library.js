@@ -436,6 +436,19 @@ for (const id of ["all", "saved", "requests"]) {
   };
 }
 window.addEventListener("hashchange", mode);
+const modMenu = $("modMenu");
+for (const event of ["click", "focusin"]) {
+  document.addEventListener(event, (e) => {
+    if (!modMenu.contains(e.target)) modMenu.open = false;
+  });
+}
+modMenu.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && modMenu.open) {
+    modMenu.open = false;
+    modMenu.querySelector("summary").focus();
+  }
+});
+modMenu.querySelector("div").onclick = () => { modMenu.open = false; };
 $("backToTop").onclick = (event) => {
   event.preventDefault();
   window.scrollTo(0, 0);

@@ -55,6 +55,24 @@ Links open in a new tab or window by default. Keep `target="_blank"` on
 the `<base>` element in both pages because the homepage loads only the body
 of the collection. Use `target="_self"` for jumps within the page, like Back to top.
 
+### Game Mods
+
+The homepage's Game Mods menu links to [the mod library](https://www.p1xel8ted.dev/mods/).
+The account repository serves `mods/index.html` and loads `mods.html`, `mods.css`,
+`mods.js` and the generated `mods.json` from this project's Pages deployment.
+The game filter uses the Nexus domain, for example `/mods/?game=graveyardkeeper`.
+Mod links include the game domain because Nexus mod numbers are unique only within a game.
+
+Each build queries the public Nexus GraphQL API for p1xel8ted's uploads in creation order,
+checks the uploader and keeps published, non-adult listings. No personal key is needed.
+The five largest categories appear in the dropdown. Steam background IDs come from
+`games.json` and `EXTRA_ART` in `nexus.py`. New games default to the Graveyard Keeper banner.
+Downloads, full descriptions, galleries and logs stay on Nexus.
+
+If Nexus is unavailable the build warns and tries the last deployed index. If neither
+source works, the profile link remains available. Run the collection workflow again
+to refresh the catalogue or wait for the scheduled build.
+
 ### Game pages
 
 Each game has a shareable URL such as [LIVE A LIVE](https://www.p1xel8ted.dev/#game/LiveALive).
