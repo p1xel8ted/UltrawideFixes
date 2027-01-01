@@ -1233,12 +1233,14 @@ static void ScreenCreateHook(void* self, void* other)
 #ifdef PROBE
     if (!ProbeWiden()) { size = NativeSize; g_auto = false; }
 #endif
-    if (!SetCreateSize(size)) return g_screenCreate(self, other);
-    g_initial = size;
-    Log("Screen %dx%d, game drawn at %.0fx%.0f, buffer limit %.0fx%.0f", g_screenWidth, g_screenHeight,
-        size.width, size.height, g_bufferLimit[0].real, g_bufferLimit[1].real);
-    g_starting = GetPrivateProfileIntA("02. General", "Skip Intro Logos", 1, g_iniPath) != 0;
-    Log("Skip Intro Logos=%d.", int(g_starting));
+    if (SetCreateSize(size))
+    {
+        g_initial = size;
+        Log("Screen %dx%d, game drawn at %.0fx%.0f, buffer limit %.0fx%.0f", g_screenWidth, g_screenHeight,
+            size.width, size.height, g_bufferLimit[0].real, g_bufferLimit[1].real);
+    }
+    // The logos are skipped even when the view stays at its original size.
+    g_starting = true;
     g_screenCreate(self, other);
     g_starting = false;
 }

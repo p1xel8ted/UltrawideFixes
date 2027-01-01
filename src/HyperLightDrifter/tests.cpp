@@ -1,5 +1,6 @@
 #include "dllmain.cpp"
 #include <cstdlib>
+#include <string>
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
@@ -52,12 +53,21 @@ static void CheckInstalled(const wchar_t* path)
     auto nt = (IMAGE_NT_HEADERS*)(image + ((IMAGE_DOS_HEADER*)image)->e_lfanew);
     CHECK(nt->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64);
     CHECK(ReadSections(image));
+    // The analysis copy of the game has no data.win beside it. Its code can still be checked.
+    std::wstring data(path);
+    data.replace(data.find_last_of(L"\\/") + 1, std::wstring::npos, L"data.win");
+    bool hasAssets = GetFileAttributesW(data.c_str()) != INVALID_FILE_ATTRIBUTES;
     auto assets = ReadAssets(path);
-    CHECK(assets.save >= 0 && assets.inventory >= 0 && assets.logo >= 0 && assets.title >= 0 && assets.logo != assets.title);
-    CHECK(assets.credits >= 0 && assets.message >= 0);
-    CHECK(assets.hallucination >= 0 && !assets.IsPortrait(assets.hallucination) && !assets.IsPortrait(-1));
-    for (int id : assets.portraits) CHECK(id >= 0 && assets.IsPortrait(id));
-    for (int id : assets.workshops) CHECK(id >= 0);
+    if (hasAssets)
+    {
+        CHECK(assets.save >= 0 && assets.inventory >= 0 && assets.logo >= 0 && assets.title >= 0 && assets.logo != assets.title);
+        CHECK(assets.credits >= 0 && assets.message >= 0);
+        CHECK(assets.hallucination >= 0 && !assets.IsPortrait(assets.hallucination) && !assets.IsPortrait(-1));
+        for (int id : assets.portraits) CHECK(id >= 0 && assets.IsPortrait(id));
+        for (int id : assets.workshops) CHECK(id >= 0);
+        CHECK(assets.distortion >= 0);
+    }
+    else puts("SKIP sprite and room numbers: no data.win beside the executable");
     // SEC_IMAGE_NO_EXECUTE supplies section layout but does not fix up absolute pointers.
     // Apply the PE's DIR64 relocations to a private copy of the YYC data pages only.
     const auto& reloc = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
@@ -91,7 +101,7 @@ static void CheckInstalled(const wchar_t* path)
     CHECK(ResolvePanelInput());
     CHECK(FindVariable("roomWid") && FindVariable("roomHei"));
     CHECK(FindGml("gml_Script_ScreenSurfDraw") && FindBuiltin("draw_surface_ext") && FindBuiltin("draw_surface_part_ext"));
-    CHECK(assets.distortion >= 0 && FindBuiltin("draw_line_color"));
+    CHECK(FindBuiltin("draw_line_color"));
     CHECK(FindGml("gml_Object_Menus_Other_11") && FindBuiltin("keyboard_check_pressed"));
     CHECK(FindVariable("S_QUITTOTITLE") && FindVariable("S_REPLACE") && FindBuiltin("mouse_check_button_pressed"));
     CHECK(FindVariable("selectedSave"));
@@ -806,6 +816,49 @@ static void CheckPanels()
     puts("PASS independent HUD/UI insets, mirrored gauges, resizing, remaps, modifiers, repeats and focus loss");
 }
 
+// An INI from 0.1.0 can still hold Skip Intro Logos=0. The logos are skipped
+// anyway, even when the view cannot be widened.
+static double g_loadedRoom;
+static void CheckStartup()
+{
+    g_base = (uint8_t*)GetModuleHandleA(nullptr);
+    Assets assets = g_assets;
+    g_assets.logo = 4;
+    g_assets.title = 5;
+    g_go = [](RValue*, void*, void*, int, RValue* args) { g_loadedRoom = args->real; };
+    g_screenCreate = [](void* self, void* other)
+    {
+        RValue result{}, logo{ 4 }, level{ 46 };
+        StartupRoom(&result, self, other, 1, &logo);
+        CHECK(g_loadedRoom == 5);
+        StartupRoom(&result, self, other, 1, &level);
+        CHECK(g_loadedRoom == 46);
+    };
+    char temp[MAX_PATH];
+    CHECK(GetTempPathA(MAX_PATH, temp) && GetTempFileNameA(temp, "hld", 0, g_iniPath));
+    CHECK(WritePrivateProfileStringA("02. General", "Skip Intro Logos", "0", g_iniPath));
+    CHECK(WritePrivateProfileStringA("01. Display", "Aspect", "32:9", g_iniPath));
+    double width = 480, height = 270;
+    RValue limits[2] = { { 1920 }, { 1080 } };
+    g_bufferLimit = limits;
+    g_createHeight = (uint8_t*)&height;
+    g_expected = NativeSize;
+    for (bool wide : { true, false })
+    {
+        g_createWidth = wide ? (uint8_t*)&width : nullptr;
+        g_loadedRoom = 0;
+        ScreenCreateHook(nullptr, nullptr);
+        CHECK(g_loadedRoom == 46 && width == 960 && limits[0].real == 3840);
+    }
+    RValue result{}, logo{ 4 };
+    StartupRoom(&result, nullptr, nullptr, 1, &logo);
+    CHECK(g_loadedRoom == 4);
+    CHECK(DeleteFileA(g_iniPath));
+    g_iniPath[0] = 0;
+    g_assets = assets;
+    puts("PASS startup logos skipped with an old off value and without the wide view, later rooms unchanged");
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     if (argc > 1 && *argv[1]) CheckInstalled(argv[1]);
@@ -817,4 +870,5 @@ int wmain(int argc, wchar_t** argv)
     CheckSelection();
     CheckRooms();
     CheckMenuResize();
+    CheckStartup();
 }

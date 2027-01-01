@@ -238,6 +238,7 @@ HUDAspect=16:9
         for key in ("EnableConsole", "DisableVignette"):
             self.assertIn('"1", Kind::Boolean, 0, 1, "", true', next(row for row in lion if f'"{key}"' in row))
         self.assertNotIn('"SkipIntro"', schema.generate(SRC / "MegaManZeroZX"))
+        self.assertNotIn('Skip Intro Logos', schema.generate(SRC / "HyperLightDrifter"))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
         self.assertNotIn("offline", midnight_suns.lower())
         self.assertIn('"Right Ctrl+U"', midnight_suns)

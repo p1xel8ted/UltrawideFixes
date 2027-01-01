@@ -125,7 +125,6 @@ HELP = {
             "Moves map and inventory prompts. The width must fit the game view and the window.",
             "Left Alt+I (alternatives: Left Alt+O or F7)"
         ),
-        "skipintrologos": SKIP_LOGOS,
     },
     "MegaManZeroZX": {
         "zeroview": (
