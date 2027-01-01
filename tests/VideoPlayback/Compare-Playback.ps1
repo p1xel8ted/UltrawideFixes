@@ -1,3 +1,5 @@
+. "$PSScriptRoot/Compare-Picture.ps1"
+
 # Compare recorded observations, independent of the isolated callback result.
 function Compare-Playback($Info, [string]$Evidence, [string]$Build) {
     if ($Build -cnotmatch '\A[a-f0-9]{64}\+[a-f0-9]{64}\z') { throw 'Invalid game+fix SHA-256 pair' }
@@ -9,11 +11,13 @@ function Compare-Playback($Info, [string]$Evidence, [string]$Build) {
         $record.owner -isnot [string] -or [string]::IsNullOrWhiteSpace($record.owner)) {
         throw 'Game, source hash, build or full-screen owner is missing or stale'
     }
-    if ($record.observations -isnot [array] -or $record.observations.Count -ne 4) {
+    $cases = @('matching','width','height','fixed')
+    if ($Info.status -eq 'picture') { $cases = @('picture') }
+    if ($record.observations -isnot [array] -or $record.observations.Count -ne $cases.Count) {
         throw 'Expected one observation per playback case'
     }
     "Playback owner: $($record.owner)"
-    foreach ($case in 'matching','width','height','fixed') {
+    foreach ($case in $cases) {
         $matchesForCase = @($record.observations | Where-Object case -CEQ $case)
         if ($matchesForCase.Count -ne 1) { throw "Missing or ambiguous playback observation for $case" }
         $row = $matchesForCase[0]
@@ -40,6 +44,15 @@ function Compare-Playback($Info, [string]$Evidence, [string]$Build) {
                 throw "Invalid capture path for $case"
             }
         }
+        if ($row.proportional -isnot [bool] -or $row.returned -isnot [bool]) {
+            throw "Missing frame shape or return-to-play evidence for $case"
+        }
+        if ($case -ne 'fixed') { Compare-Picture $row.picture $case }
+        if ($case -eq 'picture') {
+            $status = if ($row.proportional -and $row.returned) { 'PASS' } else { 'FAIL' }
+            "$status playback $($row.player) proportional=$($row.proportional) returned=$($row.returned)"
+            continue
+        }
         foreach ($field in 'requested','before','first','last') {
             $pair = $row[$field]
             if ($pair -isnot [array] -or $pair.Count -ne 2) { throw "$case requires [width,height] in $field" }
@@ -48,9 +61,6 @@ function Compare-Playback($Info, [string]$Evidence, [string]$Build) {
                     throw "Invalid $field dimensions for $case"
                 }
             }
-        }
-        if ($row.proportional -isnot [bool] -or $row.returned -isnot [bool]) {
-            throw "Missing frame shape or return-to-play evidence for $case"
         }
         $request = $row.requested -join 'x'
         $before = $row.before -join 'x'

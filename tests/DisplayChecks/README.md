@@ -4,6 +4,8 @@ Managed builds run `Test-DisplayCallbacks.ps1` through `Test-ManagedFix.ps1` bef
 
 The test runner calls `check.py` with the reviewed game folder, build and a function that runs one isolated trial. It checks playback discovery independently and keeps callback and observed results separate. An unknown sizing implementation needs an adapter. For new hooks, provide the full-screen owner and a distinct fixed-size control. A corrected final frame cannot erase an earlier failure.
 
+On new fixes and updates, playback comparisons also check [movie framing through transitions](../VideoPlayback/README.md#measuring-the-picture). Recognized layouts without a direct buffer callback get the picture check alone. Use `"playback": "picture"` for custom player layouts and `"playback": true` where a buffer test is required. Neither can suppress a detected callback. Previous captures are measured again and require the same frame data.
+
 The test launcher also schedules Unity frame diagnostics for affected managed builds. It supplies a checker for the two candidate launches, `cycle` and `report`. Each launch needs its own log with uninterrupted measurements and short and long interval counts for stable positive caps with VSync off. Inspect `frames.txt` alongside `results.json`. These counts describe the observed intervals. They do not identify the cause of a delay.
 
 ## Render size at a fixed aspect
