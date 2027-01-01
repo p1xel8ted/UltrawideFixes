@@ -121,20 +121,21 @@ export async function githubSession(request, env) {
   }
 }
 
-export async function changeGame(env, voter, action, { page, active, updated }, checkGame) {
-  if (typeof page !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(page) || typeof active !== "boolean") {
-    throw new AccountError(400, "Choose a valid game and action.");
+export async function changeGame(env, voter, action, { page, active, updated }, checkPage) {
+  if (typeof page !== "string" || page.length > 128 || typeof active !== "boolean" ||
+      !/^(?:[A-Za-z0-9][A-Za-z0-9._-]*|mod:[a-z0-9-]+\/[1-9]\d*)$/.test(page)) {
+    throw new AccountError(400, "Choose a valid game or mod and action.");
   }
   const db = env.DB;
   if (!active) {
-    // Let visitors remove an old bookmark even if the game has left the catalog.
+    // Allow removal even after a game or mod has left the catalog.
     const remove = action === "save"
       ? "DELETE FROM account_saves WHERE voter = ? AND page = ?"
       : "DELETE FROM account_follows WHERE voter = ? AND page = ?";
     await db.prepare(remove).bind(voter, page).run();
     return;
   }
-  await checkGame(env, page);
+  await checkPage(env, page);
   if (action === "save") {
     await db.prepare("INSERT OR IGNORE INTO account_saves (voter, page) VALUES (?, ?)").bind(voter, page).run();
     return;

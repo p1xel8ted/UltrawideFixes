@@ -49,7 +49,8 @@ def configure_requests(page):
     if client and not re.fullmatch(r"[A-Za-z0-9_-]{10,100}", client):
         raise ValueError("Set UW_LOGIN_CLIENT_ID to the public GitHub App client ID")
     login = f' data-client="{client}"' if client else ""
-    return page.replace('id="requestPanel"', f'id="requestPanel" data-api="{api}" data-sitekey="{key}"{login}')
+    page = page.replace('id="requestPanel"', f'id="requestPanel" data-api="{api}" data-sitekey="{key}"')
+    return page.replace('id="accountButton"', f'id="accountButton" data-api="{api}"{login}')
 
 
 def catalog_text(games):
@@ -343,6 +344,8 @@ def render_detail(page, kind):
         lambda match: match[2] if match[1] == kind else "",
         template, flags=re.S,
     )
+    account = (HERE / "account.html").read_text(encoding="utf-8")
+    page = page.replace("    <!-- account dialog -->\n", account)
     return page.replace("    <!-- detail page -->\n", template)
 
 
@@ -353,8 +356,16 @@ def build_details(output):
     for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")
-        write_changed(output / html, render_detail(page, kind))
+        write_changed(output / html, configure_requests(render_detail(page, kind)))
         write_changed(output / script, shared + "\n" + code)
+
+
+def follow_pages(library, mods):
+    """Names and update dates for visitors following items in both collections."""
+    pages = [dict(page=g["page"], name=g["name"], updated=g["updated"]) for g in library]
+    pages.extend(dict(page=f'mod:{m["domain"]}/{m["id"]}', name=m["name"], game=m["game"], updated=m["updated"])
+                 for m in mods)
+    return pages
 
 
 def main():
@@ -406,7 +417,9 @@ def main():
     index = output / "index.html"
     page = render_projects(index.read_text(encoding="utf-8"), pinned_projects())
     mods = build_mods(output, games, args.descriptions)
-    write_changed(index, render_mod_menu(configure_requests(page), mods))
+    write_changed(index, render_mod_menu(page, mods))
+    following = json.dumps(follow_pages(library, mods), ensure_ascii=False, separators=(",", ":"))
+    (output / "follow-pages.json").write_text(following + "\n", encoding="utf-8")
     (output / "requests.json").write_text(json.dumps(game_requests(), ensure_ascii=False) + "\n", encoding="utf-8")
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))
     (output / "games.js").write_text(f"const games = {payload};\n", encoding="utf-8")

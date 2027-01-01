@@ -14,6 +14,8 @@ from readme import END, START
 
 
 class DetailPageTests(unittest.TestCase):
+    @patch.dict("os.environ", {"REQUESTS_API": "https://test.example.workers.dev", "TURNSTILE_SITE_KEY": "test-site-key",
+                               "UW_LOGIN_CLIENT_ID": "Iv1PublicClient"}, clear=True)
     def test_shared_layout_and_scripts(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder)
@@ -27,7 +29,10 @@ class DetailPageTests(unittest.TestCase):
                 self.assertEqual(len(ids), len(set(ids)), html)
                 self.assertTrue({"detail", "releaseTools", "share", "viewer", "sections", "notes"} <= set(ids))
                 self.assertNotIn("<!-- detail page -->", page)
-                for name in ("saveFix", "reactionPanel", "followGame"):
+                self.assertTrue({"saveFix", "followGame", "accountButton", "accountDialog", "accountError",
+                                 "saved", "total", "followingList"} <= set(ids))
+                self.assertIn('id="accountButton" data-api="https://test.example.workers.dev" data-client="Iv1PublicClient"', page)
+                for name in ("requestPanel", "reactionPanel"):
                     self.assertEqual(name in ids, html == "index.html")
                 for name in ("summary", "dependencies", "files"):
                     self.assertEqual(name in ids, html == "mods.html")
@@ -37,6 +42,16 @@ class DetailPageTests(unittest.TestCase):
                     card = page.split('<template id="card">', 1)[1].split("</template>", 1)[0]
                     self.assertIn("<img ", card)
                 self.assertTrue((output / script).read_text(encoding="utf-8").startswith(shared))
+
+    def test_cross_collection_updates_use_distinct_public_ids(self):
+        game = dict(name="Test", page="Test", updated="2026-01-02T01:02:03Z", downloads=12)
+        mod = dict(game="Test", domain="test", id=1, name="Save", updated="2026-01-03T01:02:03Z", summary="Example")
+        other = dict(mod, domain="other", game="Other")
+        self.assertEqual(generate.follow_pages([game], [mod, other]), [
+            dict(page="Test", name="Test", updated=game["updated"]),
+            dict(page="mod:test/1", game="Test", name="Save", updated=mod["updated"]),
+            dict(page="mod:other/1", game="Other", name="Save", updated=other["updated"]),
+        ])
 
 
 def game(**changes):
@@ -234,7 +249,7 @@ class GameRequestTests(unittest.TestCase):
     @patch.dict("os.environ", {"REQUESTS_API": "https://test.example.workers.dev", "TURNSTILE_SITE_KEY": "test-site-key",
                                "UW_LOGIN_CLIENT_ID": "Iv1PublicClient", "GITHUB_LOGIN": "private"}, clear=True)
     def test_expose_only_public_github_app_id(self):
-        page = generate.configure_requests('<div id="requestPanel" hidden>')
+        page = generate.configure_requests('<button id="accountButton" hidden>')
         self.assertIn('data-client="Iv1PublicClient"', page)
         self.assertNotIn("private", page)
         with patch.dict("os.environ", {"UW_LOGIN_CLIENT_ID": 'invalid"attr'}), self.assertRaises(ValueError):

@@ -22,7 +22,8 @@
         </a>
         <nav>
           <a href="/">Ultra-Wide Collection</a>
-          <a href="/mods/" aria-current="page">Game Mods</a>
+          <a id="all" href="/mods/" aria-current="page">Game Mods</a>
+          <a id="saved" href="/mods/?saved=1"><i data-i="bookmark"></i>Saved<span id="total"></span></a>
         </nav>
         <div class="links">
           <a href="https://www.nexusmods.com/profile/p1xel8ted/mods">
@@ -30,8 +31,13 @@
           </a>
           <a class="support" href="https://ko-fi.com/F2F2DI3WA">Support on Ko-fi</a>
         </div>
+        <button id="accountButton" aria-haspopup="dialog" aria-label="Sign in with GitHub" hidden>
+          <img id="profileImage" alt="" width="28" height="28" hidden />
+          <span>Sign in</span><b id="unread" hidden></b>
+        </button>
       </div>
     </header>
+    <p class="wrap" id="accountError" role="alert" hidden></p>
     <main id="modLibrary">
       <p id="libraryNotice" class="wrap" role="status">Loading mods…</p>
       <div id="browse" hidden>
@@ -53,7 +59,7 @@
         </section>
         <div class="wrap">
           <div class="toolbar">
-            <h2>Mod library</h2>
+            <h2 id="heading">Mod library</h2>
             <span id="count" role="status"></span>
             <div class="options">
               <select id="game" class="control" aria-label="Filter by game"><option value="">All games</option></select>
@@ -73,17 +79,20 @@
         </div>
       </div>
       <template id="card">
-        <a class="game">
-          <img loading="lazy" alt="" />
-          <div class="caption"></div>
-          <span class="name"></span>
-          <p></p>
-          <div class="info">
-            <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span class="downloads"></span></span>
-            <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10H3v11h4zm0 0 5-8a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2.5l-2 8A2 2 0 0 1 17 21H7"/></svg><span class="endorsements"></span></span>
-            <time></time>
-          </div>
-        </a>
+        <article>
+          <a class="game">
+            <img loading="lazy" alt="" />
+            <div class="caption"></div>
+            <span class="name"></span>
+            <p></p>
+            <div class="info">
+              <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span class="downloads"></span></span>
+              <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10H3v11h4zm0 0 5-8a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2.5l-2 8A2 2 0 0 1 17 21H7"/></svg><span class="endorsements"></span></span>
+              <time></time>
+            </div>
+          </a>
+          <button class="mark"><i data-i="bookmark"></i></button>
+        </article>
       </template>
     </main>
     <!-- detail page -->
@@ -93,5 +102,6 @@
       <a href="https://github.com/p1xel8ted/UltrawideFixes#about-me-and-ai-assisted-development">About me</a>
       <a id="backToTop" href="#top">Back to top ↑</a>
     </footer>
+    <!-- account dialog -->
   </body>
 </html>

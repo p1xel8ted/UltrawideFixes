@@ -3,6 +3,9 @@ const game = $("game");
 const order = $("order");
 const params = new URLSearchParams(location.search);
 const requestedGame = params.get("game");
+const onlySaved = params.get("saved") === "1";
+const bookmarkKey = "uwf-mod-bookmarks";
+const guestId = (mod) => mod.page;
 const number = new Intl.NumberFormat("en-US");
 const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
 const normalize = (text) => text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -38,7 +41,8 @@ function setDate(time, mod) {
 }
 
 function card(mod) {
-  const link = $("card").content.firstElementChild.cloneNode(true);
+  const article = $("card").content.firstElementChild.cloneNode(true);
+  const link = article.querySelector(".game");
   artwork(link.querySelector("img"), mod);
   link.querySelector(".caption").textContent = mod.game;
   link.querySelector(".name").textContent = mod.name;
@@ -51,32 +55,41 @@ function card(mod) {
     label.parentElement.setAttribute("aria-label", label.parentElement.title);
   }
   setDate(link.querySelector("time"), mod);
-  return link;
+  setBookmark(article.querySelector(".mark"), mod);
+  return article;
 }
 
 function browse(listings) {
   const mods = listings.filter((mod) => !mod.ultrawidePage);
-  const names = new Map(mods.map((mod) => [mod.domain, mod.game]));
   // Old game links can point to a category whose only mod moved to the collection.
-  if (requestedGame && !names.has(requestedGame) && !params.has("mod")) {
+  if (!onlySaved && requestedGame && !mods.some(m => m.domain === requestedGame) && !params.has("mod")) {
     const fix = listings.find((mod) => mod.domain === requestedGame && mod.ultrawidePage);
     if (fix) {
       location.replace("/#game/" + fix.ultrawidePage);
       return;
     }
   }
-  for (const [domain, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) {
-    game.add(new Option(name, domain));
+  function gameOptions(selected) {
+    const names = new Map((onlySaved ? [...saved] : mods).map((mod) => [mod.domain, mod.game]));
+    game.length = 1;
+    for (const [domain, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) {
+      game.add(new Option(name, domain));
+    }
+    game.value = names.has(selected) ? selected : "";
   }
-  if (names.has(requestedGame)) game.value = requestedGame;
+  gameOptions(requestedGame);
   if (Object.hasOwn(compare, params.get("sort"))) order.value = params.get("sort");
   query.value = params.get("q") || "";
   const downloads = listings.reduce((sum, mod) => sum + mod.downloads, 0);
   $("stats").textContent = mods.length + " mods and tools · " + number.format(downloads) + " total Nexus downloads";
+  if (onlySaved) {
+    document.title = "Saved mods | p1xel8ted";
+    $("heading").textContent = "Saved mods";
+  }
   $("browse").hidden = false;
   const cards = new Map();
   function banner() {
-    const app = mods.find((mod) => mod.domain === game.value)?.steam || 599140;
+    const app = listings.find((mod) => mod.domain === game.value)?.steam || 599140;
     $("banner").onerror = () => {
       $("banner").onerror = null;
       $("banner").src = "assets/landscape.svg";
@@ -85,34 +98,54 @@ function browse(listings) {
   }
   function draw() {
     const term = normalize(query.value);
-    const filters = { game: game.value, q: query.value.trim(), sort: order.value === "downloads" ? "" : order.value };
-    const matches = mods.filter((mod) =>
+    const filters = { saved: onlySaved && "1", game: game.value, q: query.value.trim(), sort: order.value === "downloads" ? "" : order.value };
+    const pool = onlySaved ? [...saved] : mods;
+    const matches = pool.filter((mod) =>
       (!game.value || mod.domain === game.value) && normalize(mod.name + " " + mod.game).includes(term)
     );
     matches.sort(compare[order.value]);
     history.replaceState(null, "", pageURL(filters));
-    $("count").textContent = matches.length === mods.length ? mods.length : matches.length + " of " + mods.length;
+    $("count").textContent = matches.length === pool.length ? pool.length : matches.length + " of " + pool.length;
     $("empty").hidden = matches.length > 0;
+    if (onlySaved && !saved.size) {
+      $("empty").querySelector("p").textContent = "Use the bookmark on a mod to save it " +
+        (profile?.account ? "to your account." : "in this browser.");
+      $("reset").textContent = "Browse all mods";
+    } else {
+      $("empty").querySelector("p").textContent = "No mods match these filters.";
+      $("reset").textContent = "Clear filters";
+    }
     $("cards").replaceChildren(...matches.map((mod) => {
       if (!cards.has(mod)) cards.set(mod, card(mod));
-      const link = cards.get(mod);
-      link.href = pageURL({ ...filters, mod: key(mod) });
-      return link;
+      const article = cards.get(mod);
+      article.querySelector(".game").href = pageURL({ ...filters, mod: key(mod) });
+      return article;
     }));
   }
+  redrawSaved = (mod) => {
+    if (!onlySaved) return;
+    const article = cards.get(mod);
+    const next = article?.nextElementSibling || article?.previousElementSibling;
+    const previous = game.value;
+    gameOptions(previous);
+    if (game.value !== previous) banner();
+    draw();
+    if (article) (next?.querySelector(".mark") || $("cards").querySelector(".mark") || $("reset")).focus();
+  };
   game.onchange = () => {
     banner();
     draw();
   };
   order.onchange = query.oninput = draw;
   $("reset").onclick = () => {
+    if (onlySaved && !saved.size) return location.assign("/mods/");
     query.value = game.value = "";
     banner();
     draw();
     query.focus();
   };
   document.addEventListener("keydown", (event) => {
-    if (event.key === "/" && !event.ctrlKey && !event.altKey && !event.metaKey && event.target !== query) {
+    if (event.key === "/" && !event.ctrlKey && !event.altKey && !event.metaKey && event.target !== query && !$("accountDialog").open) {
       event.preventDefault();
       query.focus();
     }
@@ -138,10 +171,12 @@ function show(mod, mods) {
   document.title = mod.name + " – " + mod.game + " | p1xel8ted";
   $("modLibrary").hidden = true;
   detail.hidden = false;
+  setBookmark($("saveFix"), mod);
+  profile?.followControl(mod);
   setShareLink(pageURL({ mod: key(mod) }).href);
-  $("return").querySelector("span").textContent = "Back to mods";
-  const hasFilter = mods.some((m) => m.domain === requestedGame && !m.ultrawidePage);
-  $("return").href = pageURL({ game: hasFilter && requestedGame, sort: params.get("sort"), q: params.get("q") });
+  $("return").querySelector("span").textContent = onlySaved ? "Saved mods" : "Back to mods";
+  const hasFilter = mods.some((m) => m.domain === requestedGame && (onlySaved || !m.ultrawidePage));
+  $("return").href = pageURL({ saved: onlySaved && "1", game: hasFilter && requestedGame, sort: params.get("sort"), q: params.get("q") });
   $("title").textContent = mod.name;
   $("summary").textContent = mod.summary;
   const gameLabel = document.createElement("span");
@@ -187,6 +222,10 @@ function show(mod, mods) {
 }
 
 async function start() {
+  if (onlySaved) {
+    $("all").removeAttribute("aria-current");
+    $("saved").setAttribute("aria-current", "page");
+  }
   $("backToTop").href = location.pathname + location.search + "#top";
   $("backToTop").onclick = (event) => {
     event.preventDefault();
@@ -197,6 +236,8 @@ async function start() {
   if (!response.ok) throw new Error("Mod index HTTP " + response.status);
   const mods = await response.json();
   if (!mods.length) throw new Error("Empty mod index");
+  for (const mod of mods) mod.page = "mod:" + key(mod);
+  await loadBookmarks(mods);
   const mod = mods.find((m) => key(m) === params.get("mod"));
   $("libraryNotice").hidden = true;
   if (mod) show(mod, mods);

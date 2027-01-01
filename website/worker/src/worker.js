@@ -179,23 +179,33 @@ async function vote(request, env, id) {
   return Response.json({ votes: result.results[0].votes, voted });
 }
 
-// The Pages build publishes the current IDs so a new fix needs no Worker deployment.
-let catalog;
-async function checkGame(env, page) {
+// Cache just the IDs from the two public lists published by the Pages build.
+const catalogs = new Map();
+function modPage(mod) {
+  if (typeof mod?.domain !== "string" || !/^[a-z0-9-]+$/.test(mod.domain) ||
+      !Number.isSafeInteger(mod.id) || mod.id < 1) return null;
+  return `mod:${mod.domain}/${mod.id}`;
+}
+
+async function checkPage(env, page) {
+  const mod = page.startsWith("mod:");
+  const file = mod ? "mods.json" : "reaction-pages.json";
+  let catalog = catalogs.get(file);
   if (catalog?.origin !== env.SITE_ORIGIN || catalog.expires <= Date.now()) {
-    const url = new URL("/UltrawideFixes/reaction-pages.json", env.SITE_ORIGIN);
+    const url = new URL("/UltrawideFixes/" + file, env.SITE_ORIGIN);
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: "manual" });
-      const ids = response.ok && await response.json();
-      if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === "string")) {
-        throw new Error("Missing game list");
-      }
+      const rows = response.ok && await response.json();
+      if (!Array.isArray(rows) || !rows.length) throw new Error("Missing catalog");
+      const ids = mod ? rows.map(modPage) : rows;
+      if (!ids.every(id => typeof id === "string")) throw new Error("Invalid catalog");
       catalog = { origin: env.SITE_ORIGIN, expires: Date.now() + 300_000, pages: new Set(ids) };
+      catalogs.set(file, catalog);
     } catch {
-      throw new HttpError(503, "Couldn’t check the game list. Try again later.");
+      throw new HttpError(503, `Couldn’t check the ${mod ? "mod" : "game"} list. Try again later.`);
     }
   }
-  if (!catalog.pages.has(page)) throw new HttpError(404, "Game not found.");
+  if (!catalog.pages.has(page)) throw new HttpError(404, mod ? "Mod not found." : "Game not found.");
 }
 
 async function reactions(request, env, page) {
@@ -211,7 +221,7 @@ async function reactions(request, env, page) {
   }
   requireBrowser(voter);
   await limitChanges(request, env, "reaction", voter);
-  await checkGame(env, page);
+  await checkPage(env, page);
   // Keep the browser's stored identifier distinct for every game.
   const key = await hash(page + "/" + voter.toLowerCase());
   const change = active
@@ -323,7 +333,7 @@ async function accountRoute(request, env, path) {
   }
   if (request.method === "POST" && (path === "/account/save" || path === "/account/follow")) {
     await limitChanges(request, env, "account", session.voter);
-    await changeGame(env, session.voter, path.slice("/account/".length), await body(request), checkGame);
+    await changeGame(env, session.voter, path.slice("/account/".length), await body(request), checkPage);
     return Response.json({ ok: true });
   }
   throw new HttpError(404, "Not found.");

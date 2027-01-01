@@ -2,11 +2,11 @@ const params = new URLSearchParams(location.search);
 const returning = params.has("state") && (params.has("code") || params.has("error"));
 // Keep temporary authorization parameters out of game links and browser history.
 if (returning) history.replaceState(null, "", location.pathname + location.hash);
-let profile;
 const catalog = $("cards");
 const query = $("query");
 const homeTitle = document.title;
 const bookmarkKey = "uwf-bookmarks";
+const guestId = (game) => game.name;
 const heroKey = "uwf-last-hero";
 const downloads = (game) => (game.approximate ? "≈" : "") + game.downloads.toLocaleString("en-US");
 const dateFormat = new Intl.DateTimeFormat("en-GB", { year: "numeric", month: "short", day: "numeric" });
@@ -16,7 +16,6 @@ const normalize = (value) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, "");
 const pressed = (button, active) => button.setAttribute("aria-pressed", active);
-const saved = new Set();
 let view = "all";
 let requests;
 let board;
@@ -24,14 +23,11 @@ let loading;
 let lastHero;
 let current;
 let browse;
+let ready = false;
 try {
   lastHero = localStorage.getItem(heroKey);
-  const names = JSON.parse(localStorage.getItem(bookmarkKey) || "[]");
-  if (Array.isArray(names)) {
-    for (const game of games) if (names.includes(game.name)) saved.add(game.name);
-  }
 } catch {
-  // Bookmarks remain available during this visit if storage is disabled.
+  // The hero can rotate without a saved preference.
 }
 
 const featured = games.filter((game) => game.hero && !game.retired);
@@ -62,38 +58,6 @@ function hero(step) {
 $("prev").onclick = () => hero(-1);
 $("next").onclick = () => hero(1);
 hero(0);
-
-function setBookmark(button, game) {
-  pressed(button, saved.has(game.name));
-  button.setAttribute("aria-label", "Save " + game.name);
-  button.onclick = async () => {
-    const active = !saved.has(game.name);
-    if (profile?.account) {
-      button.disabled = true;
-      try {
-        await profile.save(game.page, active);
-      } catch (error) {
-        profile.report(error);
-        return;
-      } finally {
-        button.disabled = false;
-      }
-    }
-    if (active) saved.add(game.name);
-    else saved.delete(game.name);
-    if (!profile?.account) {
-      try {
-        localStorage.setItem(bookmarkKey, JSON.stringify([...saved]));
-      } catch {
-        // A disabled or full local store should not prevent browsing.
-      }
-    }
-    $("total").textContent = saved.size || "";
-    if (current === game) pressed($("saveFix"), active);
-    pressed(cards.get(game).querySelector(".mark"), active);
-    if (view === "saved" && detail.hidden) refreshSaved();
-  };
-}
 
 const emoji = {
   "+1": ["👍", "Thumbs up"], heart: ["❤️", "Heart"], hooray: ["🎉", "Celebrate"], rocket: ["🚀", "Rocket"],
@@ -258,12 +222,12 @@ function drawRequests(term, matches) {
 }
 
 function draw() {
-  if (!detail.hidden) return;
+  if (!ready || !detail.hidden) return;
   const term = normalize(query.value);
   const onlySaved = view === "saved";
   const matches = view === "requests" ? [] : games.filter(
     (game) =>
-      (!onlySaved || saved.has(game.name)) &&
+      (!onlySaved || saved.has(game)) &&
       (!term || normalize(game.name).includes(term) || normalize(game.tag).includes(term)),
   );
   const compare = orderBy[$("order").value];
@@ -302,11 +266,6 @@ function draw() {
     : "Try another title or clear the search.";
 }
 
-function refreshSaved() {
-  draw();
-  (catalog.querySelector(".mark") || $("restore")).focus();
-}
-
 // The account homepage uses a project-relative <base>. Navigation stays at the visible address.
 function gameURL(game) {
   return new URL("#game/" + game.page, location.href).href;
@@ -320,6 +279,7 @@ function linkGame(link, game) {
 }
 
 function mode() {
+  if (!ready) return;
   if (viewer.open) viewer.close();
   const route = /^#game\/([^/]*)(?:\/(.*))?$/.exec(location.hash);
   if (route) {
@@ -610,7 +570,7 @@ async function openGame(game) {
   setShareLink(game ? gameURL(game) : "");
   $("contents").hidden = true;
   $("reactionPanel").hidden = true;
-  $("followGame").hidden = true;
+  if (profile) profile.followControl(null);
   $("share").hidden = $("saveFix").hidden = $("releaseTools").hidden = !game;
   $("sections").replaceChildren();
   $("packages").replaceChildren();
@@ -655,23 +615,13 @@ document.onkeydown = (event) => {
   }
 };
 async function startLibrary() {
-  if ($("requestPanel").dataset.client && location.protocol !== "file:") {
-    try {
-      profile = await import("./account.js");
-      await profile.initialize(games, returning ? params : null);
-      if (profile.account) {
-        saved.clear();
-        for (const [game, article] of cards) {
-          if (profile.account.saved.includes(game.page)) saved.add(game.name);
-          pressed(article.querySelector(".mark"), saved.has(game.name));
-        }
-      }
-    } catch {
-      $("accountError").hidden = false;
-      $("accountError").textContent = "Sign-in is unavailable. You’re browsing as a guest.";
-    }
-  }
-  $("total").textContent = saved.size || "";
+  await loadBookmarks(games, returning ? params : null);
+  ready = true;
+  redrawSaved = (item) => {
+    if (view !== "saved" || !detail.hidden) return;
+    draw();
+    if (item) (catalog.querySelector(".mark") || $("restore")).focus();
+  };
   mode();
 }
 startLibrary();

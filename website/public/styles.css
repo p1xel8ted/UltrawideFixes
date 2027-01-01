@@ -287,12 +287,12 @@ nav button[aria-pressed="true"]:after {
   min-height: 44px;
   width: 100%;
 }
-#stayGuest, #signOut, #mySaved {
+#stayGuest, #signOut, #signedInPanel > a {
   width: 100%;
   min-height: 42px;
   margin-top: 8px;
 }
-#mySaved, #followingList a > div, #trackedRequests > div {
+#signedInPanel > a, #followingList a > div, #trackedRequests > div {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -309,7 +309,7 @@ nav button[aria-pressed="true"]:after {
   font-size: 14px;
   flex-shrink: 0;
 }
-#mySaved, #followingList .fresh span {
+#signedInPanel > a, #followingList .fresh span {
   color: var(--sky);
 }
 #signOut {

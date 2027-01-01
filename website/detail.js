@@ -5,6 +5,92 @@ const detail = $("detail");
 const notes = $("notes");
 const viewer = $("viewer");
 const fallback = "assets/landscape.svg";
+const saved = new Set();
+const bookmarkItems = new Map();
+let profile;
+let redrawSaved;
+
+function guestKeys() {
+  try {
+    const keys = JSON.parse(localStorage.getItem(bookmarkKey) || "[]");
+    return new Set(Array.isArray(keys) ? keys : []);
+  } catch {
+    return new Set();
+  }
+}
+
+// Back and Forward can restore an entire page with an old account or list.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
+
+async function loadBookmarks(items, params) {
+  if ($("accountButton").dataset.client && location.protocol !== "file:") {
+    try {
+      profile = await import("./account.js");
+      await profile.initialize(items, params);
+    } catch {
+      $("accountError").hidden = false;
+      $("accountError").textContent = "Sign-in is unavailable. You’re browsing as a guest.";
+    }
+  }
+  if (profile?.account) {
+    for (const item of items) if (profile.account.saved.includes(item.page)) saved.add(item);
+  } else {
+    function restoreGuest() {
+      const keys = guestKeys();
+      saved.clear();
+      for (const item of items) if (keys.has(guestId(item))) saved.add(item);
+    }
+    restoreGuest();
+    window.addEventListener("storage", (event) => {
+      if (event.key !== bookmarkKey && event.key !== null) return;
+      restoreGuest();
+      refreshBookmarks();
+      redrawSaved?.();
+    });
+  }
+  refreshBookmarks();
+}
+
+function refreshBookmarks() {
+  $("total").textContent = saved.size || "";
+  for (const [button, item] of bookmarkItems) button.setAttribute("aria-pressed", saved.has(item));
+}
+
+function setBookmark(button, item) {
+  bookmarkItems.set(button, item);
+  button.setAttribute("aria-pressed", saved.has(item));
+  button.setAttribute("aria-label", "Save " + item.name + (item.game ? " for " + item.game : ""));
+  button.onclick = async () => {
+    const active = !saved.has(item);
+    if (profile?.account) {
+      button.disabled = true;
+      try {
+        await profile.save(item.page, active);
+      } catch (error) {
+        profile.report(error);
+        return;
+      } finally {
+        button.disabled = false;
+      }
+    } else {
+      try {
+        // Another tab may have bookmarked something since the last render.
+        const keys = guestKeys();
+        if (active) keys.add(guestId(item));
+        else keys.delete(guestId(item));
+        localStorage.setItem(bookmarkKey, JSON.stringify([...keys]));
+      } catch {
+        // A disabled or full local store should not prevent browsing.
+      }
+    }
+    if (active) saved.add(item);
+    else saved.delete(item);
+    refreshBookmarks();
+    redrawSaved?.(item);
+  };
+}
 
 const paths = {
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",

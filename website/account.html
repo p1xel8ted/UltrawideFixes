@@ -1,0 +1,22 @@
+    <dialog id="accountDialog" aria-labelledby="accountTitle">
+      <div class="detailhead">
+        <h2 id="accountTitle">Sign in with GitHub</h2>
+        <button id="accountClose" aria-label="Close"><i data-i="x"></i></button>
+      </div>
+      <div id="signInPrompt">
+        <p>Sync saved fixes, mods and votes across devices. Follow updates and track your game requests.</p>
+        <p><strong>Signed-in reactions are public.</strong> Tapping an emoji on a fix page adds or removes your reaction on the GitHub release under your username.</p>
+        <button id="continueGithub" class="control"><i data-i="github"></i>Continue with GitHub</button>
+        <button id="stayGuest">Keep browsing as a guest</button>
+      </div>
+      <div id="signedInPanel" hidden>
+        <a href="/#saved" target="_self">Saved fixes<i data-i="right"></i></a>
+        <a href="/mods/?saved=1" target="_self">Saved mods<i data-i="right"></i></a>
+        <h3>Following</h3>
+        <div id="followingList"></div>
+        <h3>My requests</h3>
+        <div id="trackedRequests"></div>
+        <button id="signOut">Sign out</button>
+      </div>
+      <p id="accountMessage" role="alert"></p>
+    </dialog>

@@ -30,6 +30,11 @@ async function setup(t, discordStatus, bindings = {}) {
   const challenges = [];
   const github = { id: 54, login: "example", token: crypto.randomUUID(), lifetime: 7200, calls: 0 };
   const pages = { calls: 0, ids: ["LiveALive", "BeautifulMysticSurvivors", "SexyMysticSurvivors"] };
+  const mods = { calls: 0, rows: [
+    { domain: "graveyardkeeper", id: 41 },
+    { domain: "sunhaven", id: 41 },
+    { domain: "vampiresurvivors", id: 79, ultrawidePage: "VampireSurvivors" },
+  ] };
   const steam = { calls: [], games: [{ appid: 42, name: "A different title", playtime_forever: 123 }] };
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
@@ -71,6 +76,11 @@ async function setup(t, discordStatus, bindings = {}) {
       if (request.url === site + "/UltrawideFixes/reaction-pages.json") {
         pages.calls++;
         return Response.json(pages.ids, { status: pages.status ?? 200 });
+      }
+      if (request.url === site + "/UltrawideFixes/mods.json") {
+        mods.calls++;
+        assert.equal(request.headers.has("Authorization"), false);
+        return Response.json(mods.rows, { status: mods.status ?? 200 });
       }
       if (new URL(request.url).hostname === "api.steampowered.com") {
         steam.calls.push(request);
@@ -142,7 +152,7 @@ async function setup(t, discordStatus, bindings = {}) {
       body: JSON.stringify(data),
     }, status);
   }
-  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam, react, pages, challenges, github, account };
+  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam, react, pages, mods, challenges, github, account };
 }
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
@@ -223,6 +233,68 @@ test("account saves and follows sync across devices and renames while other user
   assert.deepEqual((await account("", first)).account.saved, []);
   await account("/follow", first, { page, active: false });
   assert.deepEqual((await account("", bearer(second))).account.following, {});
+});
+
+test("account saves and follows keep mods, games and matching IDs in other domains separate", async (t) => {
+  const { account, mods, pages, react, call } = await setup(t, null, loginSettings);
+  const auth = bearer(await account("/login", {}, grant));
+  const page = "mod:graveyardkeeper/41";
+  const updated = "2026-10-25T01:56:19Z";
+  for (const id of [page, "mod:sunhaven/41", "mod:vampiresurvivors/79", "LiveALive"]) {
+    await account("/save", auth, { page: id, active: true });
+  }
+  await account("/follow", auth, { page, active: true, updated });
+  await account("/logout", auth, {});
+  const second = await account("/login", {}, grant);
+  assert.deepEqual(second.account.saved, ["LiveALive", page, "mod:sunhaven/41", "mod:vampiresurvivors/79"]);
+  assert.deepEqual(second.account.following, { [page]: updated });
+  const next = "2026-11-01T09:00:00.000Z";
+  await account("/follow", bearer(second), { page, active: true, updated: next });
+  await account("/save", bearer(second), { page, active: false });
+  const current = (await account("", bearer(second))).account;
+  assert.deepEqual(current.saved, ["LiveALive", "mod:sunhaven/41", "mod:vampiresurvivors/79"]);
+  assert.deepEqual(current.following, { [page]: next });
+  await account("/follow", bearer(second), { page, active: false });
+  assert.deepEqual((await account("", bearer(second))).account.following, {});
+  assert.equal(mods.calls, 1);
+  assert.equal(pages.calls, 1);
+
+  for (const key of [page, encodeURIComponent(page)]) {
+    await react(key, {}, 404);
+    await account("/reactions/" + key, bearer(second), undefined, 404);
+  }
+  assert.deepEqual(await call("/reactions"), { games: {} });
+});
+
+test("only listed mods can be saved or followed and removal does not need the catalog", async (t) => {
+  const { account, mods, pages } = await setup(t, null, loginSettings);
+  const session = await account("/login", {}, grant);
+  const auth = bearer(session);
+  const active = { page: "mod:graveyardkeeper/41", active: true, updated: "2026-10-25T01:56:19Z" };
+  for (const page of ["graveyardkeeper/41", "mod:../41", "mod:SunHaven/41", "mod:sunhaven/0",
+    "mod:sunhaven/041", "mod:sunhaven/4.1", "mod:sunhaven/41/1", "mod:" + "a".repeat(128) + "/1"]) {
+    await account("/save", auth, { ...active, page }, 400);
+  }
+  mods.status = 503;
+  for (const path of ["/save", "/follow"]) {
+    await account(path, auth, { page: "mod:retired/1", active: false });
+  }
+  assert.equal(mods.calls, 0);
+  await account("/save", auth, active, 503);
+  mods.status = 200;
+  const valid = mods.rows;
+  for (const bad of [[], [...valid, { domain: "bad/path", id: 2 }], [...valid, { domain: "game", id: "4" }]]) {
+    mods.rows = bad;
+    await account("/follow", auth, active, 503);
+  }
+  mods.rows = valid;
+  await account("/save", auth, { ...active, page: "mod:sunhaven/79" }, 404);
+  await account("/follow", auth, { ...active, page: "mod:unknown/41" }, 404);
+  await account("/follow", auth, { ...active, updated: "2026-10-25T01:56:19" }, 400);
+  assert.deepEqual((await account("", auth)).account, session.account);
+  assert.equal(pages.calls, 0);
+  await account("/save", auth, active);
+  assert.deepEqual((await account("", auth)).account.saved, [active.page]);
 });
 
 test("account request tracking is private and votes count once across browsers", async (t) => {

@@ -24,8 +24,20 @@ nav a[aria-current] {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr));
   gap: 36px 24px;
 }
+#cards article {
+  align-self: stretch;
+}
+@media (min-width: 741px) {
+  #browse #cards article .mark {
+    margin-top: calc(100% * 9 / 16 + 6px);
+  }
+  .caption, .name {
+    padding-right: 34px;
+  }
+}
 .game {
   min-width: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -124,9 +136,40 @@ nav a[aria-current] {
 #dependencies ul {
   margin: 10px 0 0;
 }
-@media (max-width: 900px) {
+@media (max-width: 1130px) {
   .links .support {
     display: none;
+  }
+}
+@media (max-width: 970px) {
+  .links {
+    display: none;
+  }
+  #accountButton {
+    margin-left: auto;
+  }
+  nav {
+    gap: 16px;
+    margin-left: 24px;
+  }
+}
+@media (max-width: 740px) {
+  .bar {
+    height: auto;
+    flex-wrap: wrap;
+    padding-top: 8px;
+  }
+  .bar nav {
+    order: 1;
+    width: 100%;
+    margin: 0;
+    height: 48px;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 370px) {
+  .bar nav {
+    font-size: 13px;
   }
 }
 @media (max-width: 740px) {
@@ -150,17 +193,6 @@ nav a[aria-current] {
   }
 }
 @media (max-width: 480px) {
-  .bar {
-    height: auto;
-    flex-wrap: wrap;
-    padding-top: 12px;
-  }
-  nav {
-    width: 100%;
-    margin: 0;
-    height: 44px;
-    justify-content: space-between;
-  }
   #browse #cards {
     grid-template-columns: minmax(0, 1fr);
   }

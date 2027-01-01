@@ -57,6 +57,14 @@ profile and returns a tab session. D1 stores a digest of the session token
 and an encrypted GitHub credential. Sessions expire after at most eight hours.
 Logout deletes the session. Sign-in and the daily job remove expired sessions.
 
+Saved fixes and mods use the same account, with separate lists on each page.
+Guests keep their bookmarks in the current browser. The Worker checks new
+mod saves and follows against the public `/UltrawideFixes/mods.json` list using
+`mod:<domain>/<id>` keys. Opening an updated page marks that version as seen.
+The account badge uses `follow-pages.json` for updates in the other collection.
+Sign-in from Game Mods uses the same root callback and returns to `/mods/`
+with the original filters, mod and section.
+
 Signed-in visitors use `/account/reactions/<page>` to read and change their
 public GitHub reactions. The Worker resolves the release ID using the site's
 `/UltrawideFixes/reaction-releases.json`. It compares GitHub user IDs before
