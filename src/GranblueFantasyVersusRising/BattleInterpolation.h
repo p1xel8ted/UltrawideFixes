@@ -260,6 +260,26 @@ namespace Battle
             moved.resize(kept);
         }
 
+        // Whips and long hair can turn and change size a lot in one step. Halfway between the two they come
+        // out kinked or inside out, with loose pieces beside them. Parts that only turn or only grow come out
+        // near the middle and are left to blend.
+        bool Torn() const
+        {
+            for (int i : moved)
+            {
+                if (SameTurn(before[i], current[i])) continue;
+                XMFLOAT4X4 halfway = current[i];
+                Turn(before[i], current[i], 0.5f, 0, halfway);
+                for (int row = 0; row < 3; ++row)
+                {
+                    XMVECTOR middle = XMVectorLerp(XMLoadFloat3((const XMFLOAT3*)before[i].m[row]), XMLoadFloat3((const XMFLOAT3*)current[i].m[row]), 0.5f);
+                    XMVECTOR off = XMVectorSubtract(XMLoadFloat3((const XMFLOAT3*)halfway.m[row]), middle);
+                    if (XMVectorGetX(XMVector3Length(off)) > Kink) return true;
+                }
+            }
+            return false;
+        }
+
         void Settle()
         {
             before = current;
@@ -283,6 +303,7 @@ namespace Battle
         }
 
         static constexpr float Reach = 300;
+        static constexpr float Kink = 2.8f;
     };
 
     // The particles of one emitter at the last two steps. A dead particle's slot goes to a new one, so a
@@ -392,7 +413,7 @@ namespace Battle
     static std::atomic<double> moments[8];
     static std::atomic<unsigned> begun{ 0 };
     static unsigned shown;
-    static float part = 1;
+    static std::atomic<float> part{ 1.0f };
     static int step;
     static bool stepping;
     static bool stepped, unsent;
@@ -405,11 +426,13 @@ namespace Battle
 
     static View viewBefore, viewNow;
     static void* viewPlayer;
-    static int viewStep, cutStep;
+    static int viewStep;
+    static std::atomic<int> cutStep; // poses are sent from several threads
 
     // For the log.
     static double started;
     static int pictures, cuts;
+    static std::atomic<int> torn;
     static float timeBefore[2], timeNow[2], shownTime;
 
     // Help lines and other text the game draws itself are listed in the step and thrown away once drawn.
@@ -575,6 +598,12 @@ namespace Battle
             if (detail < 0 || detail >= *(int*)(data + 8)) return result;
             const BoneList* used = (BoneList*)((*(BYTE***)data)[detail] + BonesDrawn);
             pose.Sample(bones, count, mesh, *(XMFLOAT4X4**)binds, used, (BoneList*)extra, step);
+            if (pose.Torn())
+            {
+                // The whole picture waits for this step, or the camera would be behind the fighter.
+                if (cutStep.exchange(step) != step) ++torn;
+                part = 1;
+            }
         }
         if (bones && count == (int)pose.current.size()) pose.Blend(part, bones);
         return result;
@@ -949,7 +978,8 @@ namespace Battle
         part = 1;
         double seconds = fmax(Seconds() - started, 0.001);
         Log("Smooth motion off: %s. The game's own frame rate and VSync are back. In %.1f seconds: %d fight updates (%.2f a second), "
-            "%d pictures (%.1f a second), %d changes of camera shot.", why, seconds, step, step / seconds, pictures, pictures / seconds, cuts);
+            "%d pictures (%.1f a second), %d changes of camera shot, %d updates shown as they were because a part spun and changed size too much to blend.",
+            why, seconds, step, step / seconds, pictures, pictures / seconds, cuts, torn.load());
     }
 
     static void Start(BYTE* fight, int rate, int sync)
@@ -970,6 +1000,7 @@ namespace Battle
         vsync = sync;
         started = Seconds();
         pictures = cuts = 0;
+        torn = 0;
         active = true;
         Log("Smooth motion on: 60 steps a second, %d frames (0 = Unlimited), VSync %d.", rate, sync);
     }

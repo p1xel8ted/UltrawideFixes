@@ -230,6 +230,32 @@ namespace BattleTests
             assert(!memcmp(&out[2], &lost, sizeof(lost)) && !memcmp(&out[3], &now[3], sizeof(lost)));
         }
 
+        // Hair blown up to many times its size and spun in one step has no middle. Spinning or growing alone does.
+        {
+            auto sized = [&](float degrees, float size)
+            {
+                XMVECTOR place = XMMatrixInverse(nullptr, XMLoadFloat4x4(&binds[1])).r[3];
+                XMFLOAT4X4 out;
+                XMStoreFloat4x4(&out, XMMatrixTranslationFromVector(XMVectorNegate(place)) * XMMatrixScaling(size, size, size) *
+                    XMMatrixRotationX(XMConvertToRadians(degrees)) * XMMatrixTranslationFromVector(place));
+                return out;
+            };
+            const struct { float fromTurn, fromSize, turn, size; bool torn; } changes[] = {
+                { 0, 1, 180, 1, false }, { 0, 1, 20, 12, false }, { 0, 1, 100, 1.8f, false }, { 0, 113.5f, 122, 11.5f, true }, { 0, 1, 70, 107, true }, { 0, 6.9f, 100, 6.4f, true },
+                { 0, 5, 75, 5, false }, { 0, 5, 85, 6, false }
+            };
+            for (const auto& c : changes)
+            {
+                Pose hair;
+                now[1] = sized(c.fromTurn, c.fromSize);
+                hair.Sample(now, 4, &meshA, binds, &some, nullptr, 1);
+                assert(!hair.Torn());
+                now[1] = sized(c.turn, c.size);
+                hair.Sample(now, 4, &meshA, binds, &some, nullptr, 2);
+                assert(hair.moved.size() == 1 && hair.Torn() == c.torn);
+            }
+        }
+
         // Moved right across the stage, or on another mesh.
         now[1] = posed(0, 500);
         pose.Sample(now, 4, &meshA, binds, &some, nullptr, 2);
