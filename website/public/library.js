@@ -15,13 +15,11 @@ const normalize = (value) =>
     .normalize("NFKD")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, "");
-const pressed = (button, active) => button.setAttribute("aria-pressed", active);
 let view = "all";
 let requests;
 let board;
 let loading;
 let lastHero;
-let current;
 let browse;
 let ready = false;
 try {
@@ -59,33 +57,6 @@ $("prev").onclick = () => hero(-1);
 $("next").onclick = () => hero(1);
 hero(0);
 
-const emoji = {
-  "+1": ["👍", "Thumbs up"], heart: ["❤️", "Heart"], hooray: ["🎉", "Celebrate"], rocket: ["🚀", "Rocket"],
-  eyes: ["👀", "Eyes"], laugh: ["😄", "Laugh"], confused: ["😕", "Confused"], "-1": ["👎", "Thumbs down"],
-};
-
-function cardReactions(article, github = {}, local = {}) {
-  const link = article.querySelector(".game");
-  const totals = document.createElement("span");
-  totals.className = "card-reactions";
-  const labels = [];
-  for (const [key, [icon, name]] of Object.entries(emoji)) {
-    const count = (github[key] || 0) + (local[key] || 0);
-    if (!count) continue;
-    const item = document.createElement("span");
-    item.textContent = icon + " " + count.toLocaleString("en-US");
-    totals.append(item);
-    labels.push(name + " " + count);
-  }
-  link.querySelector(".card-reactions")?.remove();
-  if (labels.length) {
-    link.querySelector(".copy").append(totals);
-    link.setAttribute("aria-description", labels.join(", "));
-  } else {
-    link.removeAttribute("aria-description");
-  }
-}
-
 function card(game) {
   const article = $("card").content.firstElementChild.cloneNode(true);
   const button = article.querySelector(".game");
@@ -116,27 +87,6 @@ function card(game) {
 
 // Reuse the same image elements when searching or sorting.
 const cards = new Map(games.map((game) => [game, card(game)]));
-let requestedCardCounts = false;
-const refreshedCards = new Set();
-
-async function loadCardReactions() {
-  const api = $("requestPanel").dataset.api;
-  if (requestedCardCounts || !api || location.protocol === "file:") return;
-  requestedCardCounts = true;
-  try {
-    const response = await fetch(api + "/reactions", { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) return;
-    const { games: counts } = await response.json();
-    for (const [game, article] of cards) {
-      // A newer count from an opened game takes precedence over the library snapshot.
-      if (counts[game.page] && !refreshedCards.has(game)) {
-        cardReactions(article, game.reactions, counts[game.page]);
-      }
-    }
-  } catch {
-    // The GitHub totals are already in the catalog.
-  }
-}
 
 const orderBy = {
   name: (a, b) => a.name.localeCompare(b.name, "en", { numeric: true }),
@@ -236,7 +186,7 @@ function draw() {
   $("clear").hidden = !query.value;
   document.querySelector("kbd").hidden = !!query.value;
   catalog.replaceChildren(...matches.map((game) => cards.get(game)));
-  if (matches.length) loadCardReactions();
+  if (matches.length) loadCardReactions(cards);
   $("options").hidden = !matches.length;
   $("empty").hidden = true;
   $("requestPanel").hidden = true;
@@ -420,137 +370,6 @@ function downloadLinks({ files, external, retired }) {
   if (!files.length && external) download("Get on Nexus Mods", external);
 }
 
-const reactionsByPage = new Map();
-
-function showCount(element, key, github, local) {
-  const [icon, name] = emoji[key];
-  const count = (github + (local || 0)).toLocaleString("en-US");
-  const detail = local === undefined ? "GitHub only · View release" : "GitHub " + github + " · On this site " + local;
-  element.textContent = icon + " " + count;
-  element.dataset.breakdown = detail;
-  element.setAttribute("aria-label", name + ", " + count + " total. " + detail);
-}
-
-async function showReactions(game, github) {
-  const row = $("siteTotals");
-  const choices = ["+1", "heart", "hooray", "rocket"];
-  const online = $("requestPanel").dataset.api && location.protocol !== "file:";
-  const signedIn = profile?.account;
-  $("githubNotice").hidden = !signedIn;
-  if (signedIn) $("githubNotice").textContent = "Public on GitHub as @" + signedIn.login;
-  $("reactionPanel").hidden = false;
-  row.setAttribute("aria-label", online ? "Reactions" : "GitHub reactions");
-  function githubLinks(onlyExtras) {
-    for (const [id, count] of Object.entries(github)) {
-      if (onlyExtras && choices.includes(id)) continue;
-      const link = document.createElement("a");
-      link.href = $("release").href;
-      link.rel = "noopener noreferrer";
-      showCount(link, id, count);
-      row.append(link);
-    }
-  }
-  if (!online) {
-    row.replaceChildren();
-    githubLinks(false);
-    if (!row.childElementCount) row.textContent = "No reactions yet";
-    return;
-  }
-  row.textContent = "Loading…";
-  const page = game.page;
-  const key = "uwf-reactions-" + page;
-  let service, counts, selected;
-  try {
-    service = await import("./requests.js");
-    const [local, remote] = await Promise.all([
-      service.getReactions(page),
-      signedIn ? profile.githubReactions(page) : null,
-    ]);
-    counts = local.counts;
-    if (remote) {
-      github = remote.counts;
-      selected = remote.selected;
-    }
-  } catch (error) {
-    if (current !== game) return;
-    row.setAttribute("aria-label", "GitHub reactions");
-    row.replaceChildren();
-    githubLinks(false);
-    const retry = document.createElement("button");
-    retry.textContent = "Retry reactions";
-    retry.onclick = () => showReactions(game, github);
-    row.append(retry);
-    if (signedIn) $("githubNotice").textContent = error.message;
-    return;
-  }
-  if (current !== game) return;
-  const mine = signedIn ? new Set(selected) : reactionsByPage.get(page) || new Set();
-  if (!signedIn && !reactionsByPage.has(page)) {
-    try {
-      for (const id of JSON.parse(localStorage.getItem(key) || "[]")) mine.add(id);
-    } catch {
-      // Selections still work for this visit without storage.
-    }
-    reactionsByPage.set(page, mine);
-  }
-  const message = document.createElement("small");
-  let saving = false;
-  const buttons = choices.map((id) => {
-    const button = document.createElement("button");
-    button.dataset.reaction = id;
-    if (signedIn) button.setAttribute("aria-describedby", "githubNotice");
-    button.onclick = async () => {
-      if (saving) return;
-      saving = true;
-      message.textContent = "";
-      const active = !mine.has(id);
-      pressed(button, active);
-      button.setAttribute("aria-busy", "true");
-      let result;
-      try {
-        result = signedIn ? await profile.githubReactions(page, { reaction: id, active }) :
-          await service.setReaction(page, id, active);
-      } catch (error) {
-        pressed(button, mine.has(id));
-        message.textContent = "Reaction not saved. " + error.message;
-        return;
-      } finally {
-        button.removeAttribute("aria-busy");
-        saving = false;
-      }
-      if (signedIn) {
-        github = result.counts;
-        mine.clear();
-        for (const key of result.selected) mine.add(key);
-        update(counts);
-        return;
-      }
-      if (result.active) mine.add(id);
-      else mine.delete(id);
-      try {
-        localStorage.setItem(key, JSON.stringify([...mine]));
-      } catch {
-        // Keep the in-memory selection.
-      }
-      update(result.counts);
-    };
-    return button;
-  });
-  function update(totals) {
-    refreshedCards.add(game);
-    cardReactions(cards.get(game), github, totals);
-    for (const button of buttons) {
-      const id = button.dataset.reaction;
-      showCount(button, id, github[id] || 0, totals[id] || 0);
-      pressed(button, mine.has(id));
-    }
-  }
-  update(counts);
-  row.replaceChildren(...buttons);
-  githubLinks(true);
-  row.append(message);
-}
-
 async function openGame(game) {
   // A pasted URL can change games without reloading this tab.
   if (browse && browse.game !== game) browse = null;
@@ -597,7 +416,7 @@ async function openGame(game) {
   if (current !== game) return;
   downloadLinks(release);
   if (!release.retired) profile?.followControl(game);
-  showReactions(game, release.reactions);
+  showReactions(game, release.reactions, cards.get(game));
   $("notice").textContent = release.retired || (release.notes ? "" : "No release notes yet.");
   // Only the allowlisted markup emitted by release_html.py enters this container.
   notes.innerHTML = release.notes;

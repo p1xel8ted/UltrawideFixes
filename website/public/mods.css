@@ -75,6 +75,12 @@ nav a[aria-current] {
   gap: 4px 12px;
   font-size: 13px;
 }
+.game .card-reactions {
+  margin-top: auto;
+}
+.game .card-reactions + .info {
+  margin-top: 4px;
+}
 .info span {
   display: flex;
   align-items: center;

@@ -28,6 +28,7 @@ const example = {
 async function setup(t, discordStatus, bindings = {}) {
   const messages = [];
   const challenges = [];
+  const outbound = [];
   const github = { id: 54, login: "example", token: crypto.randomUUID(), lifetime: 7200, calls: 0 };
   const pages = { calls: 0, ids: ["LiveALive", "BeautifulMysticSurvivors", "SexyMysticSurvivors"] };
   const mods = { calls: 0, rows: [
@@ -49,6 +50,7 @@ async function setup(t, discordStatus, bindings = {}) {
       ...bindings,
     },
     async outboundService(request) {
+      outbound.push(request.url);
       if (request.url === "https://github.com/login/oauth/access_token") {
         github.calls++;
         assert.equal(request.method, "POST");
@@ -152,7 +154,8 @@ async function setup(t, discordStatus, bindings = {}) {
       body: JSON.stringify(data),
     }, status);
   }
-  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam, react, pages, mods, challenges, github, account };
+  return { mf, db, call, submit, vote, moderate, messages, sync, steam, syncSteam, react,
+    pages, mods, challenges, github, account, outbound };
 }
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
@@ -236,7 +239,7 @@ test("account saves and follows sync across devices and renames while other user
 });
 
 test("account saves and follows keep mods, games and matching IDs in other domains separate", async (t) => {
-  const { account, mods, pages, react, call } = await setup(t, null, loginSettings);
+  const { account, mods, pages, call } = await setup(t, null, loginSettings);
   const auth = bearer(await account("/login", {}, grant));
   const page = "mod:graveyardkeeper/41";
   const updated = "2026-10-25T01:56:19Z";
@@ -259,10 +262,6 @@ test("account saves and follows keep mods, games and matching IDs in other domai
   assert.equal(mods.calls, 1);
   assert.equal(pages.calls, 1);
 
-  for (const key of [page, encodeURIComponent(page)]) {
-    await react(key, {}, 404);
-    await account("/reactions/" + key, bearer(second), undefined, 404);
-  }
   assert.deepEqual(await call("/reactions"), { games: {} });
 });
 
@@ -346,6 +345,100 @@ test("game reactions count each browser once per emoji and expose only totals", 
   assert.equal(messages.length, 0);
   assert.equal(await db.prepare("SELECT voter FROM reactions WHERE voter = ?").bind(voter).first(), null);
   assert.deepEqual((await call("/requests")).requests, []);
+});
+
+test("mod reactions combine public counts and keep selections private across sign-ins", async (t) => {
+  const { account, call, react, github, outbound } = await setup(t, null, loginSettings);
+  const page = "mod:graveyardkeeper/41";
+  const path = "/reactions/" + page;
+  const first = bearer(await account("/login", {}, grant));
+  const heart = { reaction: "heart", active: true };
+  outbound.length = 0;
+  assert.deepEqual(await account(path, first), { counts: {}, selected: [] });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await react(page, heart), { counts: { heart: 1 }, active: true });
+  }
+  assert.deepEqual(await account(path, first), { counts: { heart: 1 }, selected: [] });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await account(path, first, heart), { counts: { heart: 2 }, selected: ["heart"] });
+  }
+  await account(path, first, { reaction: "rocket", active: true });
+  const counts = { heart: 2, rocket: 1 };
+  assert.deepEqual(await call(path), { counts });
+  assert.deepEqual(await call("/reactions"), { games: { [page]: counts } });
+  assert.deepEqual(outbound, [site + "/UltrawideFixes/mods.json"]);
+  await account("/logout", first, {});
+  await account(path, first, undefined, 401);
+  github.login = "renamed";
+  const second = bearer(await account("/login", {}, grant));
+  github.id++;
+  const other = bearer(await account("/login", {}, grant));
+  outbound.length = 0;
+  assert.deepEqual(await account(path, second), { counts, selected: ["heart", "rocket"] });
+  assert.deepEqual(await account(path, other), { counts, selected: [] });
+  const remove = { reaction: "heart", active: false };
+  assert.deepEqual(await account(path, other, { ...remove, voter }), { counts, selected: [] });
+  await account(path, other, heart);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await account(path, second, remove), { counts, selected: ["rocket"] });
+  }
+  assert.deepEqual(await react(page, remove), { counts: { heart: 1, rocket: 1 }, active: false });
+  assert.deepEqual(await account(path, other), { counts: { heart: 1, rocket: 1 }, selected: ["heart"] });
+  assert.deepEqual(outbound, []);
+});
+
+test("mod reactions use separate voter keys across domains and stay independent of fixes", async (t) => {
+  const { account, call, db, pages, react } = await setup(t, null, loginSettings);
+  const auth = bearer(await account("/login", {}, grant));
+  const first = "mod:graveyardkeeper/41";
+  const second = "mod:sunhaven/41";
+  const linked = "mod:vampiresurvivors/79";
+  pages.ids.push("VampireSurvivors");
+  await account("/reactions/" + first, auth, { reaction: "heart", active: true });
+  assert.deepEqual(await account("/reactions/" + second, auth), { counts: {}, selected: [] });
+  await account("/reactions/" + second, auth, { reaction: "rocket", active: true });
+  await account("/reactions/" + linked, auth, { reaction: "hooray", active: true });
+  assert.equal(await db.prepare("SELECT COUNT(DISTINCT voter) AS n FROM reactions").first("n"), 3);
+  assert.equal(await db.prepare("SELECT voter FROM reactions JOIN account_sessions USING (voter)").first(), null);
+  await react("VampireSurvivors");
+  assert.deepEqual(await account("/reactions/LiveALive", auth), { counts: { heart: 1 }, selected: ["heart"] });
+  assert.deepEqual(await call("/reactions"), { games: {
+    [first]: { heart: 1 }, [second]: { rocket: 1 }, [linked]: { hooray: 1 }, VampireSurvivors: { "+1": 1 },
+  } });
+});
+
+test("mod reactions require literal keys, valid writes, the published list and the proper identity", async (t) => {
+  const { account, call, db, mods, react } = await setup(t, null, loginSettings);
+  const auth = bearer(await account("/login", {}, grant));
+  const page = "mod:graveyardkeeper/41";
+  const path = "/reactions/" + page;
+  const valid = { reaction: "heart", active: true };
+  for (const key of [encodeURIComponent(page), "mod:graveyardkeeper%2F41", "mod%3Agraveyardkeeper/41",
+    "mod:graveyardkeeper/041", "mod:graveyardkeeper/0", "mod:GraveyardKeeper/41", page + "/1"]) {
+    await react(key, {}, 404);
+    await account("/reactions/" + key, auth, valid, 404);
+  }
+  await account(path, {}, undefined, 401);
+  await account(path, {}, { ...valid, voter }, 401);
+  await account(path, { ...auth, origin: "https://other.example" }, valid, 403);
+  await call(path, { method: "POST" }, 403);
+  await react(page, { voter: "invalid" }, 400);
+  for (const bad of [{ reaction: "eyes" }, { active: 1 }]) {
+    await react(page, bad, 400);
+    await account(path, auth, { ...valid, ...bad }, 400);
+  }
+  assert.equal(mods.calls, 0);
+  mods.status = 503;
+  await account(path, auth, valid, 503);
+  await react(page, {}, 503);
+  mods.status = 200;
+  await react("mod:sunhaven/79", {}, 404);
+  await account("/reactions/mod:sunhaven/79", auth, valid, 404);
+  assert.deepEqual(await call("/reactions"), { games: {} });
+  await db.prepare("UPDATE rate_limits SET attempts = 120").run();
+  await account(path, auth, valid, 429);
+  await react(page, {}, 429);
+  assert.deepEqual(await account(path, auth), { counts: {}, selected: [] });
 });
 
 test("two games sharing a GitHub release have independent reactions", async (t) => {

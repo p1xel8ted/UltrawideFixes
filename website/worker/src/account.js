@@ -121,9 +121,13 @@ export async function githubSession(request, env) {
   }
 }
 
+export function validPage(page) {
+  return typeof page === "string" && page.length <= 128 &&
+    /^(?:[A-Za-z0-9][A-Za-z0-9._-]*|mod:[a-z0-9-]+\/[1-9]\d*)$/.test(page);
+}
+
 export async function changeGame(env, voter, action, { page, active, updated }, checkPage) {
-  if (typeof page !== "string" || page.length > 128 || typeof active !== "boolean" ||
-      !/^(?:[A-Za-z0-9][A-Za-z0-9._-]*|mod:[a-z0-9-]+\/[1-9]\d*)$/.test(page)) {
+  if (!validPage(page) || typeof active !== "boolean") {
     throw new AccountError(400, "Choose a valid game or mod and action.");
   }
   const db = env.DB;

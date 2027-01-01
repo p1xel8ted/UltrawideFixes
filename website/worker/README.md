@@ -41,6 +41,18 @@ The Worker checks game IDs against `/UltrawideFixes/reaction-pages.json` on
 the configured site before saving changes. Workers cache this public list
 for five minutes. New games become eligible automatically after publication.
 
+## Mod reactions
+
+Game Mods uses the same four reactions. Counts and selections stay on this
+site, separate from Nexus endorsements and GitHub releases. The public
+`/reactions` totals include mods under their `mod:<domain>/<id>` keys.
+
+Guests use `/reactions/mod:<domain>/<id>` with the same browser ID as for fixes.
+Signed-in visitors use `/account/reactions/mod:<domain>/<id>` with their site
+session. Both GET and POST on the signed-in route return combined on-site
+totals and the current account's selections. POST takes `reaction` and `active`.
+The Worker checks the public mod catalog before recording a reaction.
+
 ## GitHub sign-in
 
 Register a GitHub App with `https://www.p1xel8ted.dev/` as its only production

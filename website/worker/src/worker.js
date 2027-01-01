@@ -1,4 +1,4 @@
-import { AccountError, accountData, authenticate, changeGame, hash, signIn } from "./account.js";
+import { AccountError, accountData, authenticate, changeGame, hash, signIn, validPage } from "./account.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
@@ -208,27 +208,40 @@ async function checkPage(env, page) {
   if (!catalog.pages.has(page)) throw new HttpError(404, mod ? "Mod not found." : "Game not found.");
 }
 
-async function reactions(request, env, page) {
+async function reactions(request, env, page, session) {
   const db = env.DB;
-  const totals = db.prepare("SELECT reaction, total FROM reaction_counts WHERE page = ? AND total > 0").bind(page);
-  const counts = rows => Object.fromEntries(rows.map(row => [row.reaction, row.total]));
-  if (request.method === "GET") return Response.json({ counts: counts((await totals.all()).results) });
-
-  if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new HttpError(403, "Origin not allowed.");
-  const { voter, reaction, active } = await body(request);
-  if (!["+1", "heart", "hooray", "rocket"].includes(reaction) || typeof active !== "boolean") {
-    throw new HttpError(400, "Choose a valid reaction.");
+  // Give each account a different key per mod, separate from browser reactions.
+  const accountKey = session && await hash(page + "/account/" + session.voter);
+  let change, active;
+  if (request.method === "POST") {
+    if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new HttpError(403, "Origin not allowed.");
+    const data = await body(request);
+    const { voter, reaction } = data;
+    active = data.active;
+    if (!["+1", "heart", "hooray", "rocket"].includes(reaction) || typeof active !== "boolean") {
+      throw new HttpError(400, "Choose a valid reaction.");
+    }
+    if (!session) requireBrowser(voter);
+    await limitChanges(request, env, "reaction", session?.voter ?? voter);
+    await checkPage(env, page);
+    const key = accountKey ?? await hash(page + "/" + voter.toLowerCase());
+    change = (active
+      ? db.prepare("INSERT OR IGNORE INTO reactions (page, reaction, voter) VALUES (?, ?, ?)")
+      : db.prepare("DELETE FROM reactions WHERE page = ? AND reaction = ? AND voter = ?"))
+      .bind(page, reaction, key);
   }
-  requireBrowser(voter);
-  await limitChanges(request, env, "reaction", voter);
-  await checkPage(env, page);
-  // Keep the browser's stored identifier distinct for every game.
-  const key = await hash(page + "/" + voter.toLowerCase());
-  const change = active
-    ? db.prepare("INSERT OR IGNORE INTO reactions (page, reaction, voter) VALUES (?, ?, ?)")
-    : db.prepare("DELETE FROM reactions WHERE page = ? AND reaction = ? AND voter = ?");
-  const [, result] = await db.batch([change.bind(page, reaction, key), totals]);
-  return Response.json({ counts: counts(result.results), active });
+
+  // Look up just the current account's selections alongside the four public totals.
+  const totals = session
+    ? db.prepare(`SELECT c.reaction, c.total, r.voter IS NOT NULL AS selected
+        FROM reaction_counts c LEFT JOIN reactions r
+          ON r.page = c.page AND r.reaction = c.reaction AND r.voter = ?
+        WHERE c.page = ? AND c.total > 0 ORDER BY c.reaction`).bind(accountKey, page)
+    : db.prepare("SELECT reaction, total FROM reaction_counts WHERE page = ? AND total > 0").bind(page);
+  const { results } = change ? (await db.batch([change, totals]))[1] : await totals.all();
+  const counts = Object.fromEntries(results.map(row => [row.reaction, row.total]));
+  if (session) return Response.json({ counts, selected: results.filter(row => row.selected).map(row => row.reaction) });
+  return Response.json({ counts, active });
 }
 
 function authorize(request, token) {
@@ -318,10 +331,11 @@ async function accountRoute(request, env, path) {
     await limitChanges(request, env, "login", "signin");
     return Response.json(await signIn(env, data));
   }
-  const release = path.match(/^\/account\/reactions\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/);
-  if (release && (request.method === "GET" || request.method === "POST")) {
+  const page = path.match(/^\/account\/reactions\/(.+)$/)?.[1];
+  if (validPage(page) && (request.method === "GET" || request.method === "POST")) {
+    if (page.startsWith("mod:")) return reactions(request, env, page, await authenticate(request, env));
     if (request.method === "POST") await limitChanges(request, env, "reaction", "github");
-    return githubReactions(request, env, release[1], request.method === "POST" ? await body(request) : null);
+    return githubReactions(request, env, page, request.method === "POST" ? await body(request) : null);
   }
   const session = await authenticate(request, env);
   if (request.method === "GET" && path === "/account") {
@@ -363,8 +377,8 @@ async function route(request, env, url, ctx) {
     for (const { page, reaction, total } of results) (games[page] ??= {})[reaction] = total;
     return Response.json({ games });
   }
-  const game = url.pathname.match(/^\/reactions\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/);
-  if (game && (request.method === "GET" || request.method === "POST")) return reactions(request, env, game[1]);
+  const page = url.pathname.match(/^\/reactions\/(.+)$/)?.[1];
+  if (validPage(page) && (request.method === "GET" || request.method === "POST")) return reactions(request, env, page);
   throw new HttpError(404, "Not found.");
 }
 

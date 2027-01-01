@@ -32,7 +32,8 @@ class DetailPageTests(unittest.TestCase):
                 self.assertTrue({"saveFix", "followGame", "accountButton", "accountDialog", "accountError",
                                  "saved", "total", "followingList"} <= set(ids))
                 self.assertIn('id="accountButton" data-api="https://test.example.workers.dev" data-client="Iv1PublicClient"', page)
-                for name in ("requestPanel", "reactionPanel"):
+                self.assertTrue({"reactionPanel", "siteTotals"} <= set(ids))
+                for name in ("requestPanel", "githubNotice"):
                     self.assertEqual(name in ids, html == "index.html")
                 for name in ("summary", "dependencies", "files"):
                     self.assertEqual(name in ids, html == "mods.html")
@@ -41,7 +42,9 @@ class DetailPageTests(unittest.TestCase):
                     self.assertNotIn("picture", ids)
                     card = page.split('<template id="card">', 1)[1].split("</template>", 1)[0]
                     self.assertIn("<img ", card)
-                self.assertTrue((output / script).read_text(encoding="utf-8").startswith(shared))
+                source = (output / script).read_text(encoding="utf-8")
+                self.assertTrue(source.startswith(shared))
+                self.assertEqual(source.count("function showReactions("), 1)
 
     def test_cross_collection_updates_use_distinct_public_ids(self):
         game = dict(name="Test", page="Test", updated="2026-01-02T01:02:03Z", downloads=12)

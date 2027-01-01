@@ -25,7 +25,7 @@ async function call(path, data) {
     method: data ? "POST" : "GET",
     headers: { ...authorization(), ...(data && { "Content-Type": "application/json" }) },
     body: data && JSON.stringify(data),
-    keepalive: path === "/save" || path === "/follow",
+    keepalive: path === "/save" || path === "/follow" || (!!data && path.startsWith("/reactions/mod:")),
     signal: AbortSignal.timeout(20000),
     redirect: "error",
   });
@@ -37,11 +37,10 @@ async function call(path, data) {
   return result;
 }
 
-async function update(path, data) {
-  const write = call(path, data);
+export async function trackWrite(write) {
   writes.add(write);
   try {
-    await write;
+    return await write;
   } finally {
     writes.delete(write);
   }
@@ -222,7 +221,7 @@ export async function initialize(games, params) {
 }
 
 export async function save(page, active) {
-  await update("/save", { page, active });
+  await trackWrite(call("/save", { page, active }));
   account.saved = account.saved.filter(id => id !== page);
   if (active) account.saved.push(page);
 }
@@ -244,7 +243,7 @@ export function followControl(game) {
   const change = async follow => {
     control.disabled = true;
     try {
-      await update("/follow", { page, active: follow, updated: game.updated });
+      await trackWrite(call("/follow", { page, active: follow, updated: game.updated }));
       if (follow) account.following[page] = game.updated;
       else delete account.following[page];
       badge();
@@ -259,6 +258,7 @@ export function followControl(game) {
   if (active && hasUpdate(game)) change(true);
 }
 
-export function githubReactions(page, data) {
-  return call("/reactions/" + page, data);
+export function accountReactions(page, data) {
+  const request = call("/reactions/" + page, data);
+  return data ? trackWrite(request) : request;
 }

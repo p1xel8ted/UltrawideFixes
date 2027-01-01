@@ -55,6 +55,7 @@ function card(mod) {
     label.parentElement.setAttribute("aria-label", label.parentElement.title);
   }
   setDate(link.querySelector("time"), mod);
+  if (cardCounts[mod.page]) cardReactions(article, {}, cardCounts[mod.page]);
   setBookmark(article.querySelector(".mark"), mod);
   return article;
 }
@@ -121,6 +122,7 @@ function browse(listings) {
       article.querySelector(".game").href = pageURL({ ...filters, mod: key(mod) });
       return article;
     }));
+    if (matches.length) loadCardReactions(cards);
   }
   redrawSaved = (mod) => {
     if (!onlySaved) return;
@@ -167,6 +169,7 @@ async function loadDescription(mod) {
 }
 
 function show(mod, mods) {
+  current = mod;
   const url = "https://www.nexusmods.com/" + mod.domain + "/mods/" + mod.id;
   document.title = mod.name + " – " + mod.game + " | p1xel8ted";
   $("modLibrary").hidden = true;
@@ -213,6 +216,7 @@ function show(mod, mods) {
   $("images").href = url + "?tab=images";
   $("changes").href = url + "?tab=logs";
   $("release").href = url;
+  showReactions(mod);
   if (mod.hasDescription) {
     loadDescription(mod).catch((error) => {
       console.warn(error);

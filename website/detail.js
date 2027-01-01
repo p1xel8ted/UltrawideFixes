@@ -1,6 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
+const pressed = (button, active) => button.setAttribute("aria-pressed", active);
 const detail = $("detail");
 const notes = $("notes");
 const viewer = $("viewer");
@@ -8,6 +9,7 @@ const fallback = "assets/landscape.svg";
 const saved = new Set();
 const bookmarkItems = new Map();
 let profile;
+let current;
 let redrawSaved;
 
 function guestKeys() {

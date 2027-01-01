@@ -353,6 +353,7 @@ def build_details(output):
     # Both homepage loaders adopt the page body and load a single classic script.
     # Include the shared code at build time so local previews work over file: too.
     shared = (HERE / "detail.js").read_text(encoding="utf-8")
+    shared += "\n" + (HERE / "reactions.js").read_text(encoding="utf-8")
     for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")

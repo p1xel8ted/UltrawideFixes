@@ -1,7 +1,8 @@
-import { account, authorization } from "./account.js";
+import { account, authorization, trackWrite } from "./account.js";
 
 const $ = (id) => document.getElementById(id);
-const { api, sitekey } = $("requestPanel").dataset;
+const { api } = $("accountButton").dataset;
+const sitekey = $("requestPanel")?.dataset.sitekey;
 const form = $("gameForm");
 const proposal = $("proposal");
 const voteCheck = $("voteCheck");
@@ -42,6 +43,7 @@ async function send(path, body) {
         ...(body && path.startsWith("/requests") && authorization()),
       },
       redirect: "error",
+      keepalive: !!body && path.startsWith("/reactions/"),
       body,
       signal: AbortSignal.timeout(15000),
     });
@@ -108,7 +110,7 @@ export function getReactions(page) {
 }
 
 export function setReaction(page, reaction, active) {
-  return send("/reactions/" + page, JSON.stringify({ voter: browserID(), reaction, active }));
+  return trackWrite(send("/reactions/" + page, JSON.stringify({ voter: browserID(), reaction, active })));
 }
 
 export async function connect(games, normalize, all, redraw) {
