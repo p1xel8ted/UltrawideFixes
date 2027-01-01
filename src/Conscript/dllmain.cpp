@@ -43,7 +43,6 @@ static int *v_gameWidth, *v_gameHeight, *v_renderW, *v_renderH, *v_zoom, *v_guiS
 
 static HWND g_window;
 static int g_hudChoice = 1;
-static bool g_skipIntro;
 static double g_presetWidth, g_presetHeight;
 static double g_clientWidth, g_clientHeight;
 static double g_screenWidth, g_screenHeight;
@@ -834,7 +833,7 @@ static Target t_splashNext;
 static void SplashStep(void* self, void* other)
 {
     static bool skipped;
-    if (g_skipIntro && !skipped && SetField(self, v_splashCount, 5))
+    if (!skipped && SetField(self, v_splashCount, 5))
     {
         skipped = true;
         Log("Start-up screens skipped, going to the title screen.");
@@ -1061,13 +1060,12 @@ static DWORD WINAPI Start(void* module)
     sprintf_s(g_ini, "%s\\Conscript.Ultrawide.ini", folder);
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     g_hudChoice = ReadChoice("HUD Aspect");
-    g_skipIntro = GetPrivateProfileIntA("02. General", "Skip Intro", 1, g_ini) != 0;
     MH_STATUS status = MH_Initialize();
     if (status != MH_OK) Log("MinHook failed: %s. Nothing was changed.", MH_StatusToString(status));
     else Install();
     LogGameAndSystem();
     LogWhatIsLoaded();
-    Log("Settings: HUD Aspect %s, Skip Intro %d, First Launch Done %d.", Aspects[g_hudChoice].text, g_skipIntro,
+    Log("Settings: HUD Aspect %s, First Launch Done %d.", Aspects[g_hudChoice].text,
         GetPrivateProfileIntA("99. Internal", "First Launch Done", 0, g_ini));
     g_monitor.start((HMODULE)module, L"YYGameMakerYY", Log);
     return 0;

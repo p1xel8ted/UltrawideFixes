@@ -94,6 +94,5 @@ HELP = {
             "Affects health, stamina, ammo, quick selection and notifications. Game bindings take priority.",
             "Alt+U"
         ),
-        "skipintro": startup("the logos and warnings"),
     },
 }
