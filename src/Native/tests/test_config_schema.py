@@ -18,6 +18,30 @@ class NativeSettings(unittest.TestCase):
         self.project.mkdir()
         self.ini = self.project / "ExampleGame.Ultrawide.ini"
 
+    def test_first_section(self):
+        for ini in SRC.glob("*/*.Ultrawide.ini"):
+            with self.subTest(ini=ini.name):
+                self.assertTrue(ini.read_text(encoding="utf-8-sig").lstrip().startswith(";"),
+                                "Put a comment before the first section so Windows ignores a UTF-8 BOM")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows profile APIs")
+    def test_windows_utf8(self):
+        import ctypes
+        api = ctypes.windll.kernel32
+        for game in ("Kena", "Lion", "LiveALive"):
+            text = (SRC / game / (game + ".Ultrawide.ini")).read_text(encoding="utf-8-sig")
+            header = text[text.index("["):]
+            section = header[1:header.index("]")]
+            key = next(line.split("=")[0] for line in header.splitlines() if "=" in line and not line.startswith(";"))
+            for index, (source, encoding, expected) in enumerate((
+                    (text, "utf-8", "42"), (text, "utf-8-sig", "42"), (header, "utf-8-sig", "missing"))):
+                path = self.project / f"{game}{index}.ini"
+                path.write_text(source.split(key + "=")[0] + key + "=42\n", encoding=encoding)
+                a, w = ctypes.create_string_buffer(64), ctypes.create_unicode_buffer(64)
+                api.GetPrivateProfileStringA(section.encode(), key.encode(), b"missing", a, 64, str(path).encode("mbcs"))
+                api.GetPrivateProfileStringW(section, key, "missing", w, 64, str(path))
+                self.assertEqual((a.value.decode(), w.value), (expected, expected), path)
+
     def test_new_project_and_rebuild(self):
         header = self.project / "Settings.h"
 
