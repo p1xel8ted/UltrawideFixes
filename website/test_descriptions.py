@@ -52,6 +52,15 @@ class DescriptionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             write_descriptions(self.output, [self.mod], self.source)
 
+    def test_collection_overlap_still_publishes_the_original_mod_detail(self):
+        self.add_page()
+        game = dict(name="Keeper", tag="Keeper", packages=[1], nexusMod="keeper/41")
+        with patch("nexus.catalog", return_value=[self.mod]):
+            entry, = build_mods(self.output, [game], self.source)
+        self.assertEqual(entry["ultrawidePage"], "Keeper")
+        self.assertTrue(entry["hasDescription"])
+        self.assertTrue((self.output / "descriptions/keeper/41.json").is_file())
+
     def test_symlink_cannot_export_another_file(self):
         page = self.add_page()
         link = page / "README.md"

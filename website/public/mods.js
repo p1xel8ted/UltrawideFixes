@@ -2,6 +2,7 @@ const query = $("search");
 const game = $("game");
 const order = $("order");
 const params = new URLSearchParams(location.search);
+const requestedGame = params.get("game");
 const number = new Intl.NumberFormat("en-US");
 const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
 const normalize = (text) => text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -53,16 +54,25 @@ function card(mod) {
   return link;
 }
 
-function browse(mods) {
+function browse(listings) {
+  const mods = listings.filter((mod) => !mod.ultrawidePage);
   const names = new Map(mods.map((mod) => [mod.domain, mod.game]));
+  // Old game links can point to a category whose only mod moved to the collection.
+  if (requestedGame && !names.has(requestedGame) && !params.has("mod")) {
+    const fix = listings.find((mod) => mod.domain === requestedGame && mod.ultrawidePage);
+    if (fix) {
+      location.replace("/#game/" + fix.ultrawidePage);
+      return;
+    }
+  }
   for (const [domain, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) {
     game.add(new Option(name, domain));
   }
-  if (names.has(params.get("game"))) game.value = params.get("game");
+  if (names.has(requestedGame)) game.value = requestedGame;
   if (Object.hasOwn(compare, params.get("sort"))) order.value = params.get("sort");
   query.value = params.get("q") || "";
-  const downloads = mods.reduce((sum, mod) => sum + mod.downloads, 0);
-  $("stats").textContent = mods.length + " public mods and tools · " + number.format(downloads) + " downloads on Nexus Mods";
+  const downloads = listings.reduce((sum, mod) => sum + mod.downloads, 0);
+  $("stats").textContent = mods.length + " mods and tools · " + number.format(downloads) + " total Nexus downloads";
   $("browse").hidden = false;
   const cards = new Map();
   function banner() {
@@ -130,13 +140,14 @@ function show(mod, mods) {
   detail.hidden = false;
   setShareLink(pageURL({ mod: key(mod) }).href);
   $("return").querySelector("span").textContent = "Back to mods";
-  $("return").href = pageURL({ game: params.get("game"), sort: params.get("sort"), q: params.get("q") });
+  const hasFilter = mods.some((m) => m.domain === requestedGame && !m.ultrawidePage);
+  $("return").href = pageURL({ game: hasFilter && requestedGame, sort: params.get("sort"), q: params.get("q") });
   $("title").textContent = mod.name;
   $("summary").textContent = mod.summary;
   const gameLabel = document.createElement("span");
   const category = document.createElement("a");
   category.textContent = mod.game;
-  category.href = pageURL({ game: mod.domain });
+  category.href = mod.ultrawidePage ? "/#game/" + mod.ultrawidePage : pageURL({ game: mod.domain });
   gameLabel.append(category);
   if (mod.version) gameLabel.append(" · Version " + mod.version);
   $("meta").append(gameLabel);

@@ -146,6 +146,16 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate.public_releases([release(), release()])
 
+    def test_nexus_mod_keys_survive_sync_and_must_be_unique(self):
+        games = [game(nexusMod="terra-memoria/1"), game(name="Other", tag="Other", nexusMod="other/1")]
+        generate.validate(games)
+        self.assertEqual(json.loads(generate.catalog_text(games)), games)
+        for key in ("Game", "game/0", "game/01", "../game/1", 123, None):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Invalid Nexus mod"):
+                generate.validate([game(nexusMod=key)])
+        with self.assertRaisesRegex(ValueError, "Duplicate Nexus mod"):
+            generate.validate([games[0], dict(games[1], nexusMod="terra-memoria/1")])
+
     def test_incomplete_or_mismatched_publication_defers_build(self):
         uploading = release()
         uploading["assets"][0]["state"] = "starter"

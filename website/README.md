@@ -78,6 +78,15 @@ The five largest categories appear in the dropdown. Steam background IDs come fr
 `games.json` and `EXTRA_ART` in `nexus.py`. New games default to the Graveyard Keeper banner.
 Downloads, galleries and logs stay on Nexus.
 
+When a GitHub fix is also on Nexus, set `"nexusMod": "moonlighter/29"` in its
+`games.json` entry, using the exact Nexus domain and mod ID for that fix.
+While the fix has active GitHub packages, Game Mods omits that listing from
+cards, search, filters and menu counts. Other mods for the same game stay
+visible. Keep Nexus-only downloads such as Show Me Moar under `external`.
+The full public index still supplies direct mod links, requirements and the
+overall Nexus download total. Older game filters with only an ultrawide fix
+open its collection page. Direct mod links keep their Nexus-specific instructions.
+
 For the full descriptions, pass `--descriptions <checkout>` to the build command.
 The collection workflow checks out the description repository's main branch with
 the read-only `MOD_DESCRIPTIONS_READ_KEY` deploy key on each build. This includes

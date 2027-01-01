@@ -24,7 +24,7 @@ CATALOG = HERE / "games.json"
 HISTORY = HERE / "downloads.json"
 README = HERE.parent / "README.md"
 STEAM = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/"
-FIELDS = ("name", "tag", "page", "engine", "loader", "steam", "cover", "hero", "artwork", "retired", "external", "packages")
+FIELDS = ("name", "tag", "page", "engine", "loader", "steam", "cover", "hero", "artwork", "retired", "external", "nexusMod", "packages")
 REACTIONS = ("+1", "heart", "hooray", "rocket", "eyes", "laugh", "confused", "-1")
 
 
@@ -63,6 +63,7 @@ def catalog_text(games):
 def validate(games):
     names = set()
     pages = set()
+    nexus_mods = set()
     if not games:
         raise ValueError("Empty game list")
     for g in games:
@@ -88,6 +89,13 @@ def validate(games):
         pages.add(page.casefold())
         if "external" in g and not re.fullmatch(r"https://www\.nexusmods\.com/[a-z0-9]+/mods/\d+", g["external"]):
             raise ValueError(f"Invalid external download for {name}")
+        if "nexusMod" in g:
+            mod = g["nexusMod"]
+            if not isinstance(mod, str) or not re.fullmatch(r"[a-z0-9-]+/[1-9][0-9]*", mod):
+                raise ValueError(f"Invalid Nexus mod for {name}")
+            if mod in nexus_mods:
+                raise ValueError(f"Duplicate Nexus mod: {mod}")
+            nexus_mods.add(mod)
         if "steam" in g and (type(g["steam"]) is not int or g["steam"] <= 0):
             raise ValueError(f"Invalid Steam App ID for {name}")
         if "cover" in g and not g["cover"].startswith("https://"):

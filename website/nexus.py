@@ -110,6 +110,7 @@ def build_mods(output, games, descriptions=None):
                 mods = json.load(response)
             if not isinstance(mods, list) or not all(isinstance(m, dict) and
                     re.fullmatch(r"[a-z0-9-]+", m.get("domain", "")) and isinstance(m.get("game"), str)
+                    and type(m.get("id")) is int
                     for m in mods):
                 raise ValueError("Invalid previous mod list")
         except (OSError, HTTPException, ValueError, TypeError):
@@ -122,15 +123,24 @@ def build_mods(output, games, descriptions=None):
         from descriptions import write_descriptions
         write_descriptions(output, mods, descriptions)
     steam = {**EXTRA_ART, **{g["name"]: g["steam"] for g in games if g.get("steam")}}
+    # Only hide a listing while the collection has a downloadable GitHub fix.
+    fixes = {
+        g["nexusMod"]: g.get("page", g["tag"]) for g in games
+        if g.get("nexusMod") and g.get("packages") and not g.get("retired") and not g.get("external")
+    }
     for mod in mods:
         mod["steam"] = steam.get(mod["game"])
+        mod.pop("ultrawidePage", None)  # Recheck even when reusing a cached index.
+        page = fixes.get(f"{mod['domain']}/{mod['id']}")
+        if page:
+            mod["ultrawidePage"] = page
     (output / "mods.json").write_text(json.dumps(mods, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Included {len(mods)} public Nexus mods")
     return mods
 
 
 def render_mod_menu(page, mods):
-    counts = Counter((mod["domain"], mod["game"]) for mod in mods)
+    counts = Counter((mod["domain"], mod["game"]) for mod in mods if not mod.get("ultrawidePage"))
     links = [f'<a href="/mods/?game={domain}" target="_self">{escape(name)} <span>{count}</span></a>'
              for (domain, name), count in counts.most_common(5)]
     return page.replace("<!-- mod shortcuts -->", "\n              ".join(links))

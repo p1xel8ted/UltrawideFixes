@@ -55,6 +55,32 @@ class NexusTests(unittest.TestCase):
         self.assertFalse(nexus.image("https://images.nexusmods.com.example.org/file.jpg"))
         self.assertTrue(mods[0]["picture"])
 
+    def test_collection_links_keep_full_index_but_skip_duplicates_in_shortcuts(self):
+        games = [
+            dict(name="A & B", tag="Shared", page="Game", nexusMod="game/1", packages=[5]),
+            dict(name="Other", tag="Other", nexusMod="other/2", packages=[6]),
+        ]
+        other = dict(domainName="other", name="Other")
+        rows = [nexus.listing(m) for m in (mod(1), mod(2), mod(2, game=other))]
+        with tempfile.TemporaryDirectory() as tmp, patch("nexus.catalog", return_value=rows):
+            mods = nexus.build_mods(Path(tmp), games)
+            self.assertEqual(json.loads((Path(tmp) / "mods.json").read_bytes()), mods)
+        self.assertEqual([m.get("ultrawidePage") for m in mods], ["Game", None, "Other"])
+        menu = nexus.render_mod_menu("<!-- mod shortcuts -->", mods)
+        self.assertIn("A &amp; B <span>1</span>", menu)
+        self.assertNotIn("Other", menu)
+
+    def test_cached_listings_follow_current_package_availability(self):
+        game = dict(name="Game", tag="Current", nexusMod="game/1", packages=[5])
+        for changes, expected in [({}, "Current"), (dict(retired="Replaced"), None),
+                                  (dict(packages=[]), None), (dict(external="https://example.org"), None)]:
+            cached = [dict(nexus.listing(mod()), ultrawidePage="Old")]
+            with self.subTest(changes=changes), tempfile.TemporaryDirectory() as tmp, \
+                    patch("nexus.catalog", side_effect=OSError("offline")), patch("builtins.print"), \
+                    patch("nexus.urlopen", return_value=BytesIO(json.dumps(cached).encode())):
+                entry, = nexus.build_mods(Path(tmp), [dict(game, **changes)])
+                self.assertEqual(entry.get("ultrawidePage"), expected)
+
     @patch("nexus.urlopen")
     @patch("nexus.catalog", side_effect=OSError("unavailable"))
     @patch("builtins.print")
@@ -67,6 +93,8 @@ class NexusTests(unittest.TestCase):
             rows[0]["steam"] = 123
             self.assertEqual(nexus.build_mods(root, games), rows)
             self.assertEqual(json.loads((root / "mods.json").read_bytes()), rows)
+            previous.return_value = BytesIO(b'[{"domain":"game","game":"Missing ID"}]')
+            self.assertEqual(nexus.build_mods(root, games), [])
             previous.side_effect = OSError("no site yet")
             self.assertEqual(nexus.build_mods(root, games), [])
             page = (Path(__file__).parent / "public/index.html").read_text(encoding="utf-8")
