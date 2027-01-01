@@ -81,6 +81,15 @@ HELP = {
         "disablevignette": (*VIGNETTE, "Right Ctrl+K"),
     },
     "Conscript": {
+        "uiaspect": menu("Moves menu and cutscene prompts. Illustrated pages and dialogue boxes stay centred."),
+        "disablechromaticaberration": (
+            FRINGE[0], "Removes coloured fringes in heat haze. Turn off to keep the original colours.",
+            "Heat distortion stays visible."
+        ),
+        "disablevignette": (
+            VIGNETTE[0], "Removes dark corners caused by low stamina and stress. Turn off to restore them.",
+            "Gas masks, blood and room lighting stay visible."
+        ),
         "hudaspect": hud(
             "Affects health, stamina, ammo, quick selection and notifications. Game bindings take priority.",
             "Alt+U"

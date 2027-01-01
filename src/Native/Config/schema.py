@@ -33,7 +33,7 @@ CAMERA = WIDTHS | {"fovmultiplier"}
 WALK = {"widewalkarea", "walkareapercent"}
 LIVE = {
     "BladesAndBattles": {"uiaspect", "frameratelimit"},
-    "Conscript": {"hudaspect"},
+    "Conscript": WIDTHS | {"disablechromaticaberration", "disablevignette"},
     "DawnOfWar4": {"uiaspect"},
     "DrunkenGoddessReflux": WIDTHS | {"handsaspect", "frameratelimit", "vsync"},
     "FIST": CAMERA | {"disablechromaticaberration", "disablevignette"},
@@ -59,7 +59,7 @@ PRESETS = {
     "LiveALive": RATIOS, "MarvelsMidnightSuns": RATIOS,
 }
 # Opt in only for fixed ratios that use the full client until a saved width fits again.
-FIT_WIDTHS = {"FateExtraRecord", "LiveALive", "VampireSurvivors"}
+FIT_WIDTHS = {"Conscript", "FateExtraRecord", "LiveALive", "VampireSurvivors"}
 # Require an earlier checkbox in the same section. The panel never writes a
 # different value to an inactive setting.
 REQUIRES = {

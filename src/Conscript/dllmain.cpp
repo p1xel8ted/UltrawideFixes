@@ -42,7 +42,10 @@ static int *v_gameWidth, *v_gameHeight, *v_renderW, *v_renderH, *v_zoom, *v_guiS
     *v_splashCount, *v_roomLock;
 
 static HWND g_window;
-static int g_hudChoice = 1;
+static int g_hudChoice = 1, g_uiChoice = 1;
+static Builtin b_getSpeed{ "game_get_speed" }, b_setSpeed{ "game_set_speed" };
+static int g_rate;
+static bool g_rateAvailable;
 static double g_presetWidth, g_presetHeight;
 static double g_clientWidth, g_clientHeight;
 static double g_screenWidth, g_screenHeight;
@@ -273,6 +276,26 @@ static bool FindSprite(void* self, void* other, const char* name, double w, doub
     return match;
 }
 
+#include "Effects.h"
+#include "Scenery.h"
+
+static void RunWith(double width, bool draws, EventFn event, void* self, void* other);
+
+static void DrawMenu(EventFn event, void* self, void* other)
+{
+    if (!g_layout.changed || g_layout.view <= g_layout.menu || !(g_layout.height > 0))
+        return event(self, other);
+    double width = Narrower(g_uiChoice, g_layout.view / g_layout.height)
+        ? EvenWidth(g_layout.height, Aspects[g_uiChoice].across / 9.0) : g_layout.view;
+    if (width == g_layout.menu) return event(self, other);
+    RunWith(width, true, event, self, other);
+}
+
+static EventFn o_skipPrompt;
+static void SkipPrompt(void* self, void* other) { DrawMenu(o_skipPrompt, self, other); }
+static EventFn o_heading;
+static void Heading(void* self, void* other) { DrawMenu(o_heading, self, other); }
+
 // The main menu draws a separate black fade under its controls. Its sprite
 // has a bottom-centre origin and extends 70 art pixels below the screen.
 static EventFn o_titleMenu;
@@ -292,7 +315,7 @@ static void TitleMenu(void* self, void* other)
             });
         }
     }
-    o_titleMenu(self, other);
+    DrawMenu(o_titleMenu, self, other);
 }
 
 template <int First, int Index>
@@ -301,6 +324,10 @@ struct Stretch
     static BuiltinFn original;
     static void Run(RValue* result, void* self, void* other, int argc, RValue* args)
     {
+        if constexpr (Index == 1)
+        {
+            if (argc == 8 && args && HideShading(self, other, args[0])) return;
+        }
         RValue wide[9];
         bool covered = CoverArgs<First>(argc, args, wide);
         original(result, self, other, argc, covered ? wide : args);
@@ -620,6 +647,7 @@ static void CameraStep(void* self, void* other)
     g_cameraStep = g_layout.changed;
     g_limitAdded = g_cameraStep && limited <= 0 && SetField(self, v_roomLock, 1);
     o_cameraStep(self, other);
+    ExtendGround(self, other);
     if (g_limitAdded && Number(Field(self, v_roomLock)) == 1) SetField(self, v_roomLock, limited);
     g_cameraStep = g_limitAdded = false;
 }
@@ -634,6 +662,7 @@ static double Clamp(double value, double low, double high)
     {
         static double last;
         double room = low + high;
+        g_roomSpan = room;
         g_scenery = TitleScenery(room, 2 * low);
         if (std::fabs(last - room) > 0.5) Log("Room %.0f wide, view %.0f wide: %s.", room, 2 * low, low > high ? "the room is centred" : "the camera stops at the room's sides");
         last = room;
@@ -653,7 +682,7 @@ static int ReadChoice(const char* key)
     {
         if (!_stricmp(value, Aspects[i].text)) return i;
     }
-    return 0;
+    return 1;
 }
 
 static void ReadSettings()
@@ -665,6 +694,39 @@ static void ReadSettings()
     int hud = ReadChoice("HUD Aspect");
     if (hud != g_hudChoice) Log("HUD Aspect changed from %s to %s in the settings file.", Aspects[g_hudChoice].text, Aspects[hud].text);
     g_hudChoice = hud;
+    int ui = ReadChoice("UI Aspect");
+    if (ui != g_uiChoice) Log("UI Aspect changed to %s.", Aspects[ui].text);
+    g_uiChoice = ui;
+    g_noFringe = GetPrivateProfileIntA("02. Post-Processing", "DisableChromaticAberration", 1, g_ini) != 0;
+    g_noVignette = GetPrivateProfileIntA("02. Post-Processing", "DisableVignette", 1, g_ini) != 0;
+    g_rate = GetPrivateProfileIntA("01. Display", "FrameRateLimit", 0, g_ini);
+    if (g_rate < 60 || g_rate > 240) g_rate = 0;
+}
+
+// The runner also uses this target for alarm lengths and as an animation
+// divisor. Never pass zero. Leave the runner alone until it sets its own rate.
+static void ApplyRate(void* self, void* other)
+{
+    static int applied;
+    static double original;
+    if (!g_rateAvailable || applied == g_rate) return;
+    RValue speed{}, units{};
+    b_getSpeed.Fn()(&speed, self, other, 1, &units);
+    double before = Number(&speed);
+    if (!(before > 0 && before <= 240)) return;
+    if (!applied) original = before;
+    if (applied && std::abs(before - applied) > 0.05)
+    {
+        Log("The game changed its frame limit to %.2f. Keeping its limit.", before);
+        g_rateAvailable = false;
+        return;
+    }
+    RValue out{}, args[]{ { g_rate ? double(g_rate) : original }, {} };
+    b_setSpeed.Fn()(&out, self, other, 2, args);
+    b_getSpeed.Fn()(&speed, self, other, 1, &units);
+    Log("Frame limit %.2f -> %.2f FPS.", before, Number(&speed));
+    if (!(std::abs(Number(&speed) - args[0].real) <= 0.05)) g_rateAvailable = false;
+    applied = g_rate;
 }
 
 // The game treats Ctrl as its walk key, so the HUD key uses Alt. If the player has given Alt or the
@@ -874,7 +936,10 @@ static void Step(void* self, void* other)
 {
     g_drawing = false;
     g_titleDrawn = false;
+    bool fringe = g_noFringe;
     ReadSettings();
+    if (g_heatAvailable && fringe != g_noFringe) RefreshHeat(self, other);
+    ApplyRate(self, other);
     double width, height;
     if (ReadClient(width, height))
     {
@@ -925,7 +990,10 @@ static bool Install()
     Builtin* builtins[] = { &b_guiSize, &b_guiMaximise, &b_windowSize, &b_stretched, &b_stretchedExt, &b_surfaceStretched,
         &b_surfaceStretchedExt, &b_matrixBuild, &b_matrixSet, &b_rectangleColour,
         &b_borderless, &b_string, &b_replace, &b_keyDown, &b_getBorderless, &b_drawPart,
-        &b_assetIndex, &b_spriteWidth, &b_spriteHeight, &b_drawSprite, &b_spritePart };
+        &b_assetIndex, &b_spriteWidth, &b_spriteHeight, &b_drawSprite, &b_spritePart,
+        &b_layerId, &b_getFx, &b_layerExists, &b_fxName, &b_getParam, &b_setParam, &b_getSpeed, &b_setSpeed,
+        &b_floorMap, &b_tileSet, &b_tileWidth, &b_columns, &b_rows, &b_tile,
+        &b_makeMap, &b_fill, &b_depth, &b_makeLayer, &b_removeLayer, &b_tree };
     FindBuiltins(builtins, _countof(builtins));
     InstallFeature("Borderless fullscreen", { Detour(b_borderless.AsTarget(), &Borderless, &o_borderless) });
     v_splashCount = FindVariable("splashScreenCount");
@@ -985,7 +1053,28 @@ static bool Install()
         Detour(Gml("gml_Object_obj_shader_start_Draw_74"), &DrawPicture, &o_drawPicture),
         Detour(Gml("gml_Object_Game_Step_1"), &Step, &o_step) })) return false;
 
+    g_rateAvailable = InstallFeature("Frame limit", { Require(b_getSpeed.AsTarget()), Require(b_setSpeed.AsTarget()) });
+    InstallFeature("Outdoor ground", {
+        Require(b_layerExists.AsTarget()), Require(b_floorMap.AsTarget()), Require(b_tileSet.AsTarget()),
+        Require(b_tileWidth.AsTarget()), Require(b_columns.AsTarget()), Require(b_rows.AsTarget()),
+        Require(b_tile.AsTarget()), Require(b_makeMap.AsTarget()), Require(b_fill.AsTarget()),
+        Require(b_depth.AsTarget()), Require(b_makeLayer.AsTarget()), Require(b_removeLayer.AsTarget()),
+        Detour(Gml("gml_Object_obj_camera_Other_4"), &RoomStart, &o_roomStart) });
+    g_heatAvailable = InstallFeature("Heat haze", {
+        Require(t_release), Require(b_getFx.AsTarget()), Require(b_layerExists.AsTarget()),
+        Require(b_fxName.AsTarget()), Require(b_getParam.AsTarget()), Require(b_setParam.AsTarget()),
+        Require(b_layerId.AsTarget()),
+        Detour(Gml("gml_Script_lfx_heathaze_init@gml_Object_obj_layerEffect_heat_Create_0"), &HeatInit, &o_heatInit) });
+    g_checkShading = InstallFeature("Corner shading", {
+        Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()) });
+    InstallFeature("Cutscene prompts", {
+        Require(t_release), Require(b_matrixBuild.AsTarget()), Require(b_matrixSet.AsTarget()),
+        Detour(Gml("gml_Object_obj_cutscene_skipper_Draw_64"), &SkipPrompt, &o_skipPrompt) });
+    InstallFeature("Menu prompts", {
+        Require(t_release), Require(b_matrixBuild.AsTarget()), Require(b_matrixSet.AsTarget()),
+        Detour(Gml("gml_Object_obj_menu_heading_Draw_64"), &Heading, &o_heading) });
     InstallFeature("Title fade", {
+        Require(t_release), Require(b_matrixBuild.AsTarget()), Require(b_matrixSet.AsTarget()),
         Require(b_assetIndex.AsTarget()), Require(b_spriteWidth.AsTarget()), Require(b_spriteHeight.AsTarget()),
         Require(b_drawSprite.AsTarget()),
         Detour(Gml("gml_Object_obj_mainMenu_control_Draw_64"), &TitleMenu, &o_titleMenu) });
@@ -1059,7 +1148,9 @@ static DWORD WINAPI Start(void* module)
     *strrchr(folder, '\\') = 0;
     sprintf_s(g_ini, "%s\\Conscript.Ultrawide.ini", folder);
     g_base = (BYTE*)GetModuleHandleA(nullptr);
-    g_hudChoice = ReadChoice("HUD Aspect");
+    ReadSettings();
+    Log("UI Aspect %s, remove coloured outlines %d, remove dark corners %d.",
+        Aspects[g_uiChoice].text, g_noFringe, g_noVignette);
     MH_STATUS status = MH_Initialize();
     if (status != MH_OK) Log("MinHook failed: %s. Nothing was changed.", MH_StatusToString(status));
     else Install();
