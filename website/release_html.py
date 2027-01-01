@@ -7,6 +7,13 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from readme import REPOSITORY
 
+# Historical release notes and imported descriptions predate these folder moves.
+_MOVED = {
+    "/p1xel8ted/UltrawideFixes/tree/main/NierReplicant": "/p1xel8ted/UltrawideFixes/tree/main/src/NierReplicant",
+    "/p1xel8ted/UltrawideFixes/tree/main/TrainValley": "/p1xel8ted/UltrawideFixes/tree/main/src/TrainValley",
+    "/p1xel8ted/Godsworn/tree/master/Silence!": "/p1xel8ted/Game-Mods/tree/main/Godsworn/Silence!",
+    "/p1xel8ted/Godsworn/tree/master/Vortex Extension": "/p1xel8ted/Game-Mods/tree/main/Vortex%20Extensions/Godsworn",
+}
 
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 _TAGS = _HEADINGS | set("""
@@ -44,6 +51,8 @@ class _Release(HTMLParser):
             parsed = urlsplit(url)
             if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
                 return ""
+            if parsed.netloc == "github.com" and (moved := _MOVED.get(unquote(parsed.path))):
+                return parsed._replace(path=moved).geturl()
             if parsed.hostname == "private-user-images.githubusercontent.com":
                 # The API signs both the image and its enclosing link for a few minutes.
                 # Publish only an attachment that also occurs in the original Markdown.

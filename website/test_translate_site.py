@@ -3,9 +3,25 @@ import unittest
 from unittest.mock import patch
 
 import translate_site as site
+import translation_audit as audit
 
 
 class TranslationTests(unittest.TestCase):
+    def test_damaged_labels(self):
+        for result in ("....", "� Broken", "6,000원", "<unk> text"):
+            self.assertTrue(audit.problems("Credits", result))
+        self.assertTrue(audit.problems("Open {game}", "Ouvrir {mod}"))
+        self.assertFalse(audit.problems("Limit of 3,000", "Limite de 3 000"))
+
+    def test_translation_report(self):
+        pack = {"ui": {"Open": "Ouvrir"}, "content": {"Old": "Vieux", "Open file.dll": "Fichier.exe"}}
+        report = audit.inspect(pack, {"Open", "Close"}, {"Open file.dll", "New"}, {"Old": "Vieux"})
+        self.assertEqual(report["alerts"]["missing label"], ["Close"])
+        self.assertEqual(report["alerts"]["changed technical details"], ["Open file.dll"])
+        self.assertEqual(report["alerts"]["stale published text"], ["Old"])
+        self.assertEqual(report["staleSeed"], ["Old"])
+        self.assertEqual(report["pending"], ["New"])
+
     def test_interface_keys(self):
         keys = None
         for code in site.MODELS:

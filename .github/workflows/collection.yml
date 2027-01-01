@@ -92,6 +92,25 @@ jobs:
         run: |
           python3 -m pip install -r website/translation-requirements.txt
           python3 website/translate_site.py
+      - name: Check translation coverage and stale text
+        if: steps.generate.outputs.ready == 'true'
+        continue-on-error: true
+        run: |
+          python3 website/translation_audit.py >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json
+          for code, row in json.load(open('translations-report.json')).items():
+              errors = sum(map(len, row['alerts'].values()))
+              if errors or row['pending']:
+                  print(f"::warning::{code} has {errors} translation alerts and {len(row['pending'])} new English fallbacks. See the translation report.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: steps.generate.outputs.ready == 'true'
+        continue-on-error: true
+        with:
+          name: translation-report
+          path: translations-report.json
+          retention-days: 7
       - name: Refresh public game update history
         if: steps.generate.outputs.ready == 'true'
         timeout-minutes: 8

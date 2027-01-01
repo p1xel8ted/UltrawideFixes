@@ -412,6 +412,13 @@ New personal settings should sync through the signed-in account by default. Keep
 
 English release notes and public mod descriptions are the source. The site build reads only rendered public content. Each language has an interface dictionary in `interface/` and a cache keyed by English text in `translations/`. Correct a translation by editing the corresponding JSON value. Keep the English key intact.
 
+The Pages build checks all nine languages after translation. Open the workflow
+summary for coverage or download `translation-report` for the affected strings.
+Alerts include missing labels, repeated or unreadable labels, changes to numbers,
+links or technical details, and stale published text. Unused cache entries are
+reported separately because they never reach the site. Run
+`python website/translation_audit.py` after a local build to reproduce the report.
+
 After the normal site build, Actions translates new text locally on the runner with [Argos models](https://github.com/argosopentech/argospm-index) pinned by SHA-256 in `models.json`. Missing translations fall back to English. Code blocks are skipped and the original is available on detail pages. To refresh the checked-in cache, run these commands from the repository root after a **complete** site build with public descriptions included.
 
 ```sh

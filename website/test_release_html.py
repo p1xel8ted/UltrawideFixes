@@ -4,6 +4,16 @@ from release_html import render_release
 
 
 class ReleaseHTMLTests(unittest.TestCase):
+    def test_moved_sources(self):
+        for old, new in [
+            ("UltrawideFixes/tree/main/NierReplicant", "UltrawideFixes/tree/main/src/NierReplicant"),
+            ("UltrawideFixes/tree/main/TrainValley", "UltrawideFixes/tree/main/src/TrainValley"),
+            ("Godsworn/tree/master/Silence!", "Game-Mods/tree/main/Godsworn/Silence!"),
+            ("Godsworn/tree/master/Vortex%20Extension", "Game-Mods/tree/main/Vortex%20Extensions/Godsworn"),
+        ]:
+            notes = render_release(f'<a href="https://github.com/p1xel8ted/{old}#readme">Source</a>', None)
+            self.assertIn(f'https://github.com/p1xel8ted/{new}#readme', notes)
+
     def test_download_instructions_are_independent_of_layout(self):
         for tag in ("NineSols", None):
             notes = render_release(
