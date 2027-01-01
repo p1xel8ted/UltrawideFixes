@@ -54,6 +54,27 @@
         </details>
       </aside>
       <div class="release-copy">
+        <section id="compat" aria-labelledby="compatTitle" hidden>
+          <h2 id="compatTitle">Does this work for you?</h2>
+          <div id="compatVersion"></div>
+          <div id="compatChoices" role="group" aria-labelledby="compatTitle">
+            <button value="working"><span>Working</span> <b>0</b></button>
+            <button value="partial"><span>Partially working</span> <b>0</b></button>
+            <button value="broken"><span>Broken</span> <b>0</b></button>
+          </div>
+          <div id="compatEditor" hidden>
+            <label for="compatNote">Optional details for the developer only</label>
+            <textarea id="compatNote" rows="3" maxlength="500"></textarea>
+            <button id="compatSend" class="control">Send report</button>
+            <button id="compatCancel">Cancel</button>
+          </div>
+          <div id="compatActions">
+            <span id="compatMessage" role="status"></span>
+            <button id="compatRemove" hidden>Remove report</button>
+            <button id="compatRetry" hidden>Retry</button>
+            <a id="compatIssue" target="_blank" rel="noopener noreferrer" hidden>Report an issue on GitHub</a>
+          </div>
+        </section>
         <p id="notice" role="status"></p>
         <div id="notes" class="markdown-body"></div>
       </div>

@@ -1,5 +1,5 @@
 import { AccountError, accountData, authenticate, changeGame, hash, signIn, siteSession, validPage, isOwner } from "./account.js";
-import { maintenance } from "./maintenance.js";
+import { maintenance, compatibility } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
@@ -287,6 +287,12 @@ async function moderate(request, env, url, owner = false) {
   if (url.pathname === "/admin/maintenance") {
     return maintenance(env, request.method);
   }
+  const feedback = url.pathname.match(/^\/admin\/feedback\/(.+)$/)?.[1];
+  if (validPage(feedback) && request.method === "GET") {
+    const notes = await env.DB.prepare(`SELECT version,build,status,note,updated FROM compatibility
+      WHERE page=? AND note!='' ORDER BY updated DESC LIMIT 100`).bind(feedback).all();
+    return Response.json(notes.results);
+  }
   if (request.method === "POST" && url.pathname === "/admin/library/steam") {
     const config = steamConfig(env);
     if (!config) throw new HttpError(503, "Steam is not configured.");
@@ -409,6 +415,11 @@ async function accountRoute(request, env, path) {
     return Response.json({ remembered: !!remembered && await isOwner(remembered.voter) });
   }
   const session = remembered && !request.headers.has("Authorization") ? remembered : await authenticate(request, env);
+  const listing = path.match(/^\/account\/compatibility\/(.+)$/)?.[1];
+  if (validPage(listing) && ["GET","POST"].includes(request.method)) {
+    if (request.method === "POST") await limitChanges(request, env, "account", session.voter);
+    return compatibility(env, listing, session.voter, request.method === "POST" ? await body(request) : undefined);
+  }
   if (path.startsWith("/account/manage/")) {
     if (!await isOwner(session.voter) || request.method === "PUT") throw new HttpError(403, "Owner access required.");
     return moderate(request, env, { pathname: "/admin/" + path.slice("/account/manage/".length) }, true);
@@ -454,6 +465,8 @@ async function route(request, env, url, ctx) {
     return handleInteraction(request, env, await readBody(request, 65_536));
   }
   if (url.pathname.startsWith("/admin/")) return moderate(request, env, url);
+  const listing = url.pathname.match(/^\/compatibility\/(.+)$/)?.[1];
+  if (validPage(listing) && request.method === "GET") return compatibility(env, listing);
   if (url.pathname === "/account" || url.pathname.startsWith("/account/")) {
     return accountRoute(request, env, url.pathname);
   }

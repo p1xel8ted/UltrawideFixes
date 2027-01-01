@@ -9,6 +9,59 @@ async function read(env, name) {
   return response.json();
 }
 
+function context(page, feed) {
+  const versions = [...new Set((page.packages || []).map(p => p.version).filter(Boolean))].sort();
+  const version = page.version || versions.join(" / ") || page.updated?.slice(0,10) || "";
+  const build = String(feed?.builds?.[0]?.[1] ?? "");
+  return { version, build };
+}
+
+let snapshot;
+async function catalog(env) {
+  if (!snapshot || snapshot.origin !== env.SITE_ORIGIN || snapshot.until <= Date.now()) {
+    const [registry, history] = await Promise.all([
+      read(env, "project-registry"), read(env, "steam-history")
+    ]);
+    if (registry.schemaVersion !== 1) throw new AccountError(502, "Invalid project registry.");
+    snapshot = { registry, history, until: Date.now() + 120000, origin: env.SITE_ORIGIN };
+  }
+  return snapshot;
+}
+
+export async function compatibility(env, id, voter, data) {
+  const { registry, history } = await catalog(env);
+  if (!Object.hasOwn(registry.pages, id)) throw new AccountError(404, "Unknown listing.");
+  const page = registry.pages[id];
+  const project = registry.projects[page.project];
+  const { version, build } = context(page, history[project.steam]);
+  const args = [id, version, build];
+  const db = env.DB;
+  const statements = [];
+  if (data !== undefined) {
+    if (!voter) throw new AccountError(401, "Sign in first.");
+    if (data.version !== version || data.build !== build) throw new AccountError(409, "Listing changed.");
+    if (data.status === "remove") {
+      statements.push(db.prepare("DELETE FROM compatibility WHERE page=? AND version=? AND build=? AND voter=?")
+        .bind(...args, voter));
+    } else {
+      if (!["working","partial","broken"].includes(data.status) || typeof data.note !== "string" ||
+          data.note.length > 500 || data.note.includes("\0")) throw new AccountError(400, "Invalid report.");
+      statements.push(db.prepare(`INSERT INTO compatibility VALUES (?,?,?,?,?,?,unixepoch())
+        ON CONFLICT(page,version,build,voter) DO UPDATE SET
+        status=excluded.status, note=excluded.note, updated=excluded.updated`)
+        .bind(...args, voter, data.status, data.status === "working" ? "" : data.note.trim()));
+    }
+  }
+  statements.push(db.prepare(`SELECT status, count(*) AS total FROM compatibility
+    WHERE page=? AND version=? AND build=? GROUP BY status`).bind(...args));
+  if (voter) statements.push(db.prepare(`SELECT status,note FROM compatibility
+    WHERE page=? AND version=? AND build=? AND voter=?`).bind(...args, voter));
+  const result = await db.batch(statements);
+  const mine = voter ? result.pop().results[0] : undefined;
+  return Response.json({ version, build, mine,
+    totals:Object.fromEntries(result.pop().results.map(row => [row.status,row.total])) });
+}
+
 export function report({ projects, pages }, history, now) {
   const used = new Map();
   for (const [key, page] of Object.entries(pages)) {
@@ -54,9 +107,20 @@ export function report({ projects, pages }, history, now) {
 
 export async function maintenance(env, method) {
   if (method !== "GET") throw new AccountError(405, "Read only.");
-  const [registry, history] = await Promise.all([
+  const [registry, history, feedback] = await Promise.all([
     read(env, "project-registry"), read(env, "steam-history").catch(() => ({})),
+    env.DB.prepare(`SELECT page,version,build,status,count(*) AS total FROM compatibility
+      GROUP BY page,version,build,status`).all(),
   ]);
   if (registry.schemaVersion !== 1) throw new AccountError(502, "Invalid project registry.");
-  return Response.json(report(registry, history, Date.now() / 1000));
+  const rows = report(registry, history, Date.now() / 1000);
+  const byPage = new Map(rows.map(row => [row.page,row]));
+  for (const entry of feedback.results) {
+    const row = byPage.get(entry.page);
+    if (!row) continue;
+    const latest = context(registry.pages[row.page], history[row.steam]);
+    const current = latest.version === entry.version && latest.build === entry.build;
+    (row.feedback ??= []).push({...entry, current});
+  }
+  return Response.json(rows);
 }

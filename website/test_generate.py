@@ -44,6 +44,8 @@ class DetailPageTests(unittest.TestCase):
                                  "saved", "total", "followingList"} <= set(ids))
                 self.assertIn('id="accountButton" data-api="https://test.example.workers.dev" data-client="Iv1PublicClient"', page)
                 self.assertTrue({"reactionPanel", "siteTotals"} <= set(ids))
+                self.assertTrue({"compat", "compatChoices", "compatEditor", "compatIssue"} <= set(ids))
+                self.assertLess(page.index('id="releaseTools"'), page.index('id="compat"'))
                 for name in ("requestPanel", "githubNotice"):
                     self.assertEqual(name in ids, html == "index.html")
                 for name in ("summary", "dependencies", "requiredBy", "files", "nexusEndorsements"):

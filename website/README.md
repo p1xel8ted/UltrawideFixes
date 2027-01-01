@@ -330,6 +330,12 @@ regular build and leaves the last deployment intact. Reconcile the specific rele
 and rerun sync with its verified evidence. If only deployment failed, rerun the
 workflow without repeating any release writes.
 
+## Compatibility reports
+
+The fix and mod detail pages show public totals for each listing, listed version and latest observed Steam build. The release date identifies listings without a version. The Steam build is public context. The site cannot identify the installed game build.
+
+Each signed-in account can replace or withdraw its current report. Only partial and broken reports accept a private note. The GitHub link opens a separate draft without the note. The owner dashboard’s Player reports tab retains earlier counts and shows the latest 100 notes per listing. Reports do not change the automated maintenance classification.
+
 ## Public languages and accessibility
 
 The globe button opens language and display settings. Auto follows each browser’s preferred supported language. Guests keep their settings on this device. Signing in restores account settings or imports existing local choices for a new account. Save and Reset followed by Save sync across devices. The owner dashboard stays in English.

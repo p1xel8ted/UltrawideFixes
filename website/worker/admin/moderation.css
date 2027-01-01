@@ -162,6 +162,7 @@ dialog::backdrop { background: #05080ed9; }
 #criteria { color:var(--muted); max-width:78ch; }
 #review { width:min(600px,100% - 24px); max-height:94dvh; }
 #review-release, #evidence small { color:var(--muted); }
+#evidence p { overflow-wrap:anywhere; white-space:pre-wrap; }
 #evidence a { display:block; margin:8px 0; }
 #evidence h3 { font-size:16px; margin:20px 0 6px; }
 #dismiss { display:block; margin:24px 0 0 auto; }

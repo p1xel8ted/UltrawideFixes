@@ -76,15 +76,15 @@ async function setup(t, discordStatus, bindings = {}) {
       }
       if (request.url === site + "/UltrawideFixes/steam-history.json") {
         assert.equal(request.headers.has("Authorization"), false);
-        return Response.json({});
+        return Response.json({"123":{builds:[[1700000000, 765]]}});
       }
       if (request.url === site + "/UltrawideFixes/project-registry.json") {
         assert.equal(request.headers.has("Authorization"), false);
         return Response.json({ schemaVersion: 1, projects: {
-          "fix:Game": {name:"Game", kind:"fix", status:"listed", pages:["Game", "mod:game/1"]},
+          "fix:Game": {name:"Game", steam:"123", kind:"fix", status:"listed", pages:["Game", "mod:game/1"]},
         }, pages: {
-          Game: {name:"Game", url:site, packages:[{id:pages.asset || 42, version:"1.0", name:"test.zip"}]},
-          "mod:game/1": {name:"Fix", nexus:"https://www.nexusmods.com/game/mods/1", url:site, version:"1.0"},
+          Game: {project:"fix:Game",name:"Game", url:site, packages:[{id:pages.asset || 42, version:"1.0", name:"test.zip"}]},
+          "mod:game/1": {project:"fix:Game",name:"Fix", nexus:"https://www.nexusmods.com/game/mods/1", url:site, version:"1.0"},
         }});
       }
       if (request.url === site + "/UltrawideFixes/reaction-releases.json") {
@@ -179,6 +179,39 @@ async function setup(t, discordStatus, bindings = {}) {
 }
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
+
+test("compatibility is per account, listing, version and build, with private notes", async t => {
+  const { account, github, call, db } = await setup(t, null, loginSettings);
+  const first = bearer(await account("/login", {}, grant));
+  const path = "/compatibility/mod:game/1";
+  const data = {version:"1.0",build:"765",status:"partial",note:"private text"};
+  await account(path, {}, data, 401);
+  await account(path, first, {...data,build:"old"}, 409);
+  await account(path, first, {...data,version:"old"}, 409);
+  await account(path, first, {...data,status:"fake"}, 400);
+  await account(path, first, {...data,note:"a".repeat(501)}, 400);
+  await account("/compatibility/Unknown", first, data, 404);
+  await account(path, first, data);
+  await account(path, first, data);
+  assert.deepEqual((await account(path, first)).mine, {status:"partial",note:data.note});
+  assert.deepEqual(await call(path), {version:"1.0",build:"765",totals:{partial:1}});
+  assert.deepEqual((await call("/compatibility/Game")).totals, {});
+  await account("/manage/feedback/mod:game/1",first,undefined,403);
+  github.id = 10510767;
+  const owner = bearer(await account("/login", {}, grant));
+  assert.equal((await account(path, owner)).mine, undefined);
+  assert.equal((await account("/manage/feedback/mod:game/1",owner))[0].note, data.note);
+  await account(path, owner, {...data,status:"working"});
+  assert.deepEqual((await call(path)).totals,{partial:1,working:1});
+  await account(path,first,{...data,status:"broken"});
+  assert.deepEqual((await call(path)).totals,{broken:1,working:1});
+  await account(path,first,{...data,status:"remove"});
+  assert.deepEqual(await account("/manage/feedback/mod:game/1",owner),[]);
+  await db.prepare("UPDATE compatibility SET build='1'").run();
+  assert.deepEqual((await call(path)).totals,{});
+  const row = (await account("/manage/maintenance",owner)).find(r => r.page==="mod:game/1");
+  assert.equal(row.feedback[0].current,false);
+});
 
 test("display settings follow the GitHub identity and only seed an empty account", async t => {
   const { account, github } = await setup(t, null, loginSettings);

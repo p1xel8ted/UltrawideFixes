@@ -13,6 +13,7 @@ let current;
 
 function issueLink(page, title) {
   const link = $("reportIssue");
+  showCompatibility(page);
   if (!link) return;
   const target = page && issueTargets[page];
   link.hidden = !target;
@@ -35,6 +36,114 @@ function issueLink(page, title) {
     "\n<!-- Attach relevant logs or screenshots here. Remove personal details before posting. -->",
   ].filter(Boolean).join("\n"));
   link.href = url.href;
+}
+
+let compatibilityView;
+function showCompatibility(page) {
+  const section = $("compat");
+  const api = $("accountButton")?.dataset.api;
+  const view = compatibilityView = {};
+  section.hidden = true;
+  if (!page || !api || !issueTargets[page]) return;
+  const signedIn = !!profile?.account;
+  const endpoint = api + (signedIn ? "/account" : "") + "/compatibility/" + page;
+  const choices = $("compatChoices");
+  const editor = $("compatEditor");
+  const note = $("compatNote");
+  const message = $("compatMessage");
+  const remove = $("compatRemove");
+  const issue = $("compatIssue");
+  const retry = $("compatRetry");
+  const buttons = [...choices.children];
+  let snapshot, selection;
+  editor.hidden = remove.hidden = issue.hidden = retry.hidden = choices.hidden = true;
+  message.textContent = note.value = "";
+  $("compatVersion").replaceChildren();
+  function select(status) {
+    selection = status;
+    for (const button of buttons) pressed(button, button.value === status);
+  }
+  function render() {
+    const {mine, totals, version, build} = snapshot;
+    const info = $("compatVersion");
+    info.replaceChildren();
+    const versionLabel = /^\d{4}-\d\d-\d\d$/.test(version) ? "Updated" : "Version";
+    for (const [label,value] of [[versionLabel,version],["Latest observed Steam build",build]]) {
+      if (!value) continue;
+      const item = document.createElement("span");
+      item.append(label, " ", String(value));
+      info.append(item);
+    }
+    choices.hidden = false;
+    for (const button of buttons) button.querySelector("b").textContent = totals[button.value] || 0;
+    select(mine?.status);
+    note.value = mine?.note || "";
+    editor.hidden = true;
+    message.textContent = mine ? "Report saved" : signedIn ? "" : "Sign in to report";
+    remove.hidden = !mine;
+    issue.hidden = !mine || mine.status === "working";
+    if (!issue.hidden) {
+      const url = new URL($("reportIssue").href);
+      const context = ["Compatibility: " + mine.status, build && "Latest observed Steam build: " + build].filter(Boolean);
+      url.searchParams.set("body", context.join("\n") + "\n" + url.searchParams.get("body"));
+      issue.href = url.href;
+    }
+  }
+  async function load(status) {
+    const controls = [...section.querySelectorAll("button,textarea")];
+    for (const control of controls) control.disabled = true;
+    retry.hidden = true;
+    try {
+      const response = await fetch(endpoint, {
+        credentials:signedIn ? "include" : "omit", redirect:"error", signal:AbortSignal.timeout(12000),
+        headers:{...(signedIn && profile.authorization()), ...(status && {"Content-Type":"application/json"})},
+        method:status ? "POST" : "GET",
+        body:status && JSON.stringify({status, note:["partial","broken"].includes(status) ? note.value : "",
+          version:snapshot.version, build:snapshot.build})
+      });
+      if (!response.ok) throw response;
+      const result = await response.json();
+      if (view !== compatibilityView) return;
+      snapshot = result;
+      render();
+      if (status) {
+        const button = buttons.find(b => b.value === (status === "remove" ? "working" : status));
+        button.disabled = false;
+        button.focus({preventScroll:true});
+      }
+    } catch (error) {
+      if (view !== compatibilityView) return;
+      if (status === "working") render();
+      message.textContent = error.status === 409 ? "Version changed. Reload reports." : "Couldn’t sync reports.";
+      if (!snapshot || error.status === 409) {
+        retry.hidden = false;
+        choices.hidden = editor.hidden = remove.hidden = issue.hidden = true;
+      }
+    } finally {
+      if (view === compatibilityView) {
+        section.hidden = false;
+        for (const control of controls) control.disabled = false;
+      }
+    }
+  }
+  for (const button of buttons) button.onclick = () => {
+    if (!signedIn) return $("accountButton").click();
+    select(button.value);
+    if (selection === "working") return load(selection);
+    editor.hidden = false;
+    issue.hidden = remove.hidden = true;
+    message.textContent = "";
+    note.focus();
+  };
+  $("compatSend").onclick = () => load(selection);
+  $("compatCancel").onclick = () => {
+    const button = buttons.find(b => b.value === selection);
+    render();
+    button.focus();
+  };
+  remove.onclick = () => load("remove");
+  retry.onclick = () => load();
+  load();
 }
 
 function updateGameSearch(value) {

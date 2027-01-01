@@ -1,6 +1,10 @@
 const $ = id => document.getElementById(id);
 const bugs = "Nexus bugs";
-const queues = ["All", "Review first", "Changed", "Quiet", "Unknown", "Inactive", bugs];
+const players = "Player reports";
+const queues = ["All", "Review first", "Changed", "Quiet", "Unknown", "Inactive", players, bugs];
+const feedback = row => (row.feedback || []).filter(entry => entry.current);
+const issues = row => feedback(row).reduce((sum,entry) => sum + (entry.status === "working" ? 0 : entry.total), 0);
+const matchesQueue = (row,key) => key === players ? row.feedback?.length : key === "All" || row.queue === key;
 const labels = {new:"new", investigating:"investigating", needs_more_info:"need more info",
   known_issue:"known", fixed:"fixed", duplicate:"duplicate", not_a_bug:"not a bug", wont_fix:"won’t fix"};
 
@@ -58,9 +62,10 @@ export function maintenance({ api, run, message }) {
       const key = button.value;
       button.setAttribute("aria-pressed", key === queue);
       button.lastChild.textContent = key === bugs ? (checked ? total("open") + " open" : "—") :
-        matching.filter(row => key === "All" || row.queue === key).length;
+        matching.filter(row => matchesQueue(row,key)).length;
     }
-    const shown = queue === bugs ? reports : matching.filter(row => queue === "All" || row.queue === queue);
+    const shown = queue === bugs ? reports : matching.filter(row => matchesQueue(row,queue));
+    if (queue === players) shown.sort((a,b) => issues(b)-issues(a) || feedback(b).length-feedback(a).length);
     $("count").textContent = count(new Set(shown.map(row => row.project)).size, "project");
     $("project-summary").textContent = shown.length ?
       count(shown.length, "listing") + " · GitHub and Nexus are tracked separately. Select a listing to see what changed." :
@@ -85,6 +90,10 @@ export function maintenance({ api, run, message }) {
         return button;
       }
       const changes = [];
+      if (row.feedback?.length) {
+        const counts = feedback(row).map(r => r.total + " " + r.status);
+        changes.push(counts.join(" · ") || "Past reports only");
+      }
       if (row.bugs?.open) changes.push(row.bugs.open + " open on Nexus");
       if (row.posts) changes.push(count(row.posts, "update post"));
       if (row.builds) changes.push(count(row.builds, "observed build"));
@@ -103,6 +112,30 @@ export function maintenance({ api, run, message }) {
     $("review-release").textContent = [release(row), row.engine, row.updated?.slice(0, 10), row.status !== "listed" && row.status].filter(Boolean).join(" · ");
     const body = $("evidence");
     body.replaceChildren();
+    if (row.feedback?.length) {
+      body.append(element("h3","Player reports"));
+      for (const entry of [...row.feedback].sort((a,b) => Number(b.current)-Number(a.current))) {
+        body.append(element("p", [entry.current ? "Current" : "Previous", entry.version,
+          entry.build && "Steam build " + entry.build, entry.total + " " + entry.status].filter(Boolean).join(" · ")));
+      }
+      body.append(element("small","Steam builds reflect public updates, not the player's installed build."));
+      const notes = element("div","");
+      body.append(notes);
+      run(async () => {
+        const items = await api("/feedback/" + row.page).catch(error => {
+          if (error.status === 401 || error.status === 403) throw error;
+          notes.textContent = "Couldn’t load private notes.";
+          return [];
+        });
+        message("");
+        if (!items.length) return;
+        notes.append(element("h3","Private notes · latest 100"));
+        for (const item of items) {
+          notes.append(element("small", [date(item.updated),item.status,item.version,item.build && "Build " + item.build]
+            .filter(Boolean).join(" · ")), element("p",item.note));
+        }
+      });
+    }
     if (row.url !== row.bugs?.url) body.append(link("Open project", row.url));
     if (row.bugs) {
       const {open, closed, data, url} = row.bugs;

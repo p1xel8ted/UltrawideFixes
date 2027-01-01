@@ -1168,6 +1168,43 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   font-size: 0.875rem;
   color: var(--muted);
 }
+#compat {
+  margin-bottom: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--edge);
+  font-size: .9375rem;
+}
+#compat h2 { font-size: 1.125rem; letter-spacing: -.02em; }
+#compatVersion, #compatActions, #compatChoices { display:flex; align-items:center; flex-wrap:wrap; }
+#compatVersion, #compatActions { gap:4px 16px; color:var(--muted); font-size:.875rem; }
+#compatVersion:not(:empty) { margin-top:6px; }
+#compatChoices { gap:8px; margin-top:12px; }
+#compatChoices button {
+  display:flex; align-items:center; gap:10px; min-height:42px; padding:8px 13px;
+  border:1px solid var(--edge); border-radius:8px; background:var(--raised);
+  max-width:100%; text-align:left;
+}
+#compatChoices button::before {
+  content:""; width:8px; height:8px; flex:none; border-radius:50%; background:#74daa8;
+}
+#compatChoices [value=partial]::before { background:#efbf68; }
+#compatChoices [value=broken]::before { background:#ff8e92; }
+#compatChoices button:hover, #compatChoices button[aria-pressed=true] { border-color:var(--sky); }
+#compatChoices button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--sky); color:var(--sky); }
+#compatChoices b { color:var(--muted); font-variant-numeric:tabular-nums; font-weight:500; }
+#compatActions > :not(:empty) { margin-top:10px; }
+#compatActions button, #compatActions a, #compatCancel { color:var(--sky); min-height:32px; }
+#compatActions a { display:inline-flex; align-items:center; }
+#compatEditor { margin-top:14px; }
+#compatEditor textarea {
+  display:block; width:100%; resize:vertical; padding:10px; border:1px solid var(--edge);
+  background:var(--raised); color:inherit; font:inherit; border-radius:8px; margin:6px 0 10px;
+}
+#compatSend { margin-right:14px; background:var(--sky); color:#09151c; }
+@media (max-width:550px) {
+  #compatChoices button { width:100%; }
+  #compatChoices b { margin-left:auto; }
+}
 #siteTotals {
   position: relative;
   display: flex;
