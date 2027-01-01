@@ -46,24 +46,24 @@ static T& At(void* object, int offset)
 
 // ---- Settings ----
 
-static char g_iniPath[MAX_PATH];
+static wchar_t g_iniPath[MAX_PATH];
 enum ZeroView { OriginalView, WideView, FullView, ViewCount };
-static const char* const ViewNames[ViewCount] = { "Original", "Wide", "Full" };
+static const wchar_t* const ViewNames[ViewCount] = { L"Original", L"Wide", L"Full" };
 static const int ViewSizes[ViewCount][2] = { { 240, 160 }, { 256, 160 }, { 256, 192 } };
 static int g_zeroView = WideView;
 static bool g_nativeDone;
 
 static void ReadSettings()
 {
-    char view[32];
-    GetPrivateProfileStringA("Display", "ZeroView", "Wide", view, sizeof(view), g_iniPath);
+    wchar_t view[32];
+    GetPrivateProfileStringW(L"Display", L"ZeroView", L"Wide", view, _countof(view), g_iniPath);
     g_zeroView = WideView;
     for (int i = 0; i < ViewCount; i++)
     {
-        if (_stricmp(view, ViewNames[i]) == 0) g_zeroView = i;
+        if (_wcsicmp(view, ViewNames[i]) == 0) g_zeroView = i;
     }
-    g_nativeDone = GetPrivateProfileIntA("Internal", "NativeResolutionSet", 0, g_iniPath) != 0;
-    Log("Settings: Zero view %s (%dx%d), native resolution %s", ViewNames[g_zeroView], ViewSizes[g_zeroView][0], ViewSizes[g_zeroView][1],
+    g_nativeDone = GetPrivateProfileIntW(L"Internal", L"NativeResolutionSet", 0, g_iniPath) != 0;
+    Log("Settings: Zero view %ls (%dx%d), native resolution %s", ViewNames[g_zeroView], ViewSizes[g_zeroView][0], ViewSizes[g_zeroView][1],
         g_nativeDone ? "already set on an earlier start" : "not set yet");
 }
 
@@ -1853,7 +1853,7 @@ static void NativeResolutionDone(const char* why)
 {
     if (g_nativeDone) return;
     g_nativeDone = true;
-    BOOL saved = WritePrivateProfileStringA("Internal", "NativeResolutionSet", "1", g_iniPath);
+    BOOL saved = WritePrivateProfileStringW(L"Internal", L"NativeResolutionSet", L"1", g_iniPath);
     Log("Native resolution is not set again after this: %s%s", why, saved ? "" : " (the ini could not be written)");
 }
 
@@ -2026,7 +2026,7 @@ static void CheckViewKey()
     bool pressed = down && !wasDown;
     wasDown = down;
     if (!pressed) return;
-    WritePrivateProfileStringA("Display", "ZeroView", ViewNames[(g_zeroView + 1) % ViewCount], g_iniPath);
+    WritePrivateProfileStringW(L"Display", L"ZeroView", ViewNames[(g_zeroView + 1) % ViewCount], g_iniPath);
     Log("Ctrl+V pressed");
 }
 
@@ -2034,7 +2034,7 @@ static void CheckIni()
 {
     static FILETIME saved;
     WIN32_FILE_ATTRIBUTE_DATA info;
-    if (!GetFileAttributesExA(g_iniPath, GetFileExInfoStandard, &info) || CompareFileTime(&info.ftLastWriteTime, &saved) == 0) return;
+    if (!GetFileAttributesExW(g_iniPath, GetFileExInfoStandard, &info) || CompareFileTime(&info.ftLastWriteTime, &saved) == 0) return;
     bool first = saved.dwLowDateTime == 0 && saved.dwHighDateTime == 0;
     saved = info.ftLastWriteTime;
     if (first) return;

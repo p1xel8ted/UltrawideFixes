@@ -3,6 +3,7 @@
 #include "../MVCI/minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
 #include "../Native/NativeDisplay.h"
+#include "../Native/NativeProfile.h"
 
 static NativeDisplay::MonitorTimer monitor;
 
@@ -350,21 +351,18 @@ static DWORD WINAPI Install(void* module)
 {
     HMODULE self = static_cast<HMODULE>(module);
     if (!StartLog(self)) return 0;
-    char path[MAX_PATH];
-    GetModuleFileNameA(self, path, MAX_PATH);
-    *strrchr(path, '\\') = '\0';
-    char ini[MAX_PATH];
-    sprintf_s(ini, "%s\\9thDawnII.Ultrawide.ini", path);
+    wchar_t ini[MAX_PATH];
+    if (!NativeProfile::pathFor(self, ini)) return 0;
     g_base = reinterpret_cast<BYTE*>(GetModuleHandleA(nullptr));
     Log("9th Dawn II Ultrawide 0.1.1, Release x86, built " __DATE__ " " __TIME__ ".");
     LogGameAndSystem();
     LogWhatIsLoaded();
     monitor.start(self, L"SDL_app", Log);
-    g_enabled = GetPrivateProfileIntA("Display", "Enabled", 1, ini) != 0;
-    g_nativeScale = GetPrivateProfileIntA("Display", "NativeScale", 0, ini) != 0;
-    bool hud = GetPrivateProfileIntA("Display", "CentredHud", 1, ini) != 0;
-    bool borderless = GetPrivateProfileIntA("Display", "BorderlessWindow", 1, ini) != 0;
-    bool skip = GetPrivateProfileIntA("General", "SkipSplash", 1, ini) != 0;
+    g_enabled = GetPrivateProfileIntW(L"Display", L"Enabled", 1, ini) != 0;
+    g_nativeScale = GetPrivateProfileIntW(L"Display", L"NativeScale", 0, ini) != 0;
+    bool hud = GetPrivateProfileIntW(L"Display", L"CentredHud", 1, ini) != 0;
+    bool borderless = GetPrivateProfileIntW(L"Display", L"BorderlessWindow", 1, ini) != 0;
+    bool skip = GetPrivateProfileIntW(L"General", L"SkipSplash", 1, ini) != 0;
     Log("At launch Enabled=%d, NativeScale=%d, CentredHud=%d, BorderlessWindow=%d, SkipSplash=%d.",
         g_enabled, g_nativeScale, hud, borderless, skip);
     FindTargets(Targets, _countof(Targets));

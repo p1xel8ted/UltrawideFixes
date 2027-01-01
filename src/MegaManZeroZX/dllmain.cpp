@@ -3,6 +3,7 @@
 #include <MinHook.h>
 #include <NativeFix.h>
 #include <NativeDisplay.h>
+#include <NativeProfile.h>
 #include "Game.h"
 
 #define FIX_VERSION "0.1.0"
@@ -50,8 +51,7 @@ static DWORD WINAPI Watch(void*)
 static void Install(HMODULE module)
 {
     if (!StartLog(module)) return;
-    GetModuleFileNameA(module, g_iniPath, MAX_PATH);
-    strcpy_s(strrchr(g_iniPath, '\\') + 1, 40, "MegaManZeroZX.Ultrawide.ini");
+    if (!NativeProfile::pathFor(module, g_iniPath)) return;
     Log("Mega Man Zero/ZX Legacy Collection ultrawide fix " FIX_VERSION ", " FIX_BUILD);
     ReadSettings();
 
@@ -71,9 +71,11 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
     {
-        char exe[MAX_PATH];
-        GetModuleFileNameA(nullptr, exe, MAX_PATH);
-        if (_stricmp(strrchr(exe, '\\') + 1, "MZZXLC.exe") != 0) return FALSE;
+        wchar_t exe[MAX_PATH];
+        DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        if (!length || length >= MAX_PATH) return FALSE;
+        const wchar_t* name = wcsrchr(exe, L'\\');
+        if (!name || _wcsicmp(name + 1, L"MZZXLC.exe") != 0) return FALSE;
         DisableThreadLibraryCalls(module);
         Install(module);
     }
