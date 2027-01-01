@@ -80,7 +80,7 @@ function setupGuide(item,files = [],group) {
   const alerts = guideWarnings(item.page,group);
   activeGuide = {item,info,files,group,alerts};
   const level = guideDifficulty(activeGuide);
-  $("guideLevel").textContent = level;
+  $("guideLevel").textContent = level === "Retired" ? "" : level;
   $("guideOpen").hidden = level === "Retired";
   showGuideWarnings($("guideAlert"),alerts);
   $("guideAlert").hidden = !alerts.length;

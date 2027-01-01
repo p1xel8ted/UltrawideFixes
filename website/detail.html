@@ -33,23 +33,37 @@
         <div id="packages">
           <a id="files" class="get-fix"><i data-i="download"></i>Download on Nexus Mods</a>
         </div>
-        <a id="release"><img src="assets/profiles/nexusmods.svg" width="24" alt="" />View on Nexus Mods<i data-i="external"></i></a>
         <div id="nexusLinks">
+          <a id="release"><img src="assets/profiles/nexusmods.svg" width="16" alt="" />Nexus Mods<i data-i="external"></i></a>
           <a id="images">Images <i data-i="external"></i></a>
           <a id="changes">Logs <i data-i="external"></i></a>
         </div>
 <!-- /mods -->
-        <button id="guideOpen" class="control" aria-haspopup="dialog" hidden><span>Installation guide</span><b id="guideLevel"></b></button>
-        <div id="guideAlert" hidden></div>
+        <section id="installation" aria-labelledby="installTitle">
+          <h2><span id="installTitle">Installation</span><b id="guideLevel"></b></h2>
+          <div id="guideAlert" hidden></div>
 <!-- mods -->
-        <div id="dependencies" hidden></div>
-        <details id="requiredBy" hidden>
-          <summary></summary>
-          <div></div>
-        </details>
+          <div id="dependencies" hidden></div>
 <!-- /mods -->
-        <button id="followGame" aria-pressed="false" hidden><i data-i="bell"></i><span>Follow updates</span></button>
-        <a id="reportIssue" target="_blank" rel="noopener noreferrer" hidden>Report an issue on GitHub<i data-i="external"></i></a>
+          <button id="guideOpen" class="control" aria-haspopup="dialog" hidden>Open installation guide</button>
+<!-- mods -->
+          <details id="versionChecks" hidden>
+            <summary>Check installed versions</summary>
+            <div></div>
+          </details>
+          <details id="requiredBy" hidden>
+            <summary></summary>
+            <div></div>
+          </details>
+<!-- /mods -->
+        </section>
+        <div id="releaseActions">
+          <button id="followGame" aria-pressed="false" hidden><i data-i="bell"></i><span>Follow updates</span></button>
+          <a id="reportIssue" target="_blank" rel="noopener noreferrer" hidden>
+            <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+            <span>Report an issue on GitHub</span><i data-i="external"></i>
+          </a>
+        </div>
         <details id="contents" open hidden>
           <summary>On this page<i data-i="down"></i></summary>
           <div id="sections"></div>

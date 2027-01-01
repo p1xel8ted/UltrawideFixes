@@ -156,13 +156,11 @@ nav a[aria-current] {
 #nexusLinks {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 24px;
-  color: var(--muted);
+  gap: 0 18px;
+  padding: 10px 0 16px;
 }
-#nexusLinks a {
-  min-height: 40px;
-}
+#nexusLinks #release { margin: 0 auto 0 0; }
+#nexusLinks i { width: 14px; height: 14px; }
 #savedRequirements {
   border-block:1px solid var(--edge);
   margin-bottom:28px;
@@ -187,9 +185,9 @@ nav a[aria-current] {
 #savedRequirements .installLast { margin-top:14px; }
 #savedRequirements .installLast a { display:block; width:fit-content; padding:4px 0; }
 :is(#savedRequirements,#dependencies) .bundled p { margin:2px 0; color:var(--muted); font-size:.92rem; }
-:is(#savedRequirements,#dependencies) label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; font-size:.9rem; color:var(--muted); }
-:is(#savedRequirements,#dependencies) input { width:8em; max-width:100%; font-size:1rem; padding:6px 8px; color:var(--fg); border:1px solid var(--edge); border-radius:6px; background:var(--raised); }
-:is(#savedRequirements,#dependencies) output { display:block; font-size:.92rem; }
+:is(#savedRequirements,#versionChecks) label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; font-size:.9rem; color:var(--muted); }
+:is(#savedRequirements,#versionChecks) input { width:8em; max-width:100%; font-size:1rem; padding:6px 8px; color:var(--fg); border:1px solid var(--edge); border-radius:6px; background:var(--raised); }
+:is(#savedRequirements,#versionChecks) output { display:block; font-size:.92rem; }
 .installWarning { color:#ffc98c; font-weight:500; margin:6px 0 12px; }
 .pref-contrast .installWarning { color:var(--fg); }
 :is(#savedRequirements,#dependencies) ul { margin:0; padding:0; list-style:none; }
@@ -201,31 +199,33 @@ nav a[aria-current] {
 #savedRequirements details div { border-left:2px solid var(--edge); padding:4px 12px; }
 #savedRequirements details a { color:var(--fg); }
 #savedRequirements details p { margin:2px 0 0; }
-#dependencies {
-  margin-top: 8px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--edge);
+#dependencies { margin-top: 18px; }
+#dependencies :is(li,.installLast) { padding-left: 36px; line-height: 1.375rem; }
+#dependencies li + li, #dependencies .installLast { margin-top: 16px; }
+#dependencies .installStep { background: #172932; font-size: .8125rem; z-index: 1; }
+#dependencies ul { position: relative; }
+#dependencies ul:has(.installStep)::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 10px;
+  bottom: -28px;
+  border-left: 1px solid var(--edge);
 }
-#requiredBy {
-  border-top: 1px solid var(--edge);
-  margin-top: 16px;
-  padding-top: 16px;
-}
-#dependencies:not([hidden]) + #requiredBy { border-top: 0; margin-top: 0; padding-top: 0; }
-#dependencies h2 {
-  font: 600 1rem DM, sans-serif;
-  letter-spacing: normal;
-  margin-bottom:16px;
+#dependencies a { color: var(--fg); font-weight: 500; }
+#dependencies a:hover { color: var(--sky); }
+#dependencies li > bdi:not(.installStep), #dependencies small {
+  color: var(--muted);
+  font-size: .8125rem;
+  display: block;
+  margin: 0;
 }
 #dependencies p:not(.installWarning) { font-size:.9rem; color:var(--muted); margin:4px 0; }
-#dependencies .installLast { margin-top:14px; }
-#dependencies label { gap:4px; margin:8px 0 4px; }
-#dependencies input { width:100%; }
-#dependencies input:focus-visible { outline-offset:1px; }
-#requiredBy summary {
-  cursor: pointer;
-  font-weight: 600;
-}
+#versionChecks label { gap:4px; margin:10px 0 4px; }
+#versionChecks input { width:100%; }
+#versionChecks input:focus-visible { outline-offset:1px; }
+#installation summary { cursor:pointer; color:var(--muted); font-size:.875rem; margin-top:16px; }
+#installation summary:hover { color:var(--sky); }
 #requiredBy div {
   max-height: 260px;
   overflow: auto;

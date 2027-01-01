@@ -187,6 +187,11 @@ function showSavedRequirements(matches, listings, filters) {
 
 function renderInstallPlan(content, groups, filters, listing) {
   content.replaceChildren();
+  const checks = listing && $("versionChecks");
+  if (checks) {
+    checks.hidden = true;
+    checks.querySelector("div").replaceChildren();
+  }
   const href = mod => pageURL({...filters, mod:key(mod)});
   function add(parent, tag, text = "") {
     const node = document.createElement(tag);
@@ -201,15 +206,20 @@ function renderInstallPlan(content, groups, filters, listing) {
     add(note,"bdi",name);
   }
   function checkVersion(item, req) {
+    if (checks) {
+      checks.hidden = false;
+      item = checks.querySelector("div");
+    }
     const label = add(item,"label");
-    add(label,"span","Installed version (optional)");
+    if (listing) add(label,"bdi",req.name + " ≥ " + req.minimum);
+    else add(label,"span","Installed version (optional)");
     const input = add(label,"input");
     input.type = "text";
     input.maxLength = 40;
     input.autocomplete = "off";
     input.placeholder = req.minimum;
     const result = add(item,"output");
-    result.id = "versionResult-" + content.querySelectorAll("output").length;
+    result.id = content.id + "-version-" + (checks || content).querySelectorAll("output").length;
     input.setAttribute("aria-describedby",result.id);
     const id = req.page || req.url || req.parents.keys().next().value.domain + "/" + req.name;
     input.value = enteredVersions.get(id) || "";
@@ -224,7 +234,7 @@ function renderInstallPlan(content, groups, filters, listing) {
   }
   for (const group of groups) {
     const section = add(content,"section");
-    if (listing) add(section,"h2","Installation order");
+    if (listing) $("installTitle").textContent = "Installation order";
     else {
       add(section,"h3",group.game).translate = false;
       showGuideWarnings(section,guideWarnings(null,group));

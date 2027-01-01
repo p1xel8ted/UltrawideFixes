@@ -1374,24 +1374,59 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
 #packages .package:hover {
   border-color: var(--sky);
 }
-#release {
-  min-height: 44px;
-  gap: 10px;
-  margin-top: 8px;
+#release, #nexusLinks a {
+  justify-content: start;
+  min-height: 32px;
+  gap: 5px;
+  color: var(--muted);
+  font-size: .875rem;
   font-weight: 500;
 }
-#reportIssue {
-  min-height: 42px;
+#release { margin: 10px 0 16px; }
+#release:hover, #nexusLinks a:hover, #releaseActions > :hover { color: var(--sky); }
+#installation {
+  padding: 20px 0;
+  border-top: 1px solid var(--edge);
+}
+#installation:not(:has(> :not(h2, [hidden]))),
+#releaseActions:not(:has(> :not([hidden]))) { display: none; }
+#installation h2 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  font: 600 1.0625rem DM, sans-serif;
+  letter-spacing: normal;
+  hyphens: auto;
+}
+#guideLevel { font-size: .8125rem; font-weight: 500; color: var(--muted); }
+#guideAlert { margin-top: 16px; }
+#guideOpen {
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 8px;
+  margin-top: 18px;
+  font-size: .875rem;
+  white-space: normal;
   color: var(--sky);
 }
-#reportIssue:hover {
-  text-decoration: underline;
+#releaseActions { padding: 10px 0; border-top: 1px solid var(--edge); }
+#releaseActions > :is(button,a) {
+  justify-content: start;
+  text-align: start;
+  min-height: 38px;
+  gap: 10px;
+  font-weight: 500;
 }
+#releaseActions :is(i,svg) { flex: none; color: var(--muted); width: 17px; height: 17px; }
+#reportIssue i { margin-left: auto; }
 #contents {
   border-top: 1px solid var(--edge);
-  margin-top: 16px;
-  padding-top: 16px;
+  padding-top: 12px;
 }
+#sections a { font-size: .875rem; }
 #contents summary {
   display: flex;
   justify-content: space-between;
@@ -2178,8 +2213,7 @@ html:not(:lang(en)) .intro h1:lang(ru), .intro h1:is(:lang(ko),:lang(zh),:lang(j
 .largeType .info time { white-space:normal; overflow-wrap:anywhere; }
 
 /* Installation guide */
-#guideOpen { width:100%; justify-content:space-between; flex-wrap:wrap; height:auto; min-height:44px; padding:9px 12px; text-align:left }
-#guideOpen b, .guideMeta span { color:var(--sky); font-size:.875rem }
+.guideMeta span { color:var(--sky); font-size:.875rem }
 #guide[open] { display:flex; flex-direction:column; overflow:hidden }
 #guide .detailhead, #guideActions { flex:none; border-bottom:1px solid var(--edge) }
 #guideBody { padding:20px 24px; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; line-height:1.55 }

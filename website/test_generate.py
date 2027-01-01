@@ -52,6 +52,12 @@ class DetailPageTests(unittest.TestCase):
                 self.assertTrue({"feedButton", "feed", "myUpdates", "feedFilter", "feedList", "feedRead"} <= set(ids))
                 self.assertTrue({"compat", "compatChoices", "compatEditor", "compatIssue"} <= set(ids))
                 self.assertTrue({"guideOpen", "guide", "guideCopy", "guideSteps", "guideHelp"} <= set(ids))
+                sidebar = ["packages", "release", "installation", "guideOpen", "releaseActions", "contents"]
+                if html == "mods.html":
+                    sidebar.insert(sidebar.index("guideOpen"), "dependencies")
+                    sidebar.insert(sidebar.index("releaseActions"), "versionChecks")
+                self.assertEqual([key for key in ids if key in sidebar], sidebar)
+                self.assertEqual("versionChecks" in ids, html == "mods.html")
                 self.assertLess(page.index('id="releaseTools"'), page.index('id="compat"'))
                 for name in ("requestPanel", "githubNotice"):
                     self.assertEqual(name in ids, html == "index.html")
