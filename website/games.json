@@ -38,7 +38,7 @@
   {"name": "Drunken Goddess Reflux", "tag": "DrunkenGoddessReflux", "engine": "Unreal Engine", "loader": "ASI", "steam": 4150720, "cover": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4150720/7d4ab50bd6073a912094cb2b17d0617415e002d3/header.jpg", "packages": [887804339]},
   {"name": "Elderand", "tag": "Elderand", "engine": "Unity", "loader": "BepInEx 5", "steam": 1413660, "hero": true, "packages": [160631913, 877734759]},
   {"name": "Everafter Falls", "tag": "EverafterFalls", "engine": "Unity", "loader": "BepInEx 5", "steam": 1416960, "packages": [175758818, 877730536, 877730726]},
-  {"name": "F.I.S.T.: Forged In Shadow Torch", "tag": "FIST", "engine": "Unreal Engine", "loader": "ASI", "steam": 1330470, "hero": true, "packages": [968321301]},
+  {"name": "F.I.S.T.: Forged In Shadow Torch", "tag": "FIST", "engine": "Unreal Engine", "loader": "ASI", "steam": 1330470, "hero": true, "packages": [981305053]},
   {"name": "FANTASIAN Neo Dimension", "tag": "FANTASIANNeoDimension", "engine": "Unity", "loader": "BepInEx 6", "steam": 2844850, "packages": [834098400]},
   {"name": "Farlands", "tag": "Farlands", "engine": "Unity", "loader": "BepInEx 5", "steam": 2252680, "packages": [877289180]},
   {"name": "FlipWitch - Forbidden Sex Hex", "tag": "FlipWitch", "engine": "Unity", "loader": "BepInEx 5", "steam": 1748620, "packages": [164083077, 877735793]},
