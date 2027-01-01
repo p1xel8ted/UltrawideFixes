@@ -328,6 +328,27 @@ def write_changed(path, text):
         print("Updated", path.name)
 
 
+def render_detail(page, kind):
+    template = (HERE / "detail.html").read_text(encoding="utf-8")
+    template = re.sub(
+        r"<!-- (fixes|mods) -->\n(.*?)<!-- /\1 -->\n",
+        lambda match: match[2] if match[1] == kind else "",
+        template, flags=re.S,
+    )
+    return page.replace("    <!-- detail page -->\n", template)
+
+
+def build_details(output):
+    # Both homepage loaders adopt the page body and load a single classic script.
+    # Include the shared code at build time so local previews work over file: too.
+    shared = (HERE / "detail.js").read_text(encoding="utf-8")
+    for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
+        page = (output / html).read_text(encoding="utf-8")
+        code = (output / script).read_text(encoding="utf-8")
+        write_changed(output / html, render_detail(page, kind))
+        write_changed(output / script, shared + "\n" + code)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -371,6 +392,7 @@ def main():
         if not (output / "games.js").is_file() or output.resolve() == (HERE / "public").resolve():
             raise ValueError("Use a dedicated empty output directory")
     shutil.copytree(HERE / "public", output, dirs_exist_ok=True)
+    build_details(output)
     write_game_pages(output, games, rows)
     write_badges(output, library)
     index = output / "index.html"

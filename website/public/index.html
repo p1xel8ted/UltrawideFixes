@@ -236,35 +236,7 @@
         </template>
       </main>
     </div>
-    <main id="detail" class="wrap" aria-labelledby="title" hidden>
-      <div class="game-tools">
-        <a id="return" href="#" target="_self"><i data-i="left"></i><span>Library</span></a>
-        <button id="saveFix" class="mark" aria-label="Save game"><i data-i="bookmark"></i></button>
-        <button id="share" class="control"><i data-i="link"></i><span aria-live="polite">Copy link</span></button>
-        <input id="shareURL" aria-label="Game link" readonly hidden />
-      </div>
-      <div class="game-heading">
-        <h1 id="title" tabindex="-1"></h1>
-        <p id="meta"></p>
-        <div id="reactionPanel" hidden>
-          <div id="siteTotals" role="group" aria-label="Reactions" aria-live="polite"></div>
-          <small id="githubNotice" hidden></small>
-        </div>
-      </div>
-      <aside id="releaseTools" aria-label="Game fix">
-        <div id="packages"></div>
-        <a id="release" rel="noopener noreferrer"><i data-i="github"></i>View on GitHub<i data-i="external"></i></a>
-        <button id="followGame" aria-pressed="false" hidden><i data-i="bell"></i><span>Follow updates</span></button>
-        <details id="contents" open hidden>
-          <summary>On this page<i data-i="down"></i></summary>
-          <div id="sections"></div>
-        </details>
-      </aside>
-      <div class="release-copy">
-        <p id="notice" role="status"></p>
-        <div id="notes" class="markdown-body"></div>
-      </div>
-    </main>
+    <!-- detail page -->
     <footer class="wrap">
       <span>The Ultra-Wide Collection by p1xel8ted</span>
       <a href="https://github.com/p1xel8ted/UltrawideFixes/issues">Report an issue</a>
@@ -397,20 +369,6 @@
       </div>
       <div id="voteWidget"></div>
       <p id="voteError" role="alert"></p>
-    </dialog>
-    <dialog id="viewer" aria-label="Screenshot viewer">
-      <div class="detailhead">
-        <a id="original" rel="noopener noreferrer">Open full size <i data-i="external"></i></a>
-        <button autofocus aria-label="Close" id="close"><i data-i="x"></i></button>
-      </div>
-      <div id="gallery">
-        <img alt="" id="shot" />
-        <button id="before" aria-label="Previous screenshot">
-          <i data-i="left"></i>
-        </button>
-        <button id="after" aria-label="Next screenshot"><i data-i="right"></i></button>
-        <small id="position" aria-live="polite"></small>
-      </div>
     </dialog>
   </body>
 </html>

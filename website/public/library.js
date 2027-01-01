@@ -1,38 +1,13 @@
-const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const returning = params.has("state") && (params.has("code") || params.has("error"));
 // Keep temporary authorization parameters out of game links and browser history.
 if (returning) history.replaceState(null, "", location.pathname + location.hash);
 let profile;
-const paths = {
-  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
-  link: "M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2m2 7a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2",
-  bookmark: "M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4Z",
-  thumb: "M7 10H3v11h4zm0 0 5-8a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2.5l-2 8A2 2 0 0 1 17 21H7",
-  heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1A5.5 5.5 0 1 0 3.2 12L12 21l8.8-9a5.5 5.5 0 0 0 0-7.4Z",
-  github:
-    "M9 22v-3c-3 .9-4 .1-5-2m11 5v-3.5c0-1-.3-1.6-.9-2.2 3.3-.4 6.9-1.6 6.9-7 0-1.3-.5-2.5-1.4-3.4.2-1.1.2-2.4-.3-3.6-1.2-.2-2.8.5-4 1.3a13 13 0 0 0-6.6 0c-1.2-.8-2.8-1.5-4-1.3-.5 1.2-.5 2.5-.3 3.6A5 5 0 0 0 3 9.3c0 5.4 3.6 6.6 6.9 7-.6.6-.9 1.2-.9 2.2V22",
-  search: "M18 10.5A7.5 7.5 0 1 1 3 10.5a7.5 7.5 0 1 1 15 0ZM16 16l5 5",
-  sort: "M3 7l4-4 4 4M7 3v18M13 17l4 4 4-4M17 21V3",
-  list: "M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12",
-  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-  x: "M6 6l12 12M6 18 18 6",
-  left: "M15 6l-6 6 6 6",
-  right: "M9 6l6 6-6 6",
-  down: "M6 9l6 6 6-6",
-  download: "M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4",
-  external: "M14 3h7v7m0-7L10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
-};
-
 const catalog = $("cards");
 const query = $("query");
-const detail = $("detail");
-const notes = $("notes");
-const viewer = $("viewer");
 const homeTitle = document.title;
 const bookmarkKey = "uwf-bookmarks";
 const heroKey = "uwf-last-hero";
-const fallback = "assets/landscape.svg";
 const downloads = (game) => (game.approximate ? "≈" : "") + game.downloads.toLocaleString("en-US");
 const dateFormat = new Intl.DateTimeFormat("en-GB", { year: "numeric", month: "short", day: "numeric" });
 const normalize = (value) =>
@@ -49,25 +24,6 @@ let loading;
 let lastHero;
 let current;
 let browse;
-let shots = [];
-let position = 0;
-
-// Prepare icons once before cloning the templates.
-for (const root of [document, $("card").content, $("requestRow").content]) {
-  for (const icon of root.querySelectorAll("[data-i]")) {
-    const key = icon.dataset.i;
-    const size = { search: 22, download: 15, external: 15 }[key] || 18;
-    icon.innerHTML =
-      '<svg aria-hidden="true" width="' +
-      size +
-      '" height="' +
-      size +
-      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="' +
-      paths[key] +
-      '"/></svg>';
-  }
-}
-
 try {
   lastHero = localStorage.getItem(heroKey);
   const names = JSON.parse(localStorage.getItem(bookmarkKey) || "[]");
@@ -76,16 +32,6 @@ try {
   }
 } catch {
   // Bookmarks remain available during this visit if storage is disabled.
-}
-
-function artwork(img, url, onFailure) {
-  img.onerror = () => {
-    img.onerror = null;
-    img.src = fallback;
-    img.alt = "";
-    onFailure?.();
-  };
-  img.src = url || fallback;
 }
 
 const featured = games.filter((game) => game.hero && !game.retired);
@@ -102,7 +48,7 @@ function hero(step) {
   if (!featured.length) return;
   slide = (slide + step + featured.length) % featured.length;
   const game = featured[slide];
-  artwork($("back"), game.hero);
+  setImage($("back"), game.hero);
   try {
     localStorage.setItem(heroKey, game.hero);
   } catch {
@@ -181,7 +127,7 @@ function card(game) {
   const button = article.querySelector(".game");
   const time = article.querySelector("time");
   const date = dateFormat.format(new Date(game.updated));
-  artwork(article.querySelector("img"), game.cover);
+  setImage(article.querySelector("img"), game.cover);
   button.title = game.name;
   linkGame(button, game);
   article.querySelector(".name").textContent = game.name;
@@ -364,10 +310,6 @@ function refreshSaved() {
 // The account homepage uses a project-relative <base>. Navigation stays at the visible address.
 function gameURL(game) {
   return new URL("#game/" + game.page, location.href).href;
-}
-
-function ordinaryClick(event) {
-  return !event.button && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
 }
 
 function linkGame(link, game) {
@@ -649,67 +591,6 @@ async function showReactions(game, github) {
   row.append(message);
 }
 
-function jump(section) {
-  const heading = section && $("release-" + section);
-  if (heading && notes.contains(heading)) {
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
-    heading.scrollIntoView();
-  } else {
-    window.scrollTo(0, 0);
-    $("title").focus({ preventScroll: true });
-  }
-}
-
-function sectionLinks(game) {
-  // Real URLs allow copying a section or opening it in a new tab. Jumping within
-  // the notes should still leave the library one press of Back away.
-  function target(link, id) {
-    const section = id.slice("release-".length);
-    link.href = gameURL(game) + "/" + encodeURIComponent(section);
-    link.target = "_self";
-    link.onclick = (event) => {
-      if (!ordinaryClick(event)) return;
-      event.preventDefault();
-      history.replaceState(null, "", link.href);
-      jump(section);
-    };
-  }
-  for (const link of notes.querySelectorAll('a[href^="#release-"]')) target(link, link.getAttribute("href").slice(1));
-  for (const heading of notes.querySelectorAll("h1, h2")) {
-    const link = document.createElement("a");
-    link.textContent = heading.textContent;
-    target(link, heading.id);
-    $("sections").append(link);
-  }
-  $("contents").open = !matchMedia("(max-width: 800px)").matches;
-  $("contents").hidden = !$("sections").childElementCount;
-}
-
-function setupScreenshots() {
-  shots = [...notes.querySelectorAll("img.release-shot")];
-  shots.forEach((image, index) => {
-    let link = image.closest("a");
-    if (link && link.href !== image.src) return;
-    if (!link) {
-      link = document.createElement("a");
-      image.replaceWith(link);
-      link.href = image.src;
-      link.append(image);
-    }
-    link.setAttribute("aria-label", "Enlarge screenshot " + (index + 1));
-    link.setAttribute("aria-haspopup", "dialog");
-    link.onclick = (event) => {
-      if (!ordinaryClick(event)) return;
-      event.preventDefault();
-      position = index;
-      show(0);
-      viewer.showModal();
-    };
-  });
-}
-
-let shareTimer;
 async function openGame(game) {
   // A pasted URL can change games without reloading this tab.
   if (browse && browse.game !== game) browse = null;
@@ -726,9 +607,8 @@ async function openGame(game) {
   $("title").textContent = game?.name || "Game not found";
   document.title = $("title").textContent + " · The Ultra-Wide Collection";
   for (const id of ["all", "saved", "requests"]) pressed($(id), id === "all");
-  clearTimeout(shareTimer);
-  $("share").querySelector("span").textContent = "Copy link";
-  $("shareURL").hidden = $("contents").hidden = true;
+  setShareLink(game ? gameURL(game) : "");
+  $("contents").hidden = true;
   $("reactionPanel").hidden = true;
   $("followGame").hidden = true;
   $("share").hidden = $("saveFix").hidden = $("releaseTools").hidden = !game;
@@ -761,65 +641,15 @@ async function openGame(game) {
   $("notice").textContent = release.retired || (release.notes ? "" : "No release notes yet.");
   // Only the allowlisted markup emitted by release_html.py enters this container.
   notes.innerHTML = release.notes;
-  sectionLinks(game);
-  setupScreenshots();
+  sectionLinks((section) => gameURL(game) + "/" + section);
+  setupScreenshots(notes.querySelectorAll("img.release-shot"));
   const section = location.hash.split("/")[2];
   if (section) jump(decodeSection(section));
 }
 
-function decodeSection(value) {
-  try {
-    return decodeURIComponent(value || "");
-  } catch {
-    return "";
-  }
-}
-
-$("share").onclick = async () => {
-  const game = current;
-  const url = gameURL(game);
-  try {
-    await navigator.clipboard.writeText(url);
-    if (current !== game) return;
-    const label = $("share").querySelector("span");
-    label.textContent = "Copied!";
-    clearTimeout(shareTimer);
-    shareTimer = setTimeout(() => label.textContent = "Copy link", 2000);
-  } catch {
-    if (current !== game) return;
-    const field = $("shareURL");
-    field.hidden = false;
-    field.value = url;
-    field.select();
-  }
-};
-
-function show(step) {
-  const n = shots.length;
-  position = (position + step + n) % n;
-  const image = shots[position];
-  $("shot").alt = image.alt || current.name + " screenshot " + (position + 1);
-  $("original").href = image.src;
-  $("position").textContent = position + 1 + " / " + n;
-  $("position").hidden = $("before").hidden = $("after").hidden = n < 2;
-  artwork($("shot"), image.src, () => {
-    $("position").hidden = false;
-    $("position").textContent = "Screenshot unavailable";
-  });
-}
-
-$("before").onclick = () => show(-1);
-$("after").onclick = () => show(1);
-$("close").onclick = () => viewer.close();
-viewer.onclick = (event) => {
-  if (event.target === viewer) viewer.close();
-};
 document.onkeydown = (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (viewer.open) {
-    if (event.key === "ArrowLeft") show(-1);
-    if (event.key === "ArrowRight") show(1);
-  } else if (detail.hidden && !document.querySelector("dialog[open]") && event.key === "/" && event.target !== query) {
+  if (detail.hidden && !document.querySelector("dialog[open]") && event.key === "/" && event.target !== query) {
     event.preventDefault();
     query.focus();
   }

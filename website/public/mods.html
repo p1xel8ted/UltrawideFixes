@@ -32,8 +32,8 @@
         </div>
       </div>
     </header>
-    <main>
-      <p id="notice" class="wrap" role="status">Loading mods…</p>
+    <main id="modLibrary">
+      <p id="libraryNotice" class="wrap" role="status">Loading mods…</p>
       <div id="browse" hidden>
         <section class="hero">
           <img id="banner" class="back" alt="" fetchpriority="high" />
@@ -72,36 +72,6 @@
           </div>
         </div>
       </div>
-      <section id="mod" class="wrap" hidden>
-        <a id="return">← Back to mods</a>
-        <div id="overview">
-          <a id="gallery" target="_blank" rel="noopener noreferrer" aria-label="Open full-size image in a new tab"><img id="picture" alt="" /></a>
-          <div>
-            <a id="category"></a>
-            <h1 id="title"></h1>
-            <div class="info"><span id="version"></span><time id="date"></time></div>
-            <p id="summary"></p>
-            <div id="dependencies" hidden>
-              <h2>Requirements</h2>
-              <ul></ul>
-            </div>
-            <div id="actions">
-              <a id="files"><img src="assets/profiles/nexusmods.svg" width="28" alt="" /> Download on Nexus Mods</a>
-              <a id="readMore" hidden>Full description ↓</a>
-              <a id="description">Nexus page</a>
-              <a id="images">Images</a>
-              <a id="changes">Nexus logs</a>
-            </div>
-          </div>
-        </div>
-        <div id="reading" tabindex="-1" hidden>
-          <details id="sections" hidden>
-            <summary>On this page</summary>
-            <ul></ul>
-          </details>
-          <article class="markdown-body" id="bodyText" aria-label="Mod description"></article>
-        </div>
-      </section>
       <template id="card">
         <a class="game">
           <img loading="lazy" alt="" />
@@ -116,6 +86,7 @@
         </a>
       </template>
     </main>
+    <!-- detail page -->
     <footer class="wrap">
       <span>Game Mods by p1xel8ted</span>
       <a href="https://www.nexusmods.com/profile/p1xel8ted/mods">My Nexus Mods profile ↗</a>

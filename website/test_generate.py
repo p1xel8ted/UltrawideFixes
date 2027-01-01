@@ -2,6 +2,8 @@ from importlib.util import find_spec
 from io import BytesIO
 import json
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +11,27 @@ from unittest.mock import patch
 
 import generate
 from readme import END, START
+
+
+class DetailPageTests(unittest.TestCase):
+    def test_shared_layout_and_scripts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            shared = (generate.HERE / "detail.js").read_text(encoding="utf-8")
+            for name in ("index.html", "mods.html", "library.js", "mods.js"):
+                shutil.copyfile(generate.HERE / "public" / name, output / name)
+            generate.build_details(output)
+            for html, script in (("index.html", "library.js"), ("mods.html", "mods.js")):
+                page = (output / html).read_text(encoding="utf-8")
+                ids = re.findall(r'\bid="([^"]+)"', page)
+                self.assertEqual(len(ids), len(set(ids)), html)
+                self.assertTrue({"detail", "releaseTools", "share", "viewer", "sections", "notes"} <= set(ids))
+                self.assertNotIn("<!-- detail page -->", page)
+                for name in ("saveFix", "reactionPanel", "followGame"):
+                    self.assertEqual(name in ids, html == "index.html")
+                for name in ("summary", "dependencies", "cover", "files"):
+                    self.assertEqual(name in ids, html == "mods.html")
+                self.assertTrue((output / script).read_text(encoding="utf-8").startswith(shared))
 
 
 def game(**changes):

@@ -56,6 +56,14 @@ Links open in a new tab or window by default. Keep `target="_blank"` on
 the `<base>` element in both pages because the homepage loads only the body
 of the collection. Use `target="_self"` for jumps within the page, like Back to top.
 
+### Shared detail pages
+
+Edit `detail.html` for the shared page layout. The build keeps the blocks marked
+`fixes` or `mods` only on their respective pages. The common styles are in
+`public/styles.css`. The build prepends `detail.js` to both `library.js` and
+`mods.js` so the two homepage loaders use the same section navigation, copy
+button and screenshot viewer. Preview the built pages in `_site`.
+
 ### Game Mods
 
 The homepage's Game Mods menu links to [the mod library](https://www.p1xel8ted.dev/mods/).

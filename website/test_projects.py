@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import projects
+from generate import render_detail
 
 
 def repo(name, description=None, visibility="PUBLIC"):
@@ -66,7 +67,7 @@ class ProjectTests(unittest.TestCase):
                 elif tag == "a":
                     links.append(dict(attrs))
 
-        LinkParser().feed(projects.render_projects(page, [repo("other/New-Project")]))
+        LinkParser().feed(projects.render_projects(render_detail(page, "fixes"), [repo("other/New-Project")]))
         self.assertEqual(targets, ["_blank"])
         self.assertTrue(any(link.get("id") == "release" for link in links))
         self.assertTrue(any(link.get("href") == "#top" for link in links))
