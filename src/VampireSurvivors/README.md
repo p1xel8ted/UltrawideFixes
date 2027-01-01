@@ -10,9 +10,12 @@ Place these files beside `VampireSurvivors.exe`.
 
 - `VampireSurvivors.Ultrawide.asi` from `bin`
 - `VampireSurvivors.Ultrawide.ini`
-- Ultimate ASI Loader x64 as `winmm.dll` if a compatible loader is not already installed
+- Ultimate ASI Loader 9.7.4 x64 as `winmm.dll`. Do not use 10.1.4, BepInEx freezes or never starts beside it
+- `winmm.ini`, which loads the fix early so BepInEx and MelonLoader can start as well
 
-If the BepInEx version was installed, delete `winhttp.dll`. BepInEx 6.0.0-be.793, which came with it, crashes game version 1.17.129 at startup even with no plugins. BepInEx also does not start while Ultimate ASI Loader is installed as `winmm.dll`, so other BepInEx mods will not load beside this fix.
+Tested beside BepInEx 6.0.0-be.794 and MelonLoader 0.7.5. Older ones crash game version 1.17.129 at startup by themselves (BepInEx be.792 and be.793 and MelonLoader 0.7.3 were tried). The fix keeps BepInEx builds before 794 from starting and says so in its log.
+
+If the BepInEx version of this fix was installed, delete `Vampire Survivors Ultra-Wide (BepInEx).dll` from `BepInEx\plugins`. Update BepInEx if other mods need it, otherwise delete `winhttp.dll`.
 
 ## Behaviour
 

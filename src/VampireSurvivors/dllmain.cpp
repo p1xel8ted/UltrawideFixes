@@ -1451,6 +1451,43 @@ static void CALLBACK OnDllLoaded(ULONG reason, const DllLoaded* data, void*)
     }
 }
 
+// The build number out of "6.0.0-be.794+54792c7", or 0 when there is none.
+static int BepInExBuild()
+{
+    char path[MAX_PATH];
+    GetModuleFileNameA(nullptr, path, MAX_PATH);
+    strcpy_s(strrchr(path, '\\') + 1, 40, "BepInEx\\core\\BepInEx.Core.dll");
+    BYTE info[8192];
+    char* product = nullptr;
+    UINT size = 0;
+    if (!GetFileVersionInfoA(path, 0, sizeof(info), info) || !VerQueryValueA(info, "\\StringFileInfo\\000004b0\\ProductVersion", (void**)&product, &size)) return 0;
+    const char* build = strstr(product, "-be.");
+    return build != nullptr ? atoi(build + 4) : 0;
+}
+
+// BepInEx before build 794 crashes the game on Unity 6000.3, and build 793 came with the old BepInEx version of this fix.
+// It starts after this fix and looks at DOORSTOP_DISABLE first.
+static void CheckBepInEx()
+{
+    int build = BepInExBuild();
+    if (build == 0) return;
+
+    char exe[MAX_PATH];
+    GetModuleFileNameA(nullptr, exe, MAX_PATH);
+    BYTE info[4096];
+    VS_FIXEDFILEINFO* unity = nullptr;
+    UINT size = 0;
+    bool known = GetFileVersionInfoA(exe, 0, sizeof(info), info) && VerQueryValueA(info, "\\", (void**)&unity, &size);
+    if (build >= 794 || !known || unity->dwFileVersionMS < MAKELONG(3, 6000))
+    {
+        Log("BepInEx build %d is in the game folder and was left alone.", build);
+        return;
+    }
+
+    SetEnvironmentVariableA("DOORSTOP_DISABLE", "TRUE");
+    Log("BepInEx build %d is in the game folder. It crashes this version of the game, so it was kept from starting. Build 794 or newer works.", build);
+}
+
 static void Install(HMODULE self)
 {
     if (!StartLog(self)) return;
@@ -1458,6 +1495,7 @@ static void Install(HMODULE self)
     Log("Vampire Survivors Ultrawide 0.2.8 " __DATE__ " " __TIME__);
     GetModuleFileNameA(self, g_iniPath, MAX_PATH);
     strcpy_s(strrchr(g_iniPath, '\\') + 1, 40, "VampireSurvivors.Ultrawide.ini");
+    CheckBepInEx();
 
     MH_STATUS status = MH_Initialize();
     if (status != MH_OK)
