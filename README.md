@@ -4,6 +4,16 @@
 
 **[Browse all games and screenshots](https://www.p1xel8ted.dev/)** · [Screenshot gallery](GALLERY.md) · [Report an issue](https://github.com/p1xel8ted/UltrawideFixes/issues) · [Support on Ko-fi](https://ko-fi.com/F2F2DI3WA)
 
+## About me and AI-assisted development
+
+I’m a largely self-taught developer who started tinkering with Pascal and Delphi many moons ago. These days, C# is my language of choice.
+
+My public modding journey began with Graveyard Keeper back in 2022, before the widespread adoption of generative AI, and has since grown to encompass dozens of projects across a wide range of games, the largest of which is The Ultra-Wide Collection.
+
+I now take full advantage of AI tools for reverse engineering, code development, debugging and maintenance across an ever-growing collection of mods published on GitHub, Nexus Mods and other platforms.
+
+---
+
 Select a game below for its ultrawide fix, installation instructions and downloads.
 
 <!-- The game index comes from website/games.json. Keep manual edits outside the game markers. -->

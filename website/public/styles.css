@@ -691,30 +691,39 @@ article .mark {
 #projects li:first-child a {
   padding-top: 0;
 }
-#projects small {
+#projects small,
+#aboutText p {
   display: block;
   font: 400 14px/20px DM, sans-serif;
   color: var(--muted);
   margin-top: 4px;
   text-wrap: pretty;
 }
-.all-projects {
+.sidebar-link {
   justify-content: start;
   padding-block: 12px;
   color: var(--sky);
   font: 500 14px/20px DM, sans-serif;
 }
-.all-projects:hover {
+.sidebar-link:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-#pinnedProjects:has(li) + #profiles {
+#pinnedProjects:has(li) + #profiles,
+#about {
   margin-top: 16px;
   border-top: 1px solid var(--edge);
   padding-top: 20px;
 }
-#profiles h2 {
+#profiles h2,
+#about h2 {
   padding-bottom: 12px;
+}
+#aboutText p + p {
+  margin-top: 12px;
+}
+#aboutText a {
+  margin-top: 8px;
 }
 #profileLinks a {
   justify-content: flex-start;
@@ -1415,7 +1424,7 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
     font-size: 23px;
   }
 }
-/* On smaller screens the two sidebar sections collapse independently. */
+/* On smaller screens the sidebar sections collapse independently. */
 @media (min-width: 1151px) {
   .library-layout {
     display: grid;
@@ -1498,7 +1507,8 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   #projects {
     border-bottom: 1px solid var(--edge);
   }
-  #pinnedProjects:has(li) + #profiles {
+  #pinnedProjects:has(li) + #profiles,
+  #about {
     margin: 0;
     padding: 0;
   }
@@ -1523,7 +1533,7 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   #projects li:first-child a {
     padding-top: 12px;
   }
-  .all-projects {
+  .sidebar-link {
     padding-bottom: 20px;
   }
   .wrap {
