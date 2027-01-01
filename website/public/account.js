@@ -78,7 +78,8 @@ document.addEventListener("click", async (event) => {
 });
 
 export async function signIn() {
-  const back = location.pathname === "/mods/" ? "/mods/" + location.search + location.hash : location.hash;
+  const back = document.documentElement.dataset.project ? location.pathname + location.hash :
+    location.pathname === "/mods/" ? "/mods/" + location.search + location.hash : location.hash;
   await (await import("./github-login.js")).signIn(client, back);
 }
 
@@ -91,7 +92,8 @@ async function restore(params) {
     }
     if (pending.back?.startsWith("#")) history.replaceState(null, "", location.origin + "/" + pending.back);
     // Only resume recognised local pages after checking state.
-    const resume = /^\/mods\/(?:[?#]|$)/.test(pending.back) ||
+    const resume = /^\/(?:mods\/[a-z0-9-]+|fixes)\/[a-z0-9-]+\/(?:#.*)?$/.test(pending.back) ||
+      /^\/mods\/(?:[?#]|$)/.test(pending.back) ||
       /^\/(?:games\/[A-Za-z0-9_-]+|UltrawideFixes\/whats-new)\/$/.test(pending.back);
     try {
       if (!params.get("code")) throw new Error("Sign-in cancelled. You’re browsing as a guest.");

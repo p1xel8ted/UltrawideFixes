@@ -2,6 +2,8 @@ const query = $("search");
 const game = $("game");
 const order = $("order");
 const params = new URLSearchParams(location.search);
+const projectPage = document.documentElement.dataset.project;
+if (projectPage?.startsWith("mod:")) params.set("mod",projectPage.slice(4));
 const requestedGame = params.get("game");
 const onlySaved = params.get("saved") === "1";
 const bookmarkKey = "uwf-mod-bookmarks";
@@ -19,7 +21,7 @@ const compare = {
 };
 
 function pageURL(filters) {
-  const url = new URL(location.pathname, location.origin);
+  const url = new URL(projectPage ? "/mods/" : location.pathname, location.origin);
   for (const [name, value] of Object.entries(filters)) {
     if (value) url.searchParams.set(name, value);
   }
@@ -439,7 +441,7 @@ function show(mod, mods) {
   detail.hidden = false;
   setBookmark($("saveFix"), mod);
   profile?.followControl(mod);
-  setShareLink(pageURL({ mod: key(mod) }).href);
+  setShareLink(new URL(window.projectLinks?.[mod.page] || pageURL({mod:key(mod)}), location.origin).href);
   issueLink(mod.page, mod.name.includes(mod.game) ? mod.name : mod.game + " · " + mod.name);
   $("return").querySelector("span").textContent = onlySaved ? "Saved mods" : "Back to mods";
   const hasFilter = mods.some((m) => m.domain === requestedGame && (onlySaved || !m.ultrawidePage));

@@ -152,7 +152,7 @@ export async function connect(games, normalize, all, redraw) {
       matches.append(heading);
       for (const item of items.slice(0,4)) {
         const link = document.createElement("a");
-        link.href = new URL(href(item),location.href).href;
+        link.href = new URL(href(item),document.documentElement.dataset.project ? location.origin : location.href).href;
         link.target = "_self";
         link.textContent = item.name;
         link.onclick = event => {

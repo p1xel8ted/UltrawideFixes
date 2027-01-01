@@ -1,4 +1,5 @@
 const params = new URLSearchParams(location.search);
+const projectPage = document.documentElement.dataset.project;
 const returning = params.has("state") && (params.has("code") || params.has("error"));
 // Keep temporary authorization parameters out of game links and browser history.
 if (returning) history.replaceState(null, "", location.pathname + location.hash);
@@ -234,7 +235,8 @@ function mode() {
   if (!ready) return;
   if ($("guide").open) $("guide").close();
   if (viewer.open) viewer.close();
-  const route = /^#game\/([^/]*)(?:\/(.*))?$/.exec(location.hash);
+  const route = /^#game\/([^/]*)(?:\/(.*))?$/.exec(location.hash) ||
+    (projectPage && [null,projectPage,location.hash.startsWith("#release-") ? location.hash.slice(9) : ""]);
   if (route) {
     const game = games.find(g => g.page === route[1]);
     if (!detail.hidden && current === game && game) {
@@ -303,6 +305,7 @@ $("restore").onclick = () => {
 };
 for (const id of ["all", "saved", "requests"]) {
   $(id).onclick = () => {
+    if (projectPage) return location.assign(id === "all" ? "/" : "/#"+id);
     if (view === id && detail.hidden) mode();
     else location.hash = id === "all" ? "" : id;
   };
@@ -398,7 +401,7 @@ async function openGame(game) {
   current = game;
   detail.hidden = false;
   $("newRequest").hidden = true;
-  $("return").href = browse?.href || location.href.split("#")[0];
+  $("return").href = projectPage ? "/" : browse?.href || location.href.split("#")[0];
   $("return").querySelector("span").textContent = browse ? ({ all: "Library", saved: "Saved", requests: "Requests" })[view] : "Library";
   $("return").onclick = (event) => {
     if (!browse || !ordinaryClick(event)) return;
@@ -408,7 +411,7 @@ async function openGame(game) {
   $("title").textContent = game?.name || "Game not found";
   document.title = $("title").textContent + " · The Ultra-Wide Collection";
   for (const id of ["all", "saved", "requests"]) pressed($(id), id === "all");
-  setShareLink(game ? gameURL(game) : "");
+  setShareLink(game ? new URL(window.projectLinks?.[game.page] || gameURL(game),location.origin).href : "");
   issueLink(game?.page, game?.name);
   $("contents").hidden = true;
   $("reactionPanel").hidden = true;
@@ -446,9 +449,9 @@ async function openGame(game) {
   notes.innerHTML = release.notes;
   rememberProject(game.page);
   if (!release.retired) setupGuide(game,release.files);
-  sectionLinks((section) => gameURL(game) + "/" + section);
+  sectionLinks((section) => projectPage ? location.pathname+"#release-"+section : gameURL(game) + "/" + section);
   setupScreenshots(notes.querySelectorAll("img.release-shot"));
-  const section = location.hash.split("/")[2];
+  const section = projectPage && location.hash.startsWith("#release-") ? location.hash.slice(9) : location.hash.split("/")[2];
   if (section) jump(decodeSection(section));
 }
 
