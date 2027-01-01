@@ -32,7 +32,6 @@ HELP = {
             "Only affects gameplay, up to 175 degrees. Cutscenes and photo mode keep their own framing.",
             "Right Ctrl+Plus / Minus, Right Ctrl+Numpad 0 to reset"
         ),
-        "skipintro": startup("the opening movie", "Movies during levels still play."),
     },
     "LiveALive": {
         "hudaspect": hud("Affects the field icons and battle panels.", "Ctrl+U"),

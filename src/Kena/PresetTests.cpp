@@ -67,6 +67,22 @@ int main()
         return 1;
     }
     strcpy_s(g_logPath, "presets.log");
+    Check(LensSettings() == 3 && GetPrivateProfileIntA("General", "EnableConsole", 0, ini) == 1, "shipped Unreal defaults");
+    for (int mask = 0; mask < 4; ++mask)
+    {
+        WritePrivateProfileStringA("Post-Processing", "DisableChromaticAberration", mask & 1 ? nullptr : "0", ini);
+        WritePrivateProfileStringA("Post-Processing", "DisableVignette", mask & 2 ? nullptr : "0", ini);
+        Check(LensSettings() == mask, "missing and saved lens values");
+        alignas(float) BYTE view[Vignette + 8]{};
+        float& fringe = *reinterpret_cast<float*>(view + Fringe);
+        float& vignette = *reinterpret_cast<float*>(view + Vignette);
+        fringe = 0.15f;
+        vignette = 0.5f;
+        view[Vignette + 4] = 123;
+        ApplyLens(view, mask);
+        Check(fringe == (mask & 1 ? 0 : 0.15f) && vignette == (mask & 2 ? 0 : 0.5f) &&
+            view[Vignette + 4] == 123, "independent lens settings");
+    }
     project = [](BYTE*, BYTE, void*, BYTE*) {};
     Name.at = reinterpret_cast<BYTE*>(SlotName);
     Anchors.at = reinterpret_cast<BYTE*>(SetAnchors);

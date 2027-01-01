@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <cwchar>
 #include <cmath>
+#include <intrin.h>
 #include <initializer_list>
 #include "../MVCI/minhook/include/MinHook.h"
 #include "../Native/NativeFix.h"
@@ -23,7 +24,10 @@ static Target Movies = { "startup movie setup", "48 8B C4 55 57 41 54 41 56 41 5
 static Target MovieList = { "startup movie list", "4C 8D 05 ? ? ? ? 48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 44 39 7D ? 0F 85", false, nullptr, 0, L"StartupMovies", 3 };
 static Target Mode = { "window mode setting", "39 91 ? ? ? ? 74 ? 85 D2 74 ? 83 FA 01 74 ? C7 81 ? ? ? ? 02 00 00 00 E9 ? ? ? ? C7 81 ? ? ? ? 01 00 00 00" };
 static Target Geometry = { "cached widget geometry", "40 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 50 48 8D 54 24 28 E8 ? ? ? ? 90 48 8B 4C 24 28 48 85 C9 74 44 E8 ? ? ? ? 48 8B F8" };
-static Target* const Targets[] = { &Add, &Objects, &Name, &Anchors, &Layout, &Projection, &Dimensions, &Movies, &MovieList, &Mode, &Geometry };
+static Target ProcessEvent = { "ProcessEvent", "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC F0 00 00 00 48 8D 6C 24 30 48 C7 45 08 FE FF FF FF 48 89 9D 18 01 00 00 48 8B 05 ? ? ? ? 48 33 C5" };
+static Target Finish = { "final post-processing", "40 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 50 48 89 6C 24 58 48 89 74 24 60 0F 29 74 24 30 48 8B D9 48 81 C1 ? ? ? ? E8 ? ? ? ? 48 8B C8" };
+static Target PlayerCall = { "player view", "48 8D 54 24 ? 48 8B CB E8 ? ? ? ? 45 8B F5 44 39 AF ? ? ? ? 7E ? 49 8B F5 48 8B 87" };
+static Target* const Targets[] = { &ProcessEvent, &Finish, &PlayerCall, &Add, &Objects, &Name, &Anchors, &Layout, &Projection, &Dimensions, &Movies, &MovieList, &Mode, &Geometry };
 
 struct Bounds { float left, top, right, bottom; };
 struct Text { wchar_t* data; int length, capacity; };
@@ -38,7 +42,7 @@ static int indexOffset, rectOffset, anchorOffset;
 static DWORD uiThread;
 static int width, height;
 static float vertical = 1;
-static bool skip;
+static bool enableConsole;
 static char ini[MAX_PATH];
 static int hud = 16, ui = 16;
 static int fovPercent = 100;
@@ -342,6 +346,8 @@ static void Apply(const Widget& widget)
         full.left, full.right, Matches(root, full) ? "matched" : "failed");
 }
 
+#include "Console.h"
+
 static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
 {
     if (!uiThread)
@@ -385,6 +391,11 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
         reinterpret_cast<void(*)(BYTE*, Text*)>(Name.at)(type + 0x18, &text);
         Log("Adding %ls at layer %d. Borders %d to %d. Layout %s.", buf, z, borders, adjust ? 0 : borders,
             adjust ? "full background" : gameplay ? "HUD" : title ? "title" : "unchanged");
+    }
+    if (enableConsole && Found(ProcessEvent) && (title || gameplay || pause))
+    {
+        BYTE* pc = ControllerFor(widget);
+        EnsureConsole(pc ? pc : ControllerFor(viewport));
     }
     if (pause)
     {
@@ -523,6 +534,18 @@ static void Project(BYTE* view, BYTE axis, void* viewport, BYTE* data)
     width = w;
     height = h;
     Camera(view, data, r, resized);
+    static NativeDisplay::Diagnostics display;
+    static HWND window;
+    if (resized || !IsWindow(window)) { window = NativeDisplay::findGameWindow(L"UnrealWindow"); }
+    NativeDisplay::Frame frame{};
+    RECT client{};
+    if (window && GetClientRect(window, &client))
+    {
+        frame.client = {0, 0, double(client.right), double(client.bottom)};
+    }
+    const RECT& actual = rectOffset == 0x90 ? *reinterpret_cast<RECT*>(data + rectOffset + sizeof(RECT)) : r;
+    frame.viewport = {double(actual.left), double(actual.top), double(actual.right - actual.left), double(actual.bottom - actual.top)};
+    display.report(frame, Log);
     if (resized || width * 9 < height * 16 || vertical > 1) { changed |= MeasureParent(); }
     if (!resized && !changed) { return; }
     Log("The game renders %dx%d with axis setting %u.", w, h, axis);
@@ -545,17 +568,68 @@ static void Startup(void*)
     Log("Skipped startup movie setup. Level movies are unchanged.");
 }
 
+// Kena 2.08 blends a new FPostProcessSettings per view. Verify the base and
+// both quality overrides in EndFinalPostprocessSettings before touching it.
+static constexpr int Blend = 0xe70, Fringe = Blend + 0x214, Vignette = Blend + 0x400;
+static bool LensLayout()
+{
+    return Found(Finish) && ReadableImageRange(Finish.at - g_base, 0x199) &&
+        !memcmp(Finish.at + 0x90, "\x89\xB3", 2) && *reinterpret_cast<int*>(Finish.at + 0x92) == Fringe &&
+        !memcmp(Finish.at + 0xdf, "\x89\xB3", 2) && *reinterpret_cast<int*>(Finish.at + 0xe1) == Vignette &&
+        !memcmp(Finish.at + 0x192, "\x48\x8D\x93", 3) && *reinterpret_cast<int*>(Finish.at + 0x195) == Blend;
+}
+
+static int LensSettings()
+{
+    return (GetPrivateProfileIntA("Post-Processing", "DisableChromaticAberration", 1, ini) ? 1 : 0) |
+        (GetPrivateProfileIntA("Post-Processing", "DisableVignette", 1, ini) ? 2 : 0);
+}
+
+static void ApplyLens(BYTE* view, int settings)
+{
+    if (!view || (uintptr_t(view) & 3)) return;
+    float& fringe = *reinterpret_cast<float*>(view + Fringe);
+    float& vignette = *reinterpret_cast<float*>(view + Vignette);
+    if (!std::isfinite(fringe) || !std::isfinite(vignette)) return;
+    static thread_local int last = -1;
+    const int state = settings | (fringe > 0 ? 4 : 0) | (vignette > 0 ? 8 : 0);
+    float originalFringe = fringe, originalVignette = vignette;
+    if (settings & 1) { fringe = 0; }
+    if (settings & 2) { vignette = 0; }
+    if (last != state)
+    {
+        Log("Player view: DisableChromaticAberration=%d (%.4f to %.4f), DisableVignette=%d (%.4f to %.4f).",
+            settings & 1, originalFringe, fringe, settings >> 1, originalVignette, vignette);
+        last = state;
+    }
+}
+
+static void (*finishView)(BYTE*, void*);
+static void FinishView(BYTE* view, void* context)
+{
+    finishView(view, context);
+    // Other callers render captures and previews.
+    if (_ReturnAddress() != PlayerCall.at + 13) return;
+    static thread_local ULONGLONG next;
+    static thread_local int settings;
+    if (GetTickCount64() >= next)
+    {
+        next = GetTickCount64() + 500;
+        settings = LensSettings();
+    }
+    ApplyLens(view, settings);
+}
+
 static bool Find()
 {
     FindTargets(Targets, _countof(Targets));
-    if (!Found(Add) && !Found(Projection)) { return false; }
+    if (!Found(Add) && !Found(Projection) && !Found(Finish) && !Found(Movies) && !Found(Mode)) return false;
     LogTargets(Targets, _countof(Targets));
-    if (Found(Mode)) { Hook(Mode, &SetMode, &setMode); }
-    if (skip && Found(Movies) && Found(MovieList) && MovieList.at > Movies.at && MovieList.at - Movies.at < 512)
-    {
-        Hook(Movies, &Startup, &startup);
-    }
-    else { Log("Keeping startup movies because the skip is off or the movie setup was not verified."); }
+    InstallFeature("Borderless", { Detour(Mode, &SetMode, &setMode) });
+    InstallFeature("Startup movie skip", { Require("startup list", Found(Movies) && Found(MovieList) &&
+        MovieList.at > Movies.at && MovieList.at - Movies.at < 512), Detour(Movies, &Startup, &startup) });
+    InstallFeature("Player lens", { Require("player call", CallsTarget(PlayerCall, 9, Finish)),
+        Require("lens layout", LensLayout()), Detour(Finish, &FinishView, &finishView) });
 
     if (Found(Add) && Found(Name) && Found(Objects) && Found(Projection) && Found(Dimensions) &&
         CallsTarget(Layout, 23, Anchors) &&
@@ -569,17 +643,42 @@ static bool Find()
         if (chunks && count && reinterpret_cast<BYTE*>(count) == reinterpret_cast<BYTE*>(chunks) + 20 &&
             indexOffset == 12 && anchorOffset >= 0x38 && anchorOffset <= 0x58 &&
             rectOffset >= 0x80 && rectOffset <= 0xc0 && *reinterpret_cast<int*>(Dimensions.at + 3) == rectOffset + 8 &&
-            Hook(Projection, &Project, &project) && Hook(Add, &AddWidget, &addWidget)) { return true; }
+            (rectOffset % 4 == 0) && (anchorOffset % 4 == 0))
+        {
+            InstallFeature("Camera and widget layout", { Detour(Projection, &Project, &project),
+                Detour(Add, &AddWidget, &addWidget) });
+            return true;
+        }
     }
-    Log("Pause changes are off because the layout or hook checks failed.");
+    Log("Camera, widgets and console unavailable because the viewport layout checks failed.");
     return true;
 }
 
-static DWORD WINAPI Header(void* module)
+static DWORD WINAPI Install(void* arg)
 {
+    HMODULE module = static_cast<HMODULE>(arg);
+    char path[MAX_PATH]{};
+    if (!StartLog(module)) return 0;
+    if (GetModuleFileNameA(module, path, MAX_PATH) >= MAX_PATH) return 0;
+    char* separator = strrchr(path, '\\');
+    if (!separator || separator - path + sizeof("\\Kena.Ultrawide.ini") > sizeof(ini)) return 0;
+    *separator = 0;
+    sprintf_s(ini, "%s\\Kena.Ultrawide.ini", path);
+    g_base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+    enableConsole = GetPrivateProfileIntA("General", "EnableConsole", 1, ini) != 0;
+    Log("Kena: Bridge of Spirits ultrawide fix " FIX_VERSION ", built " __DATE__ " " __TIME__ ". Tested game version 2.08.");
+    Log("Kena.Ultrawide.ini %s. EnableConsole=%d. Startup movie skip automatic.",
+        GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES ? "missing, using defaults" : "found", enableConsole);
+    const int lens = LensSettings();
+    Log("DisableChromaticAberration=%d, DisableVignette=%d. FPS limit and VSync use Kena's settings.", lens & 1, lens >> 1);
+    ReadDisplay();
+    Log("Starting gameplay FOV multiplier %.2f.", fovPercent / 100.0);
     LogGameAndSystem();
     LogWhatIsLoaded();
-    monitor.start(static_cast<HMODULE>(module), L"UnrealWindow", Log);
+    monitor.start(module, L"UnrealWindow", Log);
+    MH_STATUS status = MH_Initialize();
+    if (status == MH_OK) { WaitForGameCode(Find, Targets, _countof(Targets)); }
+    else { Log("MinHook failed to start (%s). No changes applied.", MH_StatusToString(status)); }
     return 0;
 }
 
@@ -587,22 +686,12 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID reserved)
 {
     if (reason == DLL_PROCESS_DETACH && !reserved) monitor.stop();
     if (reason != DLL_PROCESS_ATTACH) { return TRUE; }
-    char path[MAX_PATH];
+    char path[MAX_PATH]{};
     GetModuleFileNameA(nullptr, path, MAX_PATH);
     if (_stricmp(FileName(path), "Kena-Win64-Shipping.exe")) { return FALSE; }
     DisableThreadLibraryCalls(module);
-    if (!StartLog(module)) { return FALSE; }
-    GetModuleFileNameA(module, path, MAX_PATH);
-    *strrchr(path, '\\') = 0;
-    sprintf_s(ini, "%s\\Kena.Ultrawide.ini", path);
-    g_base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-    skip = GetPrivateProfileIntA("General", "SkipIntro", 1, ini) != 0;
-    Log("Kena: Bridge of Spirits ultrawide fix " FIX_VERSION ", built " __DATE__ ". Tested game version 2.08. SkipIntro=%d.", skip);
-    ReadDisplay();
-    HANDLE thread = CreateThread(nullptr, 0, Header, module, 0, nullptr);
-    if (thread) { CloseHandle(thread); }
-    MH_STATUS status = MH_Initialize();
-    if (status == MH_OK) { WaitForGameCode(Find, Targets, _countof(Targets)); }
-    else { Log("MinHook failed to start (%s). No changes applied.", MH_StatusToString(status)); }
+    HANDLE thread = CreateThread(nullptr, 0, Install, module, 0, nullptr);
+    if (!thread) return FALSE;
+    CloseHandle(thread);
     return TRUE;
 }
