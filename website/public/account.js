@@ -260,7 +260,7 @@ export async function initialize(games, params) {
   const photo = $("profileImage");
   photo.onload = () => photo.hidden = false;
   photo.src = "https://github.com/" + encodeURIComponent(account.login) + ".png?size=64";
-  feed = updateFeed(call,trackWrite,badge);
+  feed = updateFeed(call,trackWrite,badge,account.login);
   feed.refresh();
   badge();
   loadOtherFollows().then(() => {

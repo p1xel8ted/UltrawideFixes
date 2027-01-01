@@ -285,6 +285,9 @@ nav button[aria-pressed="true"]:after {
 #feedTools, .feedLine, .feedMeta, .feedActions, .feedWarning, .feedWarning > div {
   display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap;
 }
+#feedAlerts:not([hidden]) { display:flex; gap:10px; align-items:center; margin:0 24px 14px; cursor:pointer; }
+#feedNotify { flex:none; width:20px; height:20px; accent-color:var(--sky); }
+#feedPermission:not(:empty) { margin:0 24px 14px; color:var(--muted); }
 #feedTools, #feedMessage { margin:0 24px 14px; }
 #feedTools select {
   color:var(--fg); background:var(--bg); font:inherit; border:1px solid var(--edge);

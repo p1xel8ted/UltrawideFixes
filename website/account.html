@@ -39,6 +39,12 @@
         </select>
         <button id="feedRead">Mark all as read</button>
       </div>
+      <label id="feedAlerts" hidden>
+        <input id="feedNotify" type="checkbox" disabled>
+        <span>Notify me about followed projects while this site is open</span>
+      </label>
+      <p id="feedPermission" role="status"></p>
+      <span id="feedAlertText" hidden>A project you follow has an update.</span>
       <p id="feedMessage" role="status"></p>
       <div id="feedList"></div>
     </dialog>

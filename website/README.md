@@ -482,3 +482,12 @@ included in this event. The endpoint stores daily totals by language, pruned by
 the daily job after 30 days. The owner digest shows the last 7 or 30 UTC days
 including today. These are approximate counts of searches, not unique people.
 Saved views, requests, Steam matching and game hub searches are excluded.
+
+### Browser notifications
+
+Signed-in players can opt in from My updates on a supported browser. The
+permission and last notified timestamp stay in that browser, separately for
+each login. The site checks the feed every 15 minutes while open and when the
+tab becomes visible. Browser background throttling can delay checks. Alerts
+cover new unread updates for followed projects, omit project names and open
+My updates when clicked. Enabling alerts skips the existing backlog.

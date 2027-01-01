@@ -6,10 +6,71 @@ function make(tag, text, className) {
   return node;
 }
 
-export function updateFeed(call, trackWrite, badge) {
+export function updateFeed(call, trackWrite, badge, login) {
   const dialog = $("feed"), filter = $("feedFilter"), list = $("feedList");
   const message = $("feedMessage"), all = $("feedRead");
   let entries, changes, revision = 0, marking = false;
+  const consent = $("feedNotify"), permission = $("feedPermission");
+  const key = "uwf-alerts:"+login;
+  const supported = consent && login && window.isSecureContext && typeof Notification === "function";
+  const enabled = () => {
+    try { return supported && Notification.permission === "granted" && localStorage.getItem(key) !== null; }
+    catch { return false; }
+  };
+  let alertsTimer, notice;
+  function syncAlerts() {
+    if (!supported) return;
+    consent.checked = enabled();
+    clearInterval(alertsTimer);
+    if (consent.checked) alertsTimer = setInterval(refresh,15*60*1000);
+    else notice?.close();
+  }
+  function unavailable() {
+    permission.textContent = "Notifications are unavailable. Check your browser settings.";
+    try { localStorage.removeItem(key); } catch {}
+    syncAlerts();
+  }
+  function latest() {
+    return entries.reduce((last,item)=>item.following && item.unread ? Math.max(last,item.at) : last,0);
+  }
+  function notify() {
+    if (!supported) return;
+    consent.disabled = false;
+    if (!enabled()) {
+      if (consent.checked) syncAlerts();
+      return;
+    }
+    try {
+      const at = latest();
+      if (at <= Number(localStorage.getItem(key))) return;
+      localStorage.setItem(key,String(at));
+      if (dialog.open) return;
+      notice = new Notification("p1xel8ted", {body:$("feedAlertText").textContent,
+        tag:"uwf-updates", icon:new URL("assets/projects/update.svg",import.meta.url).href});
+      notice.onclick = () => {
+        notice.close();
+        window.focus();
+        if (!dialog.open && enabled()) open();
+      };
+    } catch { unavailable(); }
+  }
+  if (supported) {
+    $("feedAlerts").hidden = false;
+    syncAlerts();
+    consent.onchange = async () => {
+      permission.textContent = "";
+      consent.disabled = true;
+      try {
+        if (consent.checked) {
+          if (await Notification.requestPermission() !== "granted") return unavailable();
+          localStorage.setItem(key,String(latest()));
+        } else localStorage.removeItem(key);
+        syncAlerts();
+      } catch { unavailable(); }
+      finally { consent.disabled = false; }
+    };
+    window.addEventListener("storage",event=>{ if (event.key === key || !event.key) syncAlerts(); });
+  }
   const unread = () => entries?.filter(item => item.unread).length;
   const fresh = page => entries?.find(item => item.page === page)?.unread;
   const date = ms => new Intl.DateTimeFormat(window.siteLocale === "en" ? "en-GB" : window.siteLocale, {dateStyle:"medium"}).format(ms);
@@ -114,6 +175,7 @@ export function updateFeed(call, trackWrite, badge) {
       const result = await call("/feed");
       if (request !== revision || !Array.isArray(result.items)) return;
       entries = result.items;
+      notify();
       draw();
     } catch {
       if (request === revision && dialog.open) message.textContent = "Couldn’t refresh updates.";
