@@ -4,6 +4,15 @@ The extension adds other stores to the private **My Games** view. Steam syncs
 directly from Valve in the [Worker](../worker/README.md#private-game-library).
 The extension needs no Steam key or moderator token.
 
+## Find fixes and mods
+
+In Playnite Desktop, right-click a single game and open **Fixes and mods**.
+Choose an entry to visit its project page. The submenu appears when the public
+catalogue contains a match. Steam uses its app ID, other stores use the exact
+title and skip ambiguous matches. The extension reads the public registry at
+startup and every six hours. It retries after 15 minutes on failure and keeps
+the last successful result for the session. Looking up a game runs locally.
+
 ## Install on Windows
 
 1. Install [Playnite](https://playnite.link/) and complete its first-run

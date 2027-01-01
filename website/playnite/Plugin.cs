@@ -18,6 +18,7 @@ public sealed class Plugin : GenericPlugin
     public override Guid Id { get; } = new("315bc76d-a6ef-4303-92cc-b9b455246047");
     private const string Notice = "UltrawideRequestsSync";
     private DispatcherTimer check;
+    private readonly Projects projects = new();
     private bool sending;
     private bool queued;
     private DateTime refreshDue = DateTime.UtcNow.AddDays(1);
@@ -31,9 +32,11 @@ public sealed class Plugin : GenericPlugin
     public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
     {
         if (PlayniteApi.ApplicationInfo.Mode != ApplicationMode.Desktop) return;
+        projects.Refresh();
         check = new DispatcherTimer(DispatcherPriority.Background, PlayniteApi.MainView.UIDispatcher);
         check.Interval = TimeSpan.FromMinutes(15);
         check.Tick += Refresh;
+        check.Tick += (_, _) => projects.Refresh();
         check.Start();
         PlayniteApi.MainView.UIDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
@@ -98,6 +101,13 @@ public sealed class Plugin : GenericPlugin
             refreshDue = DateTime.UtcNow.AddDays(1);
             Sync(false);
         }));
+    }
+
+    public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
+    {
+        if (args.Games.Count != 1) return Array.Empty<GameMenuItem>();
+        var game = args.Games.First();
+        return projects.Menu(game.PluginId, game.GameId, game.Name);
     }
 
     public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
