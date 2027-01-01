@@ -403,12 +403,12 @@ test("remembered management survives account expiry but cannot act as a GitHub s
 });
 
 test("management uses the verified GitHub owner ID, not the login or a client claim", async t => {
-  const {account, github, call, pages, mf} = await setup(t, null, {...loginSettings, BUG_SYNC_TOKEN: syncToken});
+  const {account, github, call, pages, mf, db} = await setup(t, null, {...loginSettings, BUG_SYNC_TOKEN: syncToken});
   github.login = "p1xel8ted";
   const ordinary = await account("/login", {}, {...grant, manager:true, id:10510767});
   assert.equal(ordinary.account.manager, undefined);
   const guest = {authorization:"Bearer " + ordinary.token};
-  for (const route of ["maintenance","requests","library","bugs","issues"]) {
+  for (const route of ["maintenance","requests","library","bugs","issues","roadmap"]) {
     await account("/manage/" + route, guest, undefined, 403);
     await account("/manage/" + route, {}, undefined, 401);
   }
@@ -421,6 +421,16 @@ test("management uses the verified GitHub owner ID, not the login or a client cl
   assert.equal((await account("", auth)).account.manager, true);
   await account("/manage/maintenance", {...auth,origin:"https://other.example"}, undefined, 403);
   await call("/admin/maintenance",{headers:auth},401);
+  await call("/admin/roadmap",{headers:{authorization}},403);
+  await db.prepare("INSERT INTO roadmap(section,topic,task) VALUES('Group','Topic','Test')").run();
+  const task = {id:1,done:true,revision:0};
+  await account("/manage/roadmap",guest,task,403);
+  await account("/manage/roadmap",auth,{...task,done:"yes"},400);
+  await account("/manage/roadmap",auth,task);
+  await account("/manage/roadmap",auth,{...task,done:false},409);
+  assert.equal((await account("/manage/roadmap",auth))[0].done,1);
+  await account("/manage/roadmap",auth,{...task,revision:1,done:false});
+  assert.equal((await account("/manage/roadmap",auth))[0].done,0);
   await call("/account/manage/library",{method:"PUT",headers:{...auth,origin:site}},403);
   await account("/manage/requests",auth);
   await account("/manage/library",auth);

@@ -107,8 +107,8 @@ async function restore(params) {
         token = result.token;
         sessionStorage.setItem(sessionKey, token);
       }
-      if (pending.back === "#manage" && result.account.manager) {
-        location.replace("/UltrawideFixes/manage/");
+      if (["#manage","#manage-roadmap"].includes(pending.back) && result.account.manager) {
+        location.replace("/UltrawideFixes/manage/" + (pending.back === "#manage-roadmap" ? "#roadmap" : ""));
         return;
       }
       if (!resume) {

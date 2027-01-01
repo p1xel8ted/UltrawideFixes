@@ -81,7 +81,7 @@ class DetailPageTests(unittest.TestCase):
             self.assertNotIn("Admin token", page)
             self.assertIn("Content-Security-Policy", page)
             self.assertEqual({p.name for p in root.iterdir()},
-                             {"index.html", "moderation.js", "maintenance.js", "inbox.js", "priority.js", "moderation.css"})
+                             {"index.html", "moderation.js", "maintenance.js", "inbox.js", "priority.js", "roadmap.js", "moderation.css"})
             self.assertIn('class="brand" href="https://www.p1xel8ted.dev/"', page)
 
     def test_cross_collection_updates_use_distinct_public_ids(self):

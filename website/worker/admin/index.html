@@ -29,6 +29,7 @@
         <div class="switches">
           <button id="maintenance-toggle" hidden>Maintenance</button>
           <button id="library-toggle" hidden>My Games</button>
+          <button id="roadmap-toggle" hidden>Roadmap</button>
         </div>
       </div>
       <form id="login" autocomplete="off">
@@ -51,6 +52,16 @@
         <button id="library-refresh">Refresh</button>
       </div>
       <p id="message" role="status"></p>
+      <section id="roadmap" hidden aria-label="Project roadmap">
+        <div class="tools">
+          <label><input type="checkbox" id="roadmap-todo"> Show unfinished only</label>
+          <button id="roadmap-expand">Expand all</button>
+          <button id="roadmap-collapse">Collapse all</button>
+          <button id="roadmap-refresh">Refresh</button>
+        </div>
+        <progress aria-label="Overall progress" id="roadmap-progress"></progress>
+        <div id="roadmap-list"></div>
+      </section>
       <div id="maintenance" hidden>
         <p id="criteria">Review first includes scores of 24 or more, or at least 90 days and four update posts or observed builds since release or verification.</p>
         <div id="queues"></div>

@@ -305,6 +305,21 @@ async function moderate(request, env, url, owner = false) {
   }
 
   if (!owner) authorize(request, env.ADMIN_TOKEN);
+  if (url.pathname === "/admin/roadmap") {
+    if (!owner) throw new HttpError(403,"Owner access required.");
+    if (request.method === "GET") {
+      const rows = await db.prepare("SELECT id,section,topic,task,done,revision FROM roadmap ORDER BY id").all();
+      return Response.json(rows.results);
+    }
+    if (request.method !== "POST") throw new HttpError(405,"Unsupported method.");
+    const {id,done,revision} = await body(request);
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(revision) || revision < 0 ||
+        typeof done !== "boolean") throw new HttpError(400,"Invalid roadmap update.");
+    const result = await db.prepare("UPDATE roadmap SET done=?, revision=revision+1 WHERE id=? AND revision=?")
+      .bind(Number(done),id,revision).run();
+    if (!result.meta.changes) throw new HttpError(409,"This task changed on another device. Refresh to see the latest version.");
+    return Response.json({revision:revision+1});
+  }
   if (url.pathname === "/admin/issues" && request.method === "GET") {
     const snapshot = await db.prepare("SELECT checked,items FROM issue_inbox WHERE id=1").first();
     const reviews = await db.prepare("SELECT item,revision FROM issue_reviews").all();

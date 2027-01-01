@@ -7,6 +7,11 @@ or votes on a request.
 
 ## Review submissions
 
+The [roadmap](https://www.p1xel8ted.dev/UltrawideFixes/manage/#roadmap) is restricted
+to the signed-in GitHub owner. Migration 0016 creates an empty table. Keep actual
+tasks in D1, outside public assets, migrations and fixtures. Each checkbox saves
+only its own task and revision. Refresh after a conflicting edit on another device.
+
 The [owner dashboard](https://www.p1xel8ted.dev/UltrawideFixes/manage/) opens
 from **Manage projects** in the signed-in account menu. GitHub sign-in uses the
 existing site callback and the shared 30-day login. Existing dashboard-only

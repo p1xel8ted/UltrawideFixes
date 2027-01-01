@@ -1,8 +1,10 @@
 import { maintenance } from "./maintenance.js";
+import { roadmap } from "./roadmap.js";
 
 const $ = (id) => document.getElementById(id);
 const siteApi = document.body.dataset.api;
 const projects = maintenance({ api, run, message });
+const plan = roadmap({ api, run, message });
 const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", "Closed"];
 const active = ["Requested", "Planned", "In progress"];
 let token = "";
@@ -39,6 +41,10 @@ function signOut() {
   clearConfirmation();
   $("requests").replaceChildren();
   projects.clear();
+  plan.clear();
+  $("count").textContent = "";
+  if (siteApi) $("title").textContent = "Project management";
+  $("roadmap-toggle").hidden = true;
   $("maintenance-toggle").hidden = true;
   clearLibrary();
   showLibrary(false);
@@ -52,6 +58,7 @@ function signOut() {
 }
 
 function busy(value) {
+  $("roadmap-toggle").inert = $("roadmap").inert = value;
   $("maintenance-toggle").inert = $("maintenance").inert = value;
   $("login").inert = $("requests").inert = $("filters").inert = value;
   $("library-toggle").inert = $("library").inert = $("library-filters").inert = value;
@@ -67,7 +74,7 @@ async function run(task) {
     await task();
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (!$("maintenance").hidden && error.status !== 401 && error.status !== 403) {
+    if ((!$("maintenance").hidden || !$("roadmap").hidden) && error.status !== 401 && error.status !== 403) {
       message(error.message, true);
     } else if (!$("library").hidden && error.status !== 401 && error.status !== 403) {
       message("Could not load your games. Select Refresh to try again.", true);
@@ -228,6 +235,10 @@ function render(note = "") {
 }
 
 function showLibrary(show) {
+  if (!$("roadmap").hidden && location.hash === "#roadmap" && $("login").hidden)
+    history.replaceState(null,"",location.pathname + location.search);
+  $("roadmap").hidden = true;
+  $("roadmap-toggle").textContent = "Roadmap";
   $("maintenance").hidden = true;
   $("maintenance-toggle").textContent = "Maintenance";
   $("library").hidden = $("library-filters").hidden = !show;
@@ -321,8 +332,27 @@ async function openMaintenance() {
   $("logout").hidden = $("library-toggle").hidden = $("maintenance-toggle").hidden = false;
   $("maintenance-toggle").textContent = "Game requests";
   $("maintenance").hidden = false;
+  $("roadmap-toggle").hidden = !siteApi;
   await projects.load();
 }
+
+async function openRoadmap() {
+  clearLibrary();
+  showLibrary(false);
+  history.replaceState(null,"","#roadmap");
+  $("filters").hidden = $("requests").hidden = $("login").hidden = true;
+  $("logout").hidden = $("library-toggle").hidden = $("maintenance-toggle").hidden = false;
+  $("roadmap").hidden = $("roadmap-toggle").hidden = false;
+  $("roadmap-toggle").textContent = "Game requests";
+  $("title").textContent = "Roadmap";
+  await plan.load();
+}
+
+$("roadmap-toggle").onclick = () => run(async () => {
+  if ($("roadmap").hidden) return openRoadmap();
+  showLibrary(false);
+  await refresh();
+});
 
 $("maintenance-toggle").onclick = () => run(async () => {
   if ($("maintenance").hidden) return openMaintenance();
@@ -368,7 +398,7 @@ if (siteApi) {
     event.preventDefault();
     run(async () => {
       const { signIn } = await import("../github-login.js");
-      await signIn(document.body.dataset.client, "#manage");
+      await signIn(document.body.dataset.client, location.hash === "#roadmap" ? "#manage-roadmap" : "#manage");
     });
   };
   $("title").textContent = "Project management";
@@ -381,7 +411,8 @@ if (siteApi) {
     run(async () => {
       if ((await api("/session")).remembered) token = "";
       else if (!token) return message("");
-      await openMaintenance();
+      if (location.hash === "#roadmap") await openRoadmap();
+      else await openMaintenance();
     });
     window.addEventListener("storage", event => {
       if (event.key === "uwf-site-login" && event.newValue) {

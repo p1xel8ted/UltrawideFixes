@@ -374,7 +374,7 @@ def build_management(output):
     source = HERE / "worker" / "admin"
     target = output / "manage"
     target.mkdir(exist_ok=True)
-    for name in ("moderation.js", "maintenance.js", "inbox.js", "priority.js", "moderation.css"):
+    for name in ("moderation.js", "maintenance.js", "inbox.js", "priority.js", "roadmap.js", "moderation.css"):
         shutil.copyfile(source / name, target / name)
     html = (source / "index.html").read_text(encoding="utf-8")
     client = os.environ["UW_LOGIN_CLIENT_ID"]
