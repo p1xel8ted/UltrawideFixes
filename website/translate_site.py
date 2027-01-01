@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import urllib.request
 import zipfile
@@ -64,10 +65,15 @@ def engine(code, cache):
     import sentencepiece
     url, digest = MODELS[code]
     src = cache / (code + ".zip")
-    if not src.exists():
-        urllib.request.urlretrieve(url, src)
-    if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
-        raise ValueError("Unexpected translation model for " + code)
+    if not src.exists() or hashlib.sha256(src.read_bytes()).hexdigest() != digest:
+        request = urllib.request.Request(url, headers={"User-Agent": "p1xel8ted.dev/1.0"})
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            downloaded = Path(tmp) / "model.zip"
+            with urllib.request.urlopen(request, timeout=60) as response, downloaded.open("wb") as stream:
+                shutil.copyfileobj(response, stream)
+            if hashlib.sha256(downloaded.read_bytes()).hexdigest() != digest:
+                raise ValueError("Unexpected translation model for " + code)
+            downloaded.replace(src)
     folder = cache / code
     folder.mkdir(exist_ok=True)
     with zipfile.ZipFile(src) as archive:
@@ -146,14 +152,19 @@ def build_packs(root, cache=None, jobs=1, languages=MODELS, update=False):
         file = HERE / "translations" / (code + ".json")
         seed = json.loads(file.read_text(encoding="utf8")) if file.exists() else {}
         if cache is not None:
-            translate(code, sources, seed, cache)
+            try:
+                translate(code, sources - ui.keys(), seed, cache)
+            except OSError as error:
+                if update:
+                    raise
+                print(f"Could not load {code} model ({type(error).__name__}). Using saved translations.", flush=True)
         current = {s:seed[s] if preserves_details(s, seed[s]) else s for s in sources if s in seed}
         if update:
             write(file, current)
         # Unchanged fragments and protected strings fall through to the original.
         content = {s:t for s,t in current.items() if s != t and s not in ui}
         write(root / "locales" / (code + ".json"), {"ui":ui, "content":content})
-        print(code, len(content), "translated fragments,", len(sources - current.keys()), "pending", flush=True)
+        print(code, len(content), "translated fragments,", len(sources - current.keys() - ui.keys()), "pending", flush=True)
     with ThreadPoolExecutor(jobs) as pool:
         list(pool.map(build, languages))
 

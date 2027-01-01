@@ -1,5 +1,7 @@
 import json
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 import translate_site as site
@@ -7,6 +9,21 @@ import translation_audit as audit
 
 
 class TranslationTests(unittest.TestCase):
+    @patch("translate_site.collect", return_value={"New string", "Search"})
+    @patch("translate_site.translate")
+    def test_failed_model_keeps_other_languages(self, translate, collect):
+        def model(code, sources, seed, cache):
+            self.assertNotIn("Search", sources)
+            if code == "de":
+                raise OSError("unavailable")
+            seed["New string"] = "Nouveau texte"
+        translate.side_effect = model
+        with tempfile.TemporaryDirectory() as root:
+            site.build_packs(Path(root), Path(root), languages=["de", "fr"])
+            for code in ["de", "fr"]:
+                pack = json.loads((Path(root) / "locales" / (code + ".json")).read_text("utf8"))
+                self.assertEqual("New string" in pack["content"], code == "fr")
+
     def test_damaged_labels(self):
         for result in ("....", "� Broken", "6,000원", "<unk> text"):
             self.assertTrue(audit.problems("Credits", result))
