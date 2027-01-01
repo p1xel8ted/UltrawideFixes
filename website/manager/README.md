@@ -31,3 +31,37 @@ Custom filenames, other stores and nonstandard folders can be missed.
 - **Multiple matches** and **Check loader** require inspection. Check the Files
   column and project instructions before making changes.
 - **No matching file** means the scanner couldn't identify an installation.
+
+## Install, update and restore plugin files
+
+Use Python 3.13 or later on Windows. Close the game first. Use the project
+page's installation order and version checks to choose trusted files. Extract
+each dependency and fix into its own staging folder outside the game, keeping
+the relative paths used in the game directory.
+
+From the repository root, substitute your actual folders for these examples.
+
+```powershell
+$game = 'D:\SteamLibrary\steamapps\common\Example'
+$tool = 'website/manager/packages.py'
+python $tool $game --backup
+python $tool $game --install D:\Staging\Dependency D:\Staging\Fix
+python $tool $game --install D:\Staging\Dependency D:\Staging\Fix --apply
+python $tool $game --restore "$HOME\ModBackups\plugins-example"
+```
+
+Install and restore preview changes until you add `--apply`. Package folders
+are processed in argument order. The tool rejects overlapping packages,
+linked files and unsupported paths. It takes a verified local backup before
+writing files and attempts to reverse completed writes if the batch fails.
+Restore checks the saved hashes and installation path and leaves files added
+after the backup in place. Use only backups you trust. Use `--backups` to
+choose a different backup location. Keep backups outside game and staging folders.
+
+Supported files include BepInEx plugin DLLs, JSON, CFG and INI files, BepInEx
+configuration CFG files, MelonLoader DLLs directly under Mods, and root
+`*.Ultrawide.asi` and `*.Ultrawide.ini` files. Full loader bundles, proxy DLLs,
+game binaries and save files are outside the tool's scope. Install required
+loaders separately. The tool does not download or resolve dependencies.
+
+Run `python -m unittest discover -s website/manager` for temporary-folder tests.
