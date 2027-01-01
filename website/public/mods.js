@@ -98,6 +98,7 @@ function browse(listings) {
     $("banner").src = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + app + "/library_hero.jpg";
   }
   function draw() {
+    updateGameSearch(query.value);
     const term = normalize(query.value);
     const filters = { saved: onlySaved && "1", game: game.value, q: query.value.trim(), sort: order.value === "downloads" ? "" : order.value };
     const pool = onlySaved ? [...saved] : mods;
@@ -201,6 +202,7 @@ function show(mod, mods) {
     label.textContent = value;
     $("meta").append(label);
   }
+  showHub(mod.hub || mod.steam);
   for (const [name, note, id] of mod.requirements) {
     const item = document.createElement("li");
     const dependency = mods.find((m) => m.domain === mod.domain && m.id === id);

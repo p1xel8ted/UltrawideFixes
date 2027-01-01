@@ -8,7 +8,7 @@ import sys
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from registry import mod_key, steam_ids
+from registry import SOURCES, mod_key, steam_ids
 
 MEMBER = 4404677
 QUERY = """
@@ -127,6 +127,11 @@ def build_mods(output, games, descriptions=None):
     }
     for mod in mods:
         mod["steam"] = steam.get(mod["domain"], by_name.get(mod["game"]))
+        target = SOURCES["listings"].get(mod_key(mod), {})
+        hub = steam.get(target.get("gameDomain")) or target.get("steam")
+        mod.pop("hub", None)
+        if hub:
+            mod["hub"] = str(hub)
         mod.pop("ultrawidePage", None)  # Recheck even when reusing a cached index.
         page = fixes.get(mod_key(mod))
         if page:

@@ -10,6 +10,26 @@ const saved = new Set();
 const bookmarkItems = new Map();
 let profile;
 let current;
+
+function updateGameSearch(value) {
+  const link = $("allGames");
+  if (!link) return;
+  const term = value.trim();
+  link.href = "/games/" + (term ? "?q=" + encodeURIComponent(term) : "");
+  link.textContent = term ? "Search all games and projects" : "Browse all games and projects";
+}
+
+function showHub(id) {
+  if (!id) return;
+  const group = document.createElement("span");
+  const link = document.createElement("a");
+  link.className = "hubLink";
+  link.href = "/games/" + encodeURIComponent(id) + "/";
+  link.target = "_self";
+  link.textContent = "Game hub";
+  group.append(link);
+  $("meta").append(group);
+}
 let redrawSaved;
 
 function guestKeys() {

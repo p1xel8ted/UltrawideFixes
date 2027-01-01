@@ -184,6 +184,7 @@ function draw() {
   matches.sort((a, b) => compare(a, b) || orderBy.name(a, b));
   $("total").textContent = saved.size || "";
   $("clear").hidden = !query.value;
+  updateGameSearch(query.value);
   document.querySelector("kbd").hidden = !!query.value;
   catalog.replaceChildren(...matches.map((game) => cards.get(game)));
   if (matches.length) loadCardReactions(cards);
@@ -405,6 +406,7 @@ async function openGame(game) {
   const stats = document.createElement("span");
   stats.textContent = downloads(game) + " downloads · Updated " + dateFormat.format(new Date(game.updated));
   $("meta").append(platform, stats);
+  showHub(game.hub);
   $("release").href = "https://github.com/p1xel8ted/UltrawideFixes/releases/tag/" + encodeURIComponent(game.tag);
   let release;
   try {

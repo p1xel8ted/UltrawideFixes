@@ -70,6 +70,16 @@ class NexusTests(unittest.TestCase):
         self.assertIn("A &amp; B <span>1</span>", menu)
         self.assertNotIn("Other", menu)
 
+    def test_extension_uses_target_game_hub_without_changing_tool_category(self):
+        listing = nexus.listing(mod(571, game=dict(domainName="site", name="Modding Tools")))
+        games = [dict(name="Graveyard Keeper", tag="GraveyardKeeper", steam=599140,
+                      external="https://www.nexusmods.com/graveyardkeeper/mods/81")]
+        with tempfile.TemporaryDirectory() as tmp, patch("nexus.catalog", return_value=[listing]):
+            entry, = nexus.build_mods(Path(tmp), games)
+        self.assertEqual(entry["hub"], "599140")
+        self.assertEqual(entry["domain"], "site")
+        self.assertIsNone(entry["steam"])
+
     def test_cached_listings_follow_current_package_availability(self):
         game = dict(name="Game", tag="Current", nexusMod="game/1", packages=[5])
         for changes, expected in [({}, "Current"), (dict(retired="Replaced"), None),

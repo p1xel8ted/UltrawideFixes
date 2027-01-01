@@ -450,6 +450,20 @@ h3 {
   color: #c5d0e0;
   margin-top: 2px;
 }
+#allGames, #meta .hubLink {
+  display: inline-block;
+  color: var(--sky);
+  font-weight: 500;
+}
+#allGames {
+  margin-top: 12px;
+  font-size: 15px;
+  text-shadow: 0 1px 3px #080c14;
+}
+#allGames:hover, #meta .hubLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .find {
   max-width: 100%;
   width: clamp(440px, 34vw, 560px);

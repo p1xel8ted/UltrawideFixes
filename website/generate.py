@@ -237,6 +237,7 @@ def build_catalog(games, rows, history=None):
         retired = g.get("retired")
         artwork = g.get("artwork", True)
         entry = dict(
+            hub=str(g.get("steam") or g.get("page", tag)),
             name=g["name"], tag=tag, page=g.get("page", tag), engine=g["engine"], loader=g["loader"],
             downloads=total_downloads(assets, record),
             approximate=record.get("approximate", False),
