@@ -74,7 +74,6 @@ HELP = {
             "Only in offline Training, Versus, Arcade and Survival. Removed everywhere else. "
             "The fight still reacts to the keys you type."
         ),
-        "disablechromaticaberration": FRINGE,
         "disablevignette": VIGNETTE,
         "lobbyfps": (
             "Public lobby frame limit",
