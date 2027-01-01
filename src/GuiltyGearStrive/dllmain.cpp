@@ -184,7 +184,6 @@ static bool WaitingForMatch(BYTE* game);
 static WalkArea::Session ReadSession(BYTE* game, BYTE* state);
 
 #include "Interpolation.h"
-#include "PostProcessing.h"
 #include "Console.h"
 
 namespace Panels { extern Target Names; }
@@ -207,7 +206,7 @@ static Target* const Targets[] = {
     &Interpolation::Particles::Extended, &Interpolation::Particles::Orbited,
     &Interpolation::Particles::RibbonPacket, &Interpolation::Particles::Linked,
     &Interpolation::Particles::EffectClass,
-    &PostProcessing::FinishView, &PostProcessing::PlayerCall, &Console::Create, &Console::ConsoleClass, &Console::WindowClass,
+    &Console::Create, &Console::ConsoleClass, &Console::WindowClass,
     &Panels::Names
 };
 
@@ -1037,7 +1036,6 @@ static DWORD WINAPI WatchWindow(LPVOID)
 
         ReadWalkSettings();
         Interpolation::ReadSettings();
-        PostProcessing::ReadSettings();
         Sleep(250);
     }
 }
@@ -1114,7 +1112,6 @@ static bool FindGameCode()
     {
         InstallWalk();
         Interpolation::Install();
-        PostProcessing::Install();
         Console::Install();
         Panels::Install();
     }
