@@ -101,7 +101,7 @@ static bool HoldsNothing(BYTE* widget)
 typedef float* (*DamagePlaceFn)(void*, float*, const float*, const float*);
 static DamagePlaceFn placeDamage;
 
-enum Kind { Menu, Results, Title, Hud, Marker, Picture, Numbers, Flash };
+enum Kind { Menu, Results, Centred, Hud, Marker, Picture, Numbers, Flash };
 
 struct Point { float x, y; };
 
@@ -145,7 +145,9 @@ static Kind KindOf(BYTE* type)
         "WBP_EventScreenWidget_C", "WBP_EventScreenWidget_FilmEffect_C" };
     Kind kind = Menu;
     if (Inherits(type, "WBP_RecBattleResult_NEW_C")) kind = Results;
-    if (Inherits(type, "WBP_RecGameTitle_C")) kind = Title;
+    // The demo badge on the title screen is placed from the left edge, but the logo from the middle. The falling
+    // satellite drawing is placed by a share of the width that is only right at 16:9.
+    if (Inherits(type, "WBP_RecGameTitle_C") || Inherits(type, "WBP_UI_Twice_SatelliteCrash_Spine_C")) kind = Centred;
     if (Inherits(type, "RecFieldHUD") || Inherits(type, "RecBattleHUDBase")) kind = Hud;
     for (const char* text : markers) if (Inherits(type, text)) kind = Marker;
     for (const char* text : pictures) if (Inherits(type, text)) kind = Picture;
@@ -229,6 +231,26 @@ struct Middle
     }
 };
 
+// The picture of a video that has just been given its place. It is drawn straight afterwards.
+struct Video
+{
+    BYTE *picture, *user;
+    bool seeThrough;
+};
+static thread_local Video shownVideo;
+
+static void NoteVideo(BYTE* user, const Middle& middle, ArrangedList* list, int before)
+{
+    shownVideo = {};
+    const BYTE* seeThrough = FieldOf(user, "Alpha");
+    if (!seeThrough || list->count != before + 1) return;
+    const Arranged& only = list->Items()[before];
+    const Span span(only.at);
+    if (!span.upright || !HoldsNothing(only.widget)) return;
+    if (!middle.Left(span) || !middle.Right(span) || !middle.Top(span) || !middle.Bottom(span)) return;
+    shownVideo = { only.widget, user, *seeThrough != 0 };
+}
+
 static void Place(BYTE* panel, const Geometry& at, ArrangedList* list, int before)
 {
     const Middle middle;
@@ -241,6 +263,7 @@ static void Place(BYTE* panel, const Geometry& at, ArrangedList* list, int befor
 
     BYTE* const nearest = HeldBy(panel, false);
     const Kind around = nearest ? KindOf(ClassOf(nearest)) : Menu;
+    if (around == Picture) NoteVideo(nearest, middle, list, before);
     if (around >= Marker) return;
     // The battle results cut their title off where the 16:9 picture ends.
     if (cuts && around == Results) At<BYTE>(panel, 0x3C) = 0;
@@ -271,9 +294,8 @@ static void Place(BYTE* panel, const Geometry& at, ArrangedList* list, int befor
             }
             else
             {
-                // The demo badge on the title screen is placed from the left edge, but the logo from the middle.
-                const float inset = kind == Title ? middle.side : settings.Inset(kind != Hud);
-                LogOnce(user, kind == Hud ? "part of the HUD" : kind == Title ? "title screen, kept in the middle 16:9 of the screen"
+                const float inset = kind == Centred ? middle.side : settings.Inset(kind != Hud);
+                LogOnce(user, kind == Hud ? "part of the HUD" : kind == Centred ? "kept in the middle 16:9 of the screen"
                     : "a menu, window or full-screen effect");
                 if (inset > 0) SetSides(item, inset, width - inset, at.scale);
             }

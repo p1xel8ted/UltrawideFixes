@@ -348,6 +348,10 @@ static void CheckLayout()
     Widget titleScreen(holders, root.data, titleObject.data);
     settings.ui = 0;
     assert(Covers(Lay(root.data, full, titleScreen.data, full), side, 3200 - side, 0, 600));
+    // So does the falling satellite drawing. At any other width the game puts it off to the right.
+    Object crashClass("WBP_UI_Twice_SatelliteCrash_Spine_C"), crash(nullptr, crashClass.data);
+    Widget crashScreen(holders, root.data, crash.data);
+    assert(Covers(Lay(root.data, full, crashScreen.data, full), side, 3200 - side, 0, 600));
     settings.ui = 1;
 
     // The battle results: shading on the right in a row, a picture in two corners, a title cut off at the edge.
@@ -397,6 +401,93 @@ static void CheckLayout()
     const Geometry stock = Box(0, 0, 1920, 1080, .5f);
     assert(Covers(Lay(root.data, stock, menuScreen.data, stock), 0, 1920, 0, 1080));
     assert(Covers(Lay(root.data, stock, filmScreen.data, stock), 0, 1920, 0, 1080));
+}
+
+struct Painted { Geometry at; float part[4], red; BYTE* filling; bool partUsed; };
+static std::vector<Painted> painted;
+static int FakePaint(BYTE* picture, void*, const Geometry* at, void*, void*, int layer, void*, bool)
+{
+    const Brush brush{ At<BYTE*>(picture, brushAt) };
+    Painted one = { *at, {}, brush.Color()[0], brush.data, brush.PartUsed() != 0 };
+    memcpy(one.part, brush.Part(), sizeof(one.part));
+    painted.push_back(one);
+    return layer;
+}
+
+static void CheckVideos()
+{
+    paintPicture = &FakePaint;
+    brushAt = 0x258;
+    alignas(8) BYTE alpha[0x80]{}, other[0x80]{}, filling[Brush::Size]{};
+    At<unsigned>(alpha, 0x28) = AddName("Alpha");
+    At<int>(alpha, 0x4C) = 0x328;
+    At<unsigned>(other, 0x28) = AddName("Opening");
+    At<BYTE*>(other, 0x20) = alpha;
+    Object filmClass("WBP_EventManaWidget_C"), film(nullptr, filmClass.data);
+    Object stillClass("WBP_EventScreenWidget_C"), still(nullptr, stillClass.data);
+    At<BYTE*>(filmClass.data, 0x50) = other;
+    Widget root(branches, nullptr), filmScreen(holders, root.data, film.data), stillScreen(holders, root.data, still.data);
+    Widget panel(branches, filmScreen.data), picture(leaves, panel.data), stillPanel(branches, stillScreen.data);
+    const Brush own{ filling };
+    own.Style() = Brush::Plain;
+    own.Color()[0] = own.Color()[3] = 1;
+    At<BYTE*>(picture.data, brushAt) = filling;
+
+    const auto show = [&](BYTE* holder, const Geometry& at)
+    {
+        static ArrangedList list;
+        list = {};
+        list.count = 1;
+        list.Items()[0] = { at, picture.data, nullptr };
+        Place(holder, at, &list, 0);
+        painted.clear();
+        assert(PaintPicture(picture.data, nullptr, &at, nullptr, nullptr, 7, nullptr, true) == 7);
+        assert(At<BYTE*>(picture.data, brushAt) == filling && !own.PartUsed() && !painted[0].partUsed && painted[0].filling == filling);
+        assert(own.Color()[0] == 1 && own.Color()[3] == 1 && painted[0].red == 1);
+    };
+
+    screenWidth = 3200;
+    screenHeight = 600;
+    const float side = (3200 - 600 * wide) / 2;
+    const Geometry middle = Box(side, 0, 600 * wide, 600, 600 / 2160.f), box = Box(0, 60, 1920, 1080, .5f);
+    show(panel.data, middle);
+    assert(painted.size() == 3 && Covers(painted[1].at, 0, side, 0, 600) && Covers(painted[2].at, 3200 - side, 3200, 0, 600));
+    for (int i : { 1, 2 })
+    {
+        const Brush black{ painted[i].filling };
+        assert(black.data != filling && !painted[i].partUsed && black.Color()[0] == 0 && black.Color()[3] == 1);
+    }
+    // Drawn again without being laid out: nothing is added.
+    painted.clear();
+    PaintPicture(picture.data, nullptr, &middle, nullptr, nullptr, 7, nullptr, true);
+    assert(painted.size() == 1);
+
+    // See-through videos carry on the line at their edge.
+    film.data[0x328] = 1;
+    show(panel.data, middle);
+    assert(painted.size() == 3 && painted[1].filling == filling && painted[1].partUsed && painted[2].partUsed && painted[1].red == 0);
+    assert(painted[1].part[0] == painted[1].part[2] && painted[1].part[0] < .01f && painted[1].part[1] == 0 && painted[1].part[3] == 1);
+    assert(painted[2].part[0] == painted[2].part[2] && painted[2].part[0] > .99f);
+    screenWidth = 1920;
+    screenHeight = 1200;
+    show(panel.data, box);
+    assert(painted.size() == 3 && Covers(painted[1].at, 0, 1920, 0, 60) && Covers(painted[2].at, 0, 1920, 1140, 1200));
+    assert(painted[1].part[1] == painted[1].part[3] && painted[1].part[2] == 1 && painted[2].part[1] > .99f);
+
+    // Still pictures, fillings of another sort and 16:9 screens are left alone.
+    show(stillPanel.data, box);
+    assert(painted.size() == 1);
+    own.Style() = 1;
+    show(panel.data, box);
+    assert(painted.size() == 1);
+    own.Style() = Brush::Plain;
+    At<int>(picture.data, brushAt + 0x18) = 1;
+    show(panel.data, box);
+    assert(painted.size() == 1);
+    At<int>(picture.data, brushAt + 0x18) = 0;
+    screenHeight = 1080;
+    show(panel.data, Box(0, 0, 1920, 1080, .5f));
+    assert(painted.size() == 1);
 }
 
 static void CheckTitle()
@@ -462,11 +553,12 @@ int main()
     names = table;
     CheckAngles();
     CheckLayout();
+    CheckVideos();
     CheckDetails();
     CheckDamage();
     CheckPicking();
     CheckPrompts();
     CheckTitle();
     CheckDisplay();
-    puts("Fate/EXTRA Record camera angles, layout, battle details, title screen, window modes and size list, damage numbers, enemy picking and interact key checks passed.");
+    puts("Fate/EXTRA Record camera angles, layout, sides of videos, battle details, title screen, window modes and size list, damage numbers, enemy picking and interact key checks passed.");
 }
