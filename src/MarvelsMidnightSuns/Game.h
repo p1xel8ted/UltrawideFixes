@@ -16,8 +16,9 @@ static Target nameTable = { "name table", "4C 8D 05 ? ? ? ? EB ? 48 8D 0D ? ? ? 
 static Target windowMode = { "window mode", "40 55 56 57 48 8B EC 48 83 EC 70 8B F2 48 8B F9 39 91 B8 00 00 00 0F 84 ? ? ? ? 48 89 5C 24 68" };
 static Target sizes = { "resolution list", "40 53 41 54 41 57 48 83 EC 60 48 83 3D ? ? ? ? 00 45 8B E0 48 8B DA 4C 63 F9 0F 84" };
 static Target resizeList = { "list growth", "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC 20 48 63 DA 41 8B F0 48 8B F9 85 D2 74 ? 48 8B CB 33 D2 48 C1 E1 03" };
+static Target frameLimit = { "frame limit", "48 89 5C 24 10 57 48 83 EC 60 0F 29 74 24 50 48 8B D9 44 0F 29 4C 24 30 45 0F 57 C9 0F 29 7C 24 40 0F 28 F9 0F 57 F6 45 84 C0 74 ? 48 8B 01 FF 90" };
 static Target* const Targets[] = { &projection, &playerView, &viewCall, &nameTable, &windowMode, &sizes, &resizeList, &objects,
-    &canvas, &overlay, &rows, &sized, &wrapped, &scaled, &holder, &finishView, &finishCall };
+    &canvas, &overlay, &rows, &sized, &wrapped, &scaled, &holder, &finishView, &finishCall, &frameLimit };
 
 struct ViewInfo
 {
@@ -157,6 +158,27 @@ static void SetMode(BYTE* user, int mode)
     setMode(user, mode ? mode : 1);
 }
 
+// Unlimited in the game's Max FPS menu is really a limit of 200. The other choices are 30, 60, 120 and VSync.
+static float WithoutHiddenLimit(float limit)
+{
+    return limit == 200 ? 0 : limit;
+}
+
+static float (*getFrameLimit)(BYTE*, float, bool);
+static float GetFrameLimit(BYTE* engine, float time, bool smoothing)
+{
+    const float asked = getFrameLimit(engine, time, smoothing), limit = WithoutHiddenLimit(asked);
+    static float last = -1;
+    if (asked != last)
+    {
+        last = asked;
+        if (limit != asked) Log("Frame limit: the game's Unlimited setting stops at %.0f fps, limit removed.", asked);
+        else if (limit > 0) Log("Frame limit: the game asks for %.0f fps, left alone.", asked);
+        else Log("Frame limit: the game sets none.");
+    }
+    return limit;
+}
+
 struct Size { int width, height; };
 struct SizeList { Size* data; int count, capacity; };
 static bool (*getSizes)(unsigned, SizeList*, int);
@@ -241,6 +263,8 @@ static Feature features[] =
             Detour(overlay, &ArrangeOverlay, &arrangeOverlay), Detour(rows, &ArrangeRows, &arrangeRows) }); } },
     { "Borderless instead of exclusive fullscreen", { &windowMode }, [](const char* name) {
         return InstallFeature(name, { Detour(windowMode, &SetMode, &setMode) }); } },
+    { "Unlimited frame rate", { &frameLimit }, [](const char* name) {
+        return InstallFeature(name, { Detour(frameLimit, &GetFrameLimit, &getFrameLimit) }); } },
     { "Monitor size in the resolution list", { &sizes, &resizeList }, [](const char* name) {
         return InstallFeature(name, { Require(resizeList), Detour(sizes, &GetSizes, &getSizes) }); } },
 };
