@@ -159,6 +159,7 @@ function show(mod, mods) {
   $("summary").textContent = mod.summary;
   $("version").textContent = mod.version ? "Version " + mod.version : "";
   setDate($("date"), mod);
+  $("picture").onload = () => { $("gallery").href = $("picture").currentSrc; };
   artwork($("picture"), mod, true);
   for (const [name, note, id] of mod.requirements) {
     const item = document.createElement("li");
@@ -176,7 +177,7 @@ function show(mod, mods) {
   }
   $("dependencies").hidden = !mod.requirements.length;
   $("files").href = url + "?tab=files";
-  $("images").href = $("gallery").href = url + "?tab=images";
+  $("images").href = url + "?tab=images";
   $("changes").href = url + "?tab=logs";
   $("description").href = url;
   $("mod").hidden = false;
