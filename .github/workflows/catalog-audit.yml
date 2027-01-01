@@ -1,0 +1,62 @@
+name: Published catalogue audit
+on:
+  schedule:
+    - cron: '43 19 * * 0'
+  workflow_dispatch:
+    inputs:
+      deep:
+        description: Download each active package and verify available digests (may increase download counts)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/catalog-audit.yml
+      - website/catalog_audit.py
+      - website/test_catalog_audit.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: published-catalogue-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test audit rules
+        run: python3 -m unittest discover -s website -p test_catalog_audit.py
+      - name: Read release metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp 'repos/p1xel8ted/UltrawideFixes/releases?per_page=100' > releases.json
+          gh api 'repos/BepInEx/BepInEx/releases?per_page=100' > loaders.json
+      - name: Check public pages and assets
+        env:
+          DEEP: ${{ inputs.deep }}
+        run: |
+          args=()
+          if [[ "$DEEP" == true ]]; then args+=(--deep); fi
+          python3 website/catalog_audit.py releases.json loaders.json "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-audit
+          path: audit.json
+          if-no-files-found: error
+          retention-days: 28
+      - name: Flag broken links and packages
+        run: |
+          python3 - <<'PY'
+          import json
+          report = json.load(open('audit.json'))
+          errors = sum(row['level'] == 'error' for row in report['findings'])
+          if errors:
+              print(f"::warning::{errors} errors in the published catalogue. Review the audit summary.")
+          PY

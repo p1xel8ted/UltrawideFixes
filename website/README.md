@@ -420,3 +420,20 @@ python website/translate_site.py --seed
 ```
 
 Review the resulting changes before committing. The normal deployment writes only the generated language packs and never updates Nexus.
+
+## Published catalogue audit
+
+[Open the latest checks](https://github.com/p1xel8ted/UltrawideFixes/actions/workflows/catalog-audit.yml).
+The weekly job reads the live public registry, release details and mod descriptions.
+It compares current packages with GitHub and checks download headers, cover images,
+installation notes, outgoing links and pinned dependencies. Retired downloads and
+intentionally disabled artwork are excluded. It never edits a release or Nexus.
+
+The Actions summary previews findings. Download the `catalogue-audit` artifact for
+the complete JSON report. Errors include repeat 404/410 responses and mismatched
+assets. Check review suggestions against game compatibility before upgrading a
+loader. Blocked or rate-limited requests are inconclusive. Findings do not stop Pages.
+
+Choose **Run workflow** and enable full downloads to verify archive signatures,
+byte counts and available SHA-256 digests. This can increment download statistics.
+The weekly job uses HEAD for release downloads. Neither mode runs downloaded code.
