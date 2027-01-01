@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="..\NinthDawnRemake\Environment.props" Condition="Exists('..\NinthDawnRemake\Environment.props')"/>
+    <PropertyGroup>
+        <TargetFramework>net6.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Product>9th Dawn Remake Splash Skip</Product>
+        <Version>0.1.0</Version>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <OutputPath Condition="'$(GamePath)' != ''">$(GamePath)\BepInEx\patchers</OutputPath>
+        <DebugType>embedded</DebugType>
+        <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+        <IsPackable>false</IsPackable>
+        <GenerateDependencyFile>false</GenerateDependencyFile>
+    </PropertyGroup>
+    <ItemGroup>
+        <Reference Include="BepInEx.Core" HintPath="$(GamePath)\BepInEx\core\BepInEx.Core.dll" Private="false"/>
+        <Reference Include="BepInEx.Preloader.Core" HintPath="$(GamePath)\BepInEx\core\BepInEx.Preloader.Core.dll" Private="false"/>
+    </ItemGroup>
+</Project>
