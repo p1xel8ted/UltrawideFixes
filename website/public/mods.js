@@ -182,7 +182,10 @@ function showSavedRequirements(matches, listings, filters) {
   panel.hidden = !groups.length;
   const total = groups.reduce((n,group) => n + group.items.size, 0);
   panel.querySelector("summary bdi").textContent = total ? number.format(total) : "";
-  const content = panel.querySelector("div");
+  renderInstallPlan(panel.querySelector("div"),groups,filters);
+}
+
+function renderInstallPlan(content, groups, filters, listing) {
   content.replaceChildren();
   const href = mod => pageURL({...filters, mod:key(mod)});
   function add(parent, tag, text = "") {
@@ -190,6 +193,12 @@ function showSavedRequirements(matches, listings, filters) {
     node.textContent = text;
     parent.append(node);
     return node;
+  }
+  function bundledNote(item, name) {
+    const note = add(item,"p");
+    add(note,"span","Included in");
+    note.append(" ");
+    add(note,"bdi",name);
   }
   function checkVersion(item, req) {
     const label = add(item,"label");
@@ -200,6 +209,8 @@ function showSavedRequirements(matches, listings, filters) {
     input.autocomplete = "off";
     input.placeholder = req.minimum;
     const result = add(item,"output");
+    result.id = "versionResult-" + content.querySelectorAll("output").length;
+    input.setAttribute("aria-describedby",result.id);
     const id = req.page || req.url || req.parents.keys().next().value.domain + "/" + req.name;
     input.value = enteredVersions.get(id) || "";
     input.oninput = () => {
@@ -213,7 +224,8 @@ function showSavedRequirements(matches, listings, filters) {
   }
   for (const group of groups) {
     const section = add(content,"section");
-    add(section,"h3",group.game).translate = false;
+    if (listing) add(section,"h2","Installation order");
+    else add(section,"h3",group.game).translate = false;
     for (const {name,conflict,minimum} of group.warnings.values()) {
       const warning = add(section,"p");
       warning.className = "installWarning";
@@ -237,13 +249,14 @@ function showSavedRequirements(matches, listings, filters) {
       if (req.minimum) add(item,"bdi"," ≥ " + req.minimum);
       else if (req.dependency?.version && !req.included) add(item,"small",req.dependency.version).translate = false;
       if (saved.has(req.dependency)) add(item,"small","Saved");
-      if (req.included) {
-        const note = add(item,"p");
-        add(note,"span","Included in");
-        note.append(" ");
-        add(note,"bdi",req.included);
-      }
+      if (req.included) bundledNote(item,req.included);
       if (req.minimum) checkVersion(item,req);
+      if (listing) {
+        for (const notes of req.parents.values()) {
+          for (const note of notes) add(item,"p",note);
+        }
+        continue;
+      }
       const users = add(item,"details");
       add(users,"summary","Required by " + req.parents.size + (req.parents.size === 1 ? " mod" : " mods"));
       for (const [parent, notes] of [...req.parents].sort(([a],[b]) => compare.name(a,b))) {
@@ -258,7 +271,14 @@ function showSavedRequirements(matches, listings, filters) {
     if (group.final.length) {
       const last = add(section,"div");
       last.className = "installLast";
-      add(last,"bdi",++step).className = "installStep";
+      const included = listing && group.items.get(installRules[listing.page]?.included);
+      if (!included) add(last,"bdi",++step).className = "installStep";
+      if (listing) {
+        last.append(requirementLink({name:listing.name,url:$("files").href}));
+        if (listing.version) add(last,"small",listing.version).translate = false;
+        if (included) bundledNote(last,included.name);
+        continue;
+      }
       add(last,"strong","Saved mods");
       for (const mod of group.final) {
         const link = add(last,"a",mod.name);
@@ -300,17 +320,12 @@ function show(mod, mods) {
     $("meta").append(label);
   }
   showHub(mod.hub || mod.steam);
-  const requirements = modRequirements(mod, mods);
-  if (requirements.length) renderRequirements($("dependencies"), requirements);
-  const conflict = installRules[mod.page]?.incompatible;
-  if (conflict) {
-    const note = document.createElement("p");
-    note.className = "installWarning";
-    const name = document.createElement("bdi");
-    name.textContent = conflict;
-    note.append("Incompatible with ",name);
-    $("dependencies").append(note);
-    $("dependencies").hidden = false;
+  $("files").href = url + "?tab=files";
+  const plan = combinedRequirements([mod],mods);
+  if (plan[0].items.size || plan[0].warnings.size) {
+    const panel = $("dependencies");
+    renderInstallPlan(panel,plan,{},mod);
+    panel.hidden = false;
   }
   const dependants = mods.filter(m => m.domain === mod.domain && m.requirements.some(r => r[2] === mod.id));
   if (dependants.length && $("requiredBy")) {
@@ -325,7 +340,6 @@ function show(mod, mods) {
     }
     panel.hidden = false;
   }
-  $("files").href = url + "?tab=files";
   $("images").href = url + "?tab=images";
   $("changes").href = url + "?tab=logs";
   $("release").href = url;

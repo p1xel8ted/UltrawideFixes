@@ -75,6 +75,8 @@ order for that game. Keep `install.js` aligned with the plugins’ BepInDependen
 and BepInIncompatibility declarations and pack contents. The checker compares
 numeric minimums with published or optionally entered versions. It cannot
 inspect installed files. Entered versions stay in memory for the current page.
+Individual mod pages use the same plan in the download sidebar without a
+bookmark or login. The final mod link opens the Nexus files tab.
 Run `node --test website/test_install.cjs` for the planner regression suite.
 
 Every site build publishes [project-registry.json](https://www.p1xel8ted.dev/UltrawideFixes/project-registry.json).
