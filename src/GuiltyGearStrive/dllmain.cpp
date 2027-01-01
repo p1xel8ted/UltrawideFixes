@@ -187,6 +187,8 @@ static WalkArea::Session ReadSession(BYTE* game, BYTE* state);
 #include "PostProcessing.h"
 #include "Console.h"
 
+namespace Panels { extern Target Names; }
+
 static Target* const Targets[] = {
     &ViewPoint, &SideBars, &Projection, &MenuLayout, &BattleStateClass,
     &WidgetPartClass, &SetDrawSize, &SetWidgetScale, &SetWidgetOffset, &AddToScreen,
@@ -205,7 +207,8 @@ static Target* const Targets[] = {
     &Interpolation::Particles::Extended, &Interpolation::Particles::Orbited,
     &Interpolation::Particles::RibbonPacket, &Interpolation::Particles::Linked,
     &Interpolation::Particles::EffectClass,
-    &PostProcessing::FinishView, &PostProcessing::PlayerCall, &Console::Create, &Console::ConsoleClass, &Console::WindowClass
+    &PostProcessing::FinishView, &PostProcessing::PlayerCall, &Console::Create, &Console::ConsoleClass, &Console::WindowClass,
+    &Panels::Names
 };
 
 struct GameList
@@ -236,7 +239,6 @@ static volatile DWORD g_layoutThread;
 static constexpr float MenuAspect = 16.0f / 9.0f;
 static TitleIntroFn g_titleIntro;
 static StepStartFn g_saveWarning;
-static bool g_skipIntro;
 static CutsceneBarsFn g_cutsceneBars;
 static AddToScreenFn g_addToScreen;
 static ResolutionChangeFn g_resolutionChange;
@@ -317,13 +319,14 @@ static void FitFade()
     LONG windowHeight = g_windowHeight;
     if (fade == nullptr || windowHeight <= 0) return;
 
-    float stretch = ((float)windowWidth / (float)windowHeight) / MenuAspect;
-    if (stretch < 1.0f) stretch = 1.0f;
+    float wider = ((float)windowWidth / (float)windowHeight) / MenuAspect;
+    // Slightly past the edge, since the 16:9 area is rounded to whole pixels.
+    const float spare = 1.005f;
+    float wanted[2] = { wider > spare ? wider * spare : 1.0f, wider < 1.0f / spare ? spare / wider : 1.0f };
 
     float* scale = (float*)(fade + WidgetScale);
-    if (fabsf(scale[0] - stretch) < 0.001f && scale[1] == 1.0f) return;
+    if (fabsf(scale[0] - wanted[0]) < 0.001f && fabsf(scale[1] - wanted[1]) < 0.001f) return;
 
-    float wanted[2] = { stretch, 1.0f };
     ((void (*)(BYTE*, unsigned __int64))(SetWidgetScale.at))(fade, *(unsigned __int64*)wanted);
 }
 
@@ -569,9 +572,8 @@ static BYTE* FindMenuArt(BYTE* panel, int depth)
 
 // Resizing an open menu does not add it to the screen again. Look it up on
 // the game thread before using it, since a change of scene can destroy it.
-static void ResizeMenu(MenuHandle& menu, const Target& type, void (*fit)(BYTE*))
+static bool StillThere(const MenuHandle& menu)
 {
-    if (!menu.widget) return;
     BYTE** chunks = *(BYTE***)ObjectTable;
     int index = menu.index;
     int chunk = index >> 16;
@@ -581,15 +583,23 @@ static void ResizeMenu(MenuHandle& menu, const Target& type, void (*fit)(BYTE*))
         BYTE* item = chunks[chunk] + (index & 0xFFFF) * ObjectEntrySize;
         BYTE* object = *(BYTE**)item;
         const DWORD unreachableOrPendingKill = 0x60000000;
-        if (object == menu.widget && !(*(DWORD*)(item + ObjectEntryFlags) & unreachableOrPendingKill) &&
-            IsA(object, type))
-        {
-            fit(object);
-            return;
-        }
+        return object == menu.widget && !(*(DWORD*)(item + ObjectEntryFlags) & unreachableOrPendingKill);
+    }
+    return false;
+}
+
+static void ResizeMenu(MenuHandle& menu, const Target& type, void (*fit)(BYTE*))
+{
+    if (!menu.widget) return;
+    if (StillThere(menu) && IsA(menu.widget, type))
+    {
+        fit(menu.widget);
+        return;
     }
     menu = {};
 }
+
+#include "Panels.h"
 
 // Menus and HUD are kept to the 16:9 shape in the middle of the window.
 static void MenuLayoutHook(void* layers, float* size, void* viewport, void* players)
@@ -601,6 +611,7 @@ static void MenuLayoutHook(void* layers, float* size, void* viewport, void* play
         height = g_windowHeight;
         ResizeMenu(g_pauseMenu, PauseClass, FitPauseBackground);
         ResizeMenu(g_menuArt, MenuArtClass, FitMenuArt);
+        Panels::Resized();
     }
     g_layoutThread = GetCurrentThreadId();
     g_menuLayout(layers, size, viewport, players);
@@ -695,6 +706,7 @@ static void FitPauseBackground(BYTE* widget)
 static void AddToScreenHook(BYTE* widget, void* player, int order)
 {
     g_addToScreen(widget, player, order);
+    Panels::Opened(widget);
     if (IsA(widget, MainMenuClass))
     {
         BYTE* tree = *(BYTE**)(widget + UserWidgetTree);
@@ -757,7 +769,7 @@ static __int64 ResolutionChangeHook(unsigned int width, unsigned int height, __i
 static void* TitleIntroHook(BYTE* title, char starting)
 {
     BYTE* instance = *(BYTE**)(GameInstance);
-    if (starting && g_skipIntro && instance != nullptr && instance[IntroShown] == 0)
+    if (starting && instance != nullptr && instance[IntroShown] == 0)
     {
         instance[IntroShown] = 1;
         Log("Skipped the notice and logos");
@@ -768,8 +780,6 @@ static void* TitleIntroHook(BYTE* title, char starting)
 
 static __int64 SaveWarningHook(BYTE* step)
 {
-    if (!g_skipIntro) return g_saveWarning(step);
-
     __int64 result = ((StepStartFn)(StepStart.at))(step);
     *(float*)(step + SaveWarningWaited) = 6.0f;
     Log("Skipped the save warning");
@@ -1106,6 +1116,7 @@ static bool FindGameCode()
         Interpolation::Install();
         PostProcessing::Install();
         Console::Install();
+        Panels::Install();
     }
     if (!hooked)
     {
@@ -1138,8 +1149,6 @@ static void Install(HMODULE self)
         return;
     }
 
-    g_skipIntro = GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) != 0;
-    Log("Skip intro: %s", g_skipIntro ? "on" : "off");
     HANDLE watcher = CreateThread(nullptr, 0, &WatchWindow, nullptr, 0, nullptr);
     if (!watcher)
     {

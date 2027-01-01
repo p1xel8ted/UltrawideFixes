@@ -227,6 +227,7 @@ HUDAspect=16:9
         self.assertIn('"MonitorResolution", "Use desktop resolution", "1"', mvci[2])
         for key in ("SkipIntro", "SkipLogos", "SkipIntroLogos", "RemoveCutsceneBars"):
             self.assertNotIn(f'"{key}"', "\n".join(mvci))
+        self.assertNotIn('"SkipIntro"', schema.generate(SRC / "GuiltyGearStrive"))
         for key, index in [("WalkAreaPercent", 4), ("BattleFPS", 6), ("BattleVSync", 6)]:
             self.assertTrue(next(row for row in mvci if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")

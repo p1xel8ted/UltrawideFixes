@@ -1,5 +1,5 @@
 """Player help for the native fighting game fixes."""
-from common import FRINGE, VIGNETTE, VSYNC, console, startup
+from common import FRINGE, VIGNETTE, VSYNC, console
 
 
 def movement(modes, details, shortcut=""):
@@ -90,7 +90,6 @@ HELP = {
         ),
     },
     "GuiltyGearStrive": {
-        "skipintro": startup("the opening notice, logos and save warning"),
         **movement(
             "offline fights and practice modes",
             "Works in Arcade, Versus, Survival, Training, Tutorial, Mission, Combo and local Team of 3 "
