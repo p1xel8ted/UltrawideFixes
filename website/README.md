@@ -454,3 +454,19 @@ loader. Blocked or rate-limited requests are inconclusive. Findings do not stop 
 Choose **Run workflow** and enable full downloads to verify archive signatures,
 byte counts and available SHA-256 digests. This can increment download statistics.
 The weekly job uses HEAD for release downloads. Neither mode runs downloaded code.
+
+### Keyboard and narrow-screen checks
+
+Run these after changing navigation, dialogs or project layouts. Check at 320 and
+1366 CSS pixels with a keyboard, then repeat on a touch device when available.
+
+- Tab from the skip link through the header, filters and project actions. Check
+  visible focus, normal tab order and no page-wide horizontal scrolling.
+- Open language settings, sign-in and both installation guides with Enter. Tab
+  inside each dialog, press Escape and check focus returns to the opener.
+- Check the libraries, saved views, collections, requests, roadmap, game hubs,
+  search, tools, updates, API guide and management sign-in. Run axe WCAG A/AA
+  checks on each view and on the open dialogs.
+- In UIScales, verify the game link is underlined and the installation path
+  wraps. In Nine Sols, check the inline 7-Zip link in the guide. In Neon Inferno,
+  open Older versions by keyboard and tab to the archive download.

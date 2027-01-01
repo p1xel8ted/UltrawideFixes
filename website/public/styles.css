@@ -1579,13 +1579,20 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   position: static;
   border: 1px solid var(--edge);
 }
+#meta a, #guide :is(p, li) a {
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
 .markdown-body pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   background: var(--raised);
   padding: 16px;
   border-radius: 8px;
   overflow-x: auto;
 }
 .markdown-body pre code {
+  white-space: inherit;
   padding: 0;
   background: none;
 }
