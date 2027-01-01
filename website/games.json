@@ -132,7 +132,7 @@
   {"name": "Turnip Boy Commits Tax Evasion", "tag": "TurnipBoyCommitsTaxEvasion", "engine": "Unity", "loader": "BepInEx 5", "steam": 1205450, "packages": [164364597, 877737693]},
   {"name": "Ufouria: The Saga 2", "tag": "Ufouria2", "engine": "Unity", "loader": "BepInEx 6", "steam": 2685090, "packages": [810248157]},
   {"name": "UNSIGHTED", "tag": "UNSIGHTED", "engine": "Unity", "loader": "BepInEx 5", "steam": 1062110, "hero": true, "packages": [160623067, 877735625]},
-  {"name": "Vampire Survivors", "tag": "VampireSurvivors", "engine": "Unity", "loader": "ASI", "steam": 1794680, "packages": [978224131]},
+  {"name": "Vampire Survivors", "tag": "VampireSurvivors", "engine": "Unity", "loader": "ASI", "steam": 1794680, "packages": [981154543]},
   {"name": "Vigil: The Longest Night", "tag": "VigilTheLongestNight", "engine": "Unity", "loader": "BepInEx 5", "steam": 720560, "packages": [248065094]},
   {"name": "Voidwrought", "tag": "Voidwrought", "engine": "Unity", "loader": "BepInEx 5", "steam": 2014550, "packages": [803083704]},
   {"name": "Warhammer 40,000: Dawn of War IV", "tag": "DawnOfWar4", "engine": "Unity", "loader": "ASI", "steam": 2272360, "cover": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2272360/f50a309da98ef75cbdae400a7d492e36314ce415/header.jpg", "packages": [836163476]},
