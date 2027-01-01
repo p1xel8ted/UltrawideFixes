@@ -8,8 +8,8 @@ const homeTitle = document.title;
 const bookmarkKey = "uwf-bookmarks";
 const guestId = (game) => game.name;
 const heroKey = "uwf-last-hero";
-const downloads = (game) => (game.approximate ? "≈" : "") + game.downloads.toLocaleString("en-US");
-const dateFormat = new Intl.DateTimeFormat("en-GB", { year: "numeric", month: "short", day: "numeric" });
+const downloads = (game) => (game.approximate ? "≈" : "") + game.downloads.toLocaleString(window.siteLocale === "en" ? "en-US" : window.siteLocale);
+const dateFormat = new Intl.DateTimeFormat(window.siteLocale === "en" ? "en-GB" : window.siteLocale, { year: "numeric", month: "short", day: "numeric" });
 const normalize = (value) =>
   value
     .normalize("NFKD")

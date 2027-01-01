@@ -170,7 +170,7 @@ export async function connect(games, normalize, all, redraw) {
       return;
     }
     // Keep the selections and the player's own words together in the moderation report.
-    const issues = Array.from($("issues").querySelectorAll(":checked"), (box) => "• " + box.labels[0].textContent.trim());
+    const issues = Array.from($("issues").querySelectorAll(":checked"), (box) => "• " + (box.dataset.issue || box.labels[0].textContent.trim()));
     const report = [issues.join("\n"), details.value.trim()].filter(Boolean).join("\n\n");
     // Multipart form data uses CRLF for each line break. The Worker counts both characters.
     const length = report.replaceAll("\n", "\r\n").length;

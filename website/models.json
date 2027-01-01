@@ -1,0 +1,38 @@
+{
+  "de": [
+    "https://argos-net.com/v1/translate-en_de-1_3.argosmodel",
+    "6cd847f0c06c9c66013e6b0932e07fd54a6d90894659c02bf6c5247b72fb25b1"
+  ],
+  "es": [
+    "https://argos-net.com/v1/translate-en_es-1_0.argosmodel",
+    "d698d0ef87ad70d5d184b7fa6965905bf4368f09a2bb9ffb165a79bac96af0c4"
+  ],
+  "fr": [
+    "https://argos-net.com/v1/translate-en_fr-1_9.argosmodel",
+    "3a65ed83364f4e7b06e30f9dd823db1934899ed3ce839e63f46dc7b09dc797b4"
+  ],
+  "ja": [
+    "https://argos-net.com/v1/translate-en_ja-1_1.argosmodel",
+    "16300cc4eaa85320520cabcf433b63d01be40ef6966251de72043a083408f716"
+  ],
+  "ko": [
+    "https://argos-net.com/v1/translate-en_ko-1_1.argosmodel",
+    "e03d8e65e6d44525ec5808c3409fcf8728c76c2c76925372b6d3dc3278de17fc"
+  ],
+  "pl": [
+    "https://argos-net.com/v1/translate-en_pl-1_9.argosmodel",
+    "85d865369326b6d8220876fbd7bc552fa5ec8b99e81161fab4a26f78187cedbc"
+  ],
+  "pt": [
+    "https://argos-net.com/v1/translate-en_pt-1_9.argosmodel",
+    "0c5350a2fa5b923de1346edc0d42e08e38bab2e33cede3a0b9a48eb4281ad8a9"
+  ],
+  "ru": [
+    "https://argos-net.com/v1/translate-en_ru-1_9.argosmodel",
+    "591d743ae103752b88ffc38785c50421320f4eff93c8967e0d3d2e14d4e27811"
+  ],
+  "zh": [
+    "https://argos-net.com/v1/translate-en_zh-1_9.argosmodel",
+    "433e7c4f034d87fbe2353161e05f18646d7999452f801a4e1f0378522b9850ab"
+  ]
+}

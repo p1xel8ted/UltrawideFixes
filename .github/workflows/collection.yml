@@ -85,6 +85,13 @@ jobs:
           if [[ "$EARLY" == true ]]; then args+=(--defer-pending); fi
           python3 website/generate.py build --descriptions mod-source "${args[@]}"
           if [[ -s website/_site/games.js ]]; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Translate new public descriptions and release notes
+        if: steps.generate.outputs.ready == 'true'
+        timeout-minutes: 18
+        continue-on-error: true
+        run: |
+          python3 -m pip install -r website/translation-requirements.txt
+          python3 website/translate_site.py
       - name: Refresh public game update history
         if: steps.generate.outputs.ready == 'true'
         timeout-minutes: 8

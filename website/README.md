@@ -329,3 +329,18 @@ skipping the early deployment. An unexpected tag or changed package set fails a
 regular build and leaves the last deployment intact. Reconcile the specific release
 and rerun sync with its verified evidence. If only deployment failed, rerun the
 workflow without repeating any release writes.
+
+## Public languages and accessibility
+
+The globe button opens language and display settings. Auto follows the browser’s preferred supported language. Preferences stay in local storage on this device. The owner dashboard stays in English.
+
+English release notes and public mod descriptions are the source. The site build reads only rendered public content. Each language has an interface dictionary in `interface/` and a cache keyed by English text in `translations/`. Correct a translation by editing the corresponding JSON value. Keep the English key intact.
+
+After the normal site build, Actions translates new text locally on the runner with [Argos models](https://github.com/argosopentech/argospm-index) pinned by SHA-256 in `models.json`. Missing translations fall back to English. Code blocks are skipped and the original is available on detail pages. To refresh the checked-in cache, run these commands from the repository root after a **complete** site build with public descriptions included.
+
+```sh
+python -m pip install -r website/translation-requirements.txt
+python website/translate_site.py --seed
+```
+
+Review the resulting changes before committing. The normal deployment writes only the generated language packs and never updates Nexus.

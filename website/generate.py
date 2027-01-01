@@ -389,6 +389,7 @@ def build_details(output, registry=None):
     # Both homepage loaders adopt the page body and load a single classic script.
     # Include the shared code at build time so local previews work over file: too.
     shared = (HERE / "detail.js").read_text(encoding="utf-8")
+    shared += "\n" + (HERE / "public" / "preferences.js").read_text(encoding="utf-8")
     shared += "\n" + (HERE / "reactions.js").read_text(encoding="utf-8")
     for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
         page = (output / html).read_text(encoding="utf-8")
@@ -453,6 +454,8 @@ def main():
     registry = build_registry(games, library, public_releases(rows), mods)
     build_details(output, registry)
     build_management(output)
+    from translate_site import build_packs
+    build_packs(output)
     payload = json.dumps(registry, ensure_ascii=False, separators=(",", ":"))
     (output / "project-registry.json").write_text(payload + "\n", encoding="utf-8")
     print(f'Indexed {len(registry["projects"])} projects and {len(registry["pages"])} pages')

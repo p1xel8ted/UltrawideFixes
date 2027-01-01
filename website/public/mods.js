@@ -6,8 +6,8 @@ const requestedGame = params.get("game");
 const onlySaved = params.get("saved") === "1";
 const bookmarkKey = "uwf-mod-bookmarks";
 const guestId = (mod) => mod.page;
-const number = new Intl.NumberFormat("en-US");
-const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
+const number = new Intl.NumberFormat(window.siteLocale === "en" ? "en-US" : window.siteLocale);
+const date = new Intl.DateTimeFormat(window.siteLocale === "en" ? "en-GB" : window.siteLocale, { dateStyle: "medium" });
 const normalize = (text) => text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const key = (mod) => mod.domain + "/" + mod.id;
 const compare = {
