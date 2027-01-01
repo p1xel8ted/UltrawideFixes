@@ -2,7 +2,7 @@
 
 Local Windows build 0.1.1 for Steam 10345375 (game 2.08, Unreal 4.27.2).
 
-Kena already widens its gameplay camera. The fix keeps that view at the default setting, expands the pause background and lets you position the gameplay HUD separately from the title and pause controls. It also routes exclusive requests made through the game's fullscreen setter to borderless.
+Kena already widens its gameplay camera. The fix keeps that view at the default setting, expands the pause background and lets you position the gameplay HUD separately from the title, pause and journal controls. It also routes exclusive requests made through the game's fullscreen setter to borderless.
 
 Photo mode keeps the vertical framing of a 16:9 shot on wider screens and shows more at the sides. Use Kena’s own zoom controls to compose a photo. The gameplay FOV multiplier resumes when you leave photo mode.
 
@@ -26,7 +26,7 @@ Press **F5** to edit the fix. Changes save to the INI. The console setting takes
 
 Use Kena’s graphics menu for VSync and the frame limit. Its presets are 30, 60, 120, 144, 165, 240 and Unlimited. For a different cap, select Unlimited and enter `t.MaxFPS 180` in the console, replacing 180 with the desired FPS. Restart the game to return to the saved menu setting.
 
-Press **Right Ctrl+U** to cycle the gameplay HUD or **Right Ctrl+I** to cycle the title and pause controls. Kena binds Left Ctrl to Dodge. If you bind Right Ctrl, U or I in Kena, the affected shortcut yields to your saved binding.
+Press **Right Ctrl+U** to cycle the gameplay HUD or **Right Ctrl+I** to cycle the title, pause and journal controls. Kena binds Left Ctrl to Dodge. If you bind Right Ctrl, U or I in Kena, the affected shortcut yields to your saved binding.
 
 Each press saves one change. The cycle starts at 16:9, then goes through 21:9, 32:9 and Auto before returning to 16:9. It skips duplicate widths and presets that don’t fit the current window. At 16:9 or narrower there’s only one layout.
 
@@ -37,7 +37,7 @@ Use **Right Ctrl** with **+/=** or **-** to change the gameplay field of view in
 | Option | Default | Effect |
 | --- | --- | --- |
 | HUDAspect | 16:9 | Positions the gameplay HUD. |
-| UIAspect | 16:9 | Positions the title menu, pause buttons and Back prompt. The pause and Options backgrounds always fill the screen. |
+| UIAspect | 16:9 | Positions the title menu, pause buttons, journal controls and Back prompt. The map and menu backgrounds fill the screen. |
 | FOVMultiplier | 1.00 | Multiplies the current vertical gameplay FOV from 0.50 to 2.00. Changes apply live. |
 | EnableConsole | 1 | Press **~** or **F10** to enter Unreal commands. Set to 0 and restart to leave the console as shipped. |
 | DisableChromaticAberration | 1 | Removes colour fringes in the player view. Set to 0 for Kena’s original effect. |

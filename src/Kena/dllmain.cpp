@@ -305,6 +305,40 @@ static BYTE* ControllerFor(BYTE* widget)
     return nullptr;
 }
 
+#include "Console.h"
+
+// Each journal page paints its own background. Move only the controls, keeping
+// their authored offsets and leaving the map and its markers in one coordinate space.
+static void JournalControls(BYTE* page, float inset)
+{
+    BYTE* root = Link(Link(page, 0x1d8), 0x28);
+    if (!Is(root, L"CanvasPanel")) return;
+    Slots children = Children(root);
+    if (!children.data || children.count < 1 || children.count > 16) return;
+    for (int i = 0; i < children.count; ++i)
+    {
+        BYTE* slot = children.data[i];
+        if (!Is(slot, L"CanvasPanelSlot")) continue;
+        BYTE* child = Link(slot, 0x30);
+        Bounds bounds = *reinterpret_cast<Bounds*>(slot + anchorOffset);
+        if (Named(child, L"TitleButtonsHBox") || Named(child, L"WBP_CurrentObjective"))
+            bounds.left = bounds.right = inset;
+        else if (Named(child, L"ResourcesHBox") || Named(child, L"PromptBar") ||
+            (Is(page, L"WBP_Charms_C") && Named(child, L"ScaleBox_1")) ||
+            (Is(page, L"WBP_SpiritMasks_C") && Named(child, L"HorizontalBox_0")))
+            bounds.left = bounds.right = 1 - inset;
+        else if (Named(child, L"PersistentElements") ||
+            (Is(page, L"WBP_KenaUpgrades_C") && Named(child, L"HorizontalBox_0")) ||
+            (Is(page, L"WBP_Charms_C") && Named(child, L"CanvasPanel_1")))
+        {
+            bounds.left = inset;
+            bounds.right = 1 - inset;
+        }
+        else continue;
+        Place(slot, bounds);
+    }
+}
+
 static void Apply(const Widget& widget)
 {
     if (width <= 0 || height <= 0 || !Attached(widget)) { return; }
@@ -344,12 +378,23 @@ static void Apply(const Widget& widget)
         return;
     }
     Place(root, full);
+    if (widget.kind == Kind::Panel && Is(obj, L"WBP_Journal_C"))
+    {
+        float inset = (1 - Scale(ui) / scale) * 0.5f;
+        JournalControls(obj, inset);
+        for (int offset : {0x308, 0x310, 0x318, 0x320})
+        {
+            BYTE* page = Link(obj, offset);
+            if (Is(page, L"WBP_Charms_C") || Is(page, L"WBP_KenaUpgrades_C") ||
+                Is(page, L"WBP_SpiritMasks_C") || Is(page, L"WBP_WorldMapUpdated_C"))
+                JournalControls(page, inset);
+        }
+    }
     Log("At %dx%d the %s canvas changed from 0..1 to %.4f..%.4f. Readback %s.", width, height,
         gameplay ? "HUD" : widget.kind == Kind::Title ? "title" : widget.kind == Kind::Movie ? "movie" : "menu background",
         full.left, full.right, Matches(root, full) ? "matched" : "failed");
 }
 
-#include "Console.h"
 
 static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
 {
@@ -385,7 +430,7 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
     // The photo pawn adds this root to the viewport. Its prompt bar is a child.
     if (Is(widget, L"UI_PM_Root_C")) { photo = marker; }
     // These panels have full-size backgrounds and a fixed-width centre column.
-    bool panel = Is(widget, L"WBP_LoadMenu_C") || Is(widget, L"WBP_ManualSave_C") ||
+    bool panel = Is(widget, L"WBP_Journal_C") || Is(widget, L"WBP_LoadMenu_C") || Is(widget, L"WBP_ManualSave_C") ||
         Is(widget, L"WBP_ChooseDifficulty_C") || Is(widget, L"WBP_MochiMessageBox_C");
     bool adjust = video || panel || options || (pause && width > 0 && height > 0 && Fit(widget, false));
     BYTE* type = Link(widget, 0x10);
