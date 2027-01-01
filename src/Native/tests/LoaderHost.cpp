@@ -1,5 +1,6 @@
 #include "../../MVCI/minhook/include/MinHook.h"
 #include "../NativeFix.h"
+#include "WaitForHashes.h"
 
 static_assert(sizeof(void*) * 8 == EXPECT_BITS, "Wrong host architecture");
 
@@ -38,9 +39,17 @@ int main(int argc, char** argv)
         if (result) return result;
     }
 
+    if (!strcmp(argv[2], "adjacent") && !LoadLibraryW(L"Other.asi")) return 9;
     HMODULE fix = LoadLibraryW(L"Empty.asi");
     if (!fix || !StartLog(fix) || !g_sessionLog) return 5;
+    if (!WaitForHashes()) return 6;
     Log("Window opened");
     LogWhatIsLoaded();
+    wchar_t missing[MAX_PATH];
+    if (!GetFullPathNameW(L"Missing.dll", MAX_PATH, missing, nullptr)) return 7;
+    NativeFileHashes::Queue(missing);
+    if (!GetFullPathNameW(L"\u65e5\u672c.dll", MAX_PATH, missing, nullptr)) return 11;
+    NativeFileHashes::Queue(missing);
+    if (!WaitForHashes()) return 8;
     LogGraphicsLibraries(); // A second callback must not duplicate the snapshot.
 }

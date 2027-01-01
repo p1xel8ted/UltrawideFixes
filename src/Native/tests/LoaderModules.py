@@ -1,5 +1,6 @@
 """Exercise the real startup snapshot in isolated processes with disposable DLLs."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -29,6 +30,9 @@ def build(root, bits):
 def check(root, bits):
     build(root, bits)
     shutil.copyfile(root / "Empty.dll", root / "Empty.asi")
+    shutil.copyfile(root / "Empty.dll", root / "Other.asi")
+    unicode_name = "\u65e5\u672c.dll"
+    (root / unicode_name).write_bytes(b"abc" * 100000)
     other = root / "other"
     other.mkdir()
     steam = "steam_api64.dll" if bits == 64 else "steam_api.dll"
@@ -38,14 +42,20 @@ def check(root, bits):
     for names in ((), ("d3d11.dll",), ("d3d9.dll", "d3d11.dll", "opengl32.dll")):
         subprocess.run([root / "LoaderHost.exe", steam, "adjacent", *names], cwd=root,
                        check=True, timeout=15)
-        snapshot = (root / "Empty.log").read_text()
+        snapshot = (root / "Empty.log").read_text(encoding="utf-8")
         lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
         expected = [f"Loader: {name}" for name in names]
         expected.extend(["Window opened", "Steam: yes. Graphics libraries loaded: " + (", ".join(names) or "none"),
-                         "Mod loaded: Empty.asi"])
-        if lines != expected:
+                         "Mod loaded: Other.asi", "Mod loaded: Empty.asi"])
+        hashes = [line for line in lines if line.startswith("SHA-256 ")]
+        wanted = [f"SHA-256 {name}: {hashlib.sha256((root / name).read_bytes()).hexdigest()}"
+                  for name in ("LoaderHost.exe", "Empty.asi", "Other.asi", steam, unicode_name, *names)]
+        wanted.append("SHA-256 Missing.dll: unavailable")
+        if sorted(hashes) != sorted(wanted):
+            raise AssertionError(f"{bits}-bit unexpected hashes: {snapshot}")
+        if [line for line in lines if not line.startswith("SHA-256 ")] != expected:
             raise AssertionError(f"{bits}-bit unexpected snapshot: {snapshot}")
-        print(f"{bits}-bit {lines}")
+        print(f"{bits}-bit hashes verified for {names}")
 
     for name in ADDED:
         for mode in ("unloaded", "other", "system", "adjacent"):
@@ -56,7 +66,7 @@ def check(root, bits):
                 continue
             if result.returncode:
                 raise RuntimeError(f"{bits}-bit {name} {mode} host failed ({result.returncode})")
-            snapshot = (root / "Empty.log").read_text()
+            snapshot = (root / "Empty.log").read_text(encoding="utf-8")
             lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
             loaders = [line for line in lines if line.startswith("Loader:")]
             expected = [f"Loader: {name}"] if mode == "adjacent" else []
@@ -67,7 +77,7 @@ def check(root, bits):
                 raise AssertionError(f"{bits}-bit {name} {mode} unexpected snapshot")
             if any(c in snapshot for c in "\\/"):
                 raise AssertionError("Path in startup log")
-            print(f"{bits}-bit {name} {mode} -> {lines}")
+            print(f"{bits}-bit {name} {mode} -> {loaders}")
 
 
 if __name__ == "__main__":

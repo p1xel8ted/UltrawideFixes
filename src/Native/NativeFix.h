@@ -333,6 +333,7 @@ static void LogWhatIsLoaded()
         if (length > 4 && _stricmp(name + length - 4, ".asi") == 0)
         {
             Log("Mod loaded: %s", name);
+            NativeFileHashes::Module(modules[i]);
         }
     }
 }

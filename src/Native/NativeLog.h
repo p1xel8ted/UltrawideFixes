@@ -6,6 +6,11 @@
 #include <cwchar>
 #include <cstring>
 #include <share.h>
+#include <bcrypt.h>
+#include <deque>
+#include <mutex>
+#include <string>
+#pragma comment(lib, "bcrypt.lib")
 
 // Standalone tests use a scratch path without loading an ASI. Game fixes call StartLog.
 static char g_logPath[MAX_PATH];
@@ -64,18 +69,130 @@ static FILE* OpenSecondLog(const wchar_t* path)
 }
 
 // Even one loaded graphics library cannot identify the active renderer.
+namespace NativeFileHashes
+{
+    static bool Compute(const wchar_t* path, char (&hex)[65])
+    {
+        HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+
+        BCRYPT_ALG_HANDLE algorithm = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        BYTE buffer[65536], digest[32];
+        bool ok = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
+                  BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) >= 0;
+        while (ok)
+        {
+            DWORD count;
+            ok = ReadFile(file, buffer, sizeof(buffer), &count, nullptr) != FALSE;
+            if (!ok || !count) break;
+            ok = BCryptHashData(hash, buffer, count, 0) >= 0;
+        }
+        if (ok) ok = BCryptFinishHash(hash, digest, sizeof(digest), 0) >= 0;
+        if (hash) BCryptDestroyHash(hash);
+        if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+        CloseHandle(file);
+        if (!ok) return false;
+
+        const char digits[] = "0123456789abcdef";
+        for (size_t i = 0; i < sizeof(digest); ++i)
+        {
+            hex[2*i] = digits[digest[i] >> 4];
+            hex[2*i+1] = digits[digest[i] & 15];
+        }
+        hex[64] = 0;
+        return true;
+    }
+
+    // Paths stay in the deque for deduplication. Appending keeps the worker's path valid.
+    static std::deque<std::wstring> paths;
+    static std::mutex mutex;
+    static size_t next;
+    static bool running;
+
+    static void Report(const wchar_t* path, const char* result)
+    {
+        const wchar_t* leaf = wcsrchr(path, L'\\');
+        char name[MAX_PATH * 4];
+        if (WideCharToMultiByte(CP_UTF8, 0, leaf ? leaf + 1 : path, -1, name, sizeof(name), nullptr, nullptr))
+            Log("SHA-256 %s: %s", name, result);
+    }
+
+    static DWORD WINAPI Run(void* owner)
+    {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        for (;;)
+        {
+            const wchar_t* path;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (next == paths.size())
+                {
+                    running = false;
+                    break;
+                }
+                path = paths[next++].c_str();
+            }
+            char hex[65];
+            Report(path, Compute(path, hex) ? hex : "unavailable");
+        }
+        FreeLibraryAndExitThread(static_cast<HMODULE>(owner), 0);
+    }
+
+    static void Queue(const wchar_t* path)
+    {
+        if (!g_sessionLog) return;
+        HMODULE owner = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            for (const auto& seen : paths)
+                if (!_wcsicmp(seen.c_str(), path)) return;
+            paths.emplace_back(path);
+            if (running) return;
+            running = true;
+        }
+
+        // Keep the fix loaded until the last queued read finishes.
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&Run), &owner))
+        {
+            HANDLE thread = CreateThread(nullptr, 0, Run, owner, 0, nullptr);
+            if (thread)
+            {
+                CloseHandle(thread);
+                return;
+            }
+            FreeLibrary(owner);
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        while (next < paths.size()) Report(paths[next++].c_str(), "unavailable");
+        running = false;
+    }
+
+    static void Module(HMODULE module)
+    {
+        wchar_t path[MAX_PATH];
+        DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
+        if (length && length < MAX_PATH) Queue(path);
+    }
+}
+
 static void LogGraphicsLibraries()
 {
     static LONG logged;
     if (InterlockedExchange(&logged, 1)) return;
 
-    bool steam = GetModuleHandleA("steam_api64.dll") || GetModuleHandleA("steam_api.dll");
+    HMODULE steam = GetModuleHandleA("steam_api64.dll");
+    if (!steam) steam = GetModuleHandleA("steam_api.dll");
+    if (steam) NativeFileHashes::Module(steam);
     static const char* const graphics[] = { "d3d8.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll",
         "ddraw.dll", "vulkan-1.dll", "opengl32.dll" };
     char loaded[256] = {};
     for (const char* library : graphics)
     {
-        if (!GetModuleHandleA(library)) continue;
+        HMODULE module = GetModuleHandleA(library);
+        if (!module) continue;
+        NativeFileHashes::Module(module);
         if (*loaded) strcat_s(loaded, ", ");
         strcat_s(loaded, library);
     }
@@ -107,7 +224,11 @@ static void LogLocalLoaders()
         DWORD size = GetModuleFileNameW(module, actual, MAX_PATH);
         if (!size || size >= MAX_PATH || _wcsicmp(path, actual) != 0) continue;
         LONG flag = 1L << i;
-        if (!(InterlockedOr(&reported, flag) & flag)) Log("Loader: %ls", actual + (leaf - path));
+        if (!(InterlockedOr(&reported, flag) & flag))
+        {
+            Log("Loader: %ls", actual + (leaf - path));
+            NativeFileHashes::Queue(actual);
+        }
     }
 }
 
@@ -136,7 +257,12 @@ static bool StartLog(HMODULE module, bool startSettings = true)
         wcscpy_s(path + length - 4, 7, L"-2.log");
         g_sessionLog = OpenSecondLog(path);
     }
-    if (g_sessionLog) LogLocalLoaders();
+    if (g_sessionLog)
+    {
+        LogLocalLoaders();
+        NativeFileHashes::Module(module);
+        NativeFileHashes::Module(nullptr); // Game executable
+    }
 #ifdef NATIVE_CONFIG_MANAGER
     if (startSettings) NativeConfig::Start(module, Log);
 #else

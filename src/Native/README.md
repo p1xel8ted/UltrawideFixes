@@ -78,6 +78,8 @@ Call `if (!StartLog(module)) return 0;` once on the startup thread with the ASI'
 
 Call `LogWhatIsLoaded()` after the startup header or on the existing first window reading. Standalone fixes using `NativeLog.h` call `LogGraphicsLibraries()` on their startup thread or existing initialization callback. Keep game guards and timing intact. The shared helper logs once per fix. The build checks these calls and runs single, mixed and empty snapshots in its disposable loader host.
 
+The startup log includes SHA-256 for the game executable, the fix and each reported ASI, local loader, Steam API and graphics library. A background thread reads each distinct path once per session. Only the filename appears in the log. The hash identifies the file on disk, including any changes made before the read. Unreadable files show `unavailable`. Exiting early can leave hashes unfinished.
+
 An invalid module stops startup. If the log is busy or the backup fails, this launch writes to `<stem>-2.log` and leaves the other two alone. Logging is off only if that file is unavailable too. Keep `<stem>.log`, `<stem>.log.bak` (the previous session) and `<stem>-2.log` out of packages.
 
 For new or updated fixes that already observe Direct3D setup calls, include `NativeGraphics.h`. Keep one `NativeGraphics::Stage` per call type. Immediately after the original call, create a local `NativeGraphics::Attempt attempt(stage, result, output)` with the returned HRESULT and the output object's double pointer. Keep it alive through the end of the callback to restore the caller's last error. Use `attempt.usable` before working with the object. Return the original result without changing the outputs. See the three setup calls in `WarriorsAbyss/dllmain.cpp`.

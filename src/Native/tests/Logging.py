@@ -43,10 +43,12 @@ int main(int argc, char** argv)
     source = code.read_text().replace("BOOL WINAPI DllMain", "static HANDLE worker;\nBOOL WINAPI DllMain")
     source = source.replace("CloseHandle(thread);", "worker = thread;")
     code.write_text(source + """
+#include <tests/WaitForHashes.h>
 extern "C" __declspec(dllexport) int Finish(const char* marker)
 {
     if (WaitForSingleObject(worker, 5000) != WAIT_OBJECT_0) return 1;
     CloseHandle(worker);
+    if (!WaitForHashes()) return 2;
     Log("session %s", marker);
     return 0;
 }
