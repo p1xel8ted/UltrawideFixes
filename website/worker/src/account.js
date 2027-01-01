@@ -217,12 +217,17 @@ export async function changeGame(env, voter, action, { page, active, updated }, 
     const remove = action === "save"
       ? "DELETE FROM account_saves WHERE voter = ? AND page = ?"
       : "DELETE FROM account_follows WHERE voter = ? AND page = ?";
-    await db.prepare(remove).bind(voter, page).run();
+    await db.batch([
+      db.prepare(remove).bind(voter, page),
+      db.prepare(`DELETE FROM feed_reads WHERE voter=?1 AND page=?2
+        AND NOT EXISTS (SELECT 1 FROM account_saves WHERE voter=?1 AND page=?2)
+        AND NOT EXISTS (SELECT 1 FROM account_follows WHERE voter=?1 AND page=?2)`).bind(voter,page)
+    ]);
     return;
   }
   await checkPage(env, page);
   if (action === "save") {
-    await db.prepare("INSERT OR IGNORE INTO account_saves (voter, page) VALUES (?, ?)").bind(voter, page).run();
+    await db.prepare("INSERT OR IGNORE INTO account_saves (voter, page, added) VALUES (?, ?, unixepoch())").bind(voter, page).run();
     return;
   }
   if (typeof updated !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(updated) ||

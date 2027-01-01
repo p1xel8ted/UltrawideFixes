@@ -269,6 +269,61 @@ nav button[aria-pressed="true"]:after {
 #accountDialog {
   width: min(460px, 94%);
 }
+#feedButton {
+  position:relative; flex:none; min-height:40px; width:38px;
+  color:var(--muted); margin-left:4px;
+}
+#feedButton:hover { color:var(--sky); }
+#feedButton #unread {
+  position:absolute; top:0; right:-4px; font-size:.6875rem; font-weight:700;
+  box-shadow:0 0 0 2px var(--bg);
+}
+#myUpdates { color:var(--sky); width:100%; min-height:44px; font-weight:600; }
+#myUpdates svg:last-child { margin-left:auto; }
+#feed { width:min(660px,94%); overscroll-behavior:contain; }
+#feed .detailhead { background:var(--raised); position:sticky; top:0; z-index:1; }
+#feedTools, .feedLine, .feedMeta, .feedActions, .feedWarning, .feedWarning > div {
+  display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap;
+}
+#feedTools, #feedMessage { margin:0 24px 14px; }
+#feedTools select {
+  color:var(--fg); background:var(--bg); font:inherit; border:1px solid var(--edge);
+  max-width:100%; padding:8px 12px; border-radius:8px; min-height:42px;
+}
+#feedTools button, .feedActions button, .feedActions a {
+  color:var(--sky); min-height:38px; font-size:.9375rem; font-weight:500;
+}
+#feedTools button:disabled { color:var(--muted); cursor:default; }
+#feedTools button, .feedActions button, .feedLine bdi { margin-left:auto; }
+#feedMessage:empty { display:none; }
+#feedMessage { color:var(--muted); padding:20px 0; }
+#feedList { padding-inline:24px; }
+.feedRow {
+  padding:18px 0 12px; border-top:1px solid var(--edge); overflow-wrap:anywhere;
+  scroll-margin-top:90px;
+}
+.feedName {
+  display:block; width:fit-content; font:600 1.25rem/1.25 Space, DM, sans-serif;
+  letter-spacing:-.02em; margin:6px 0;
+}
+.feedLine, .feedMeta, .feedWarning { font-size:.875rem; color:var(--muted); }
+.feedLine strong { color:var(--sky); }
+.feedWarning { margin:14px 0 8px; padding-left:12px; border-left:3px solid #edb76a; gap:4px 6px; }
+.feedWarning strong { color:var(--fg); margin-right:6px; }
+.feedWarning > div { flex-basis:100%; gap:4px 8px; }
+.feedWarning bdi { color:var(--fg); margin-right:6px; }
+.feedChanges { color:var(--fg); padding-left:20px; margin:12px 0 4px; line-height:1.5; font-size:.9375rem; }
+.feedChanges li::marker { color:var(--muted); }
+.feedActions { margin-top:6px; }
+#feed :is(button,a,select) { scroll-margin-top:90px; }
+@media(max-width:600px) {
+  #feedTools, #feedMessage { margin-inline:16px; }
+  #feedList { padding-inline:16px; }
+  #feed .detailhead { padding-inline:16px; }
+  #feedTools select { flex:1 1 160px; }
+  #feedButton { margin-left:0; width:32px; }
+  .bar:has(#feedButton:not([hidden])) #accountButton:has(img:not([hidden])) span { display:none; }
+}
 #signInPrompt, #signedInPanel {
   padding: 0 24px 20px;
   font-size: 0.9375rem;
@@ -2060,6 +2115,11 @@ html:not(:lang(en)) .intro h1:lang(ru), .intro h1:is(:lang(ko),:lang(zh),:lang(j
 .largeType header .bar:has(#displayOptions) { flex-wrap:wrap; min-height:72px; height:auto; row-gap:6px; padding:10px 0; }
 .largeType header .bar nav { flex-wrap:wrap; min-height:42px; }
 .largeType .bar .links { display:none; }
+@media (min-width:941px) and (max-width:1400px) {
+  .largeType header .bar:has(#feedButton:not([hidden])) nav {
+    order:2; width:100%; margin:0; justify-content:center; height:auto;
+  }
+}
 .largeType #displayOptions { margin-left:auto; }
 .largeType :is(.toolbar,.options,.game-tools,.prefActions) { flex-wrap:wrap; height:auto; }
 @media(max-width:570px) {
@@ -2071,6 +2131,15 @@ html:not(:lang(en)) .intro h1:lang(ru), .intro h1:is(:lang(ko),:lang(zh),:lang(j
 }
 @media(max-width:430px) {
   #displayOptions span, .largeType .brand svg { display:none; }
+  header .bar:has(#feedButton:not([hidden])) #accountButton span { display:none; }
+  header .bar #accountButton[data-initial]:has(img[hidden])::after {
+    content:attr(data-initial); display:grid; place-items:center; width:28px; height:28px;
+    background:var(--raised); border-radius:50%; font-size:1rem;
+  }
+  header .bar:has(#feedButton:not([hidden])) #accountButton { margin:0; padding:0; border:0; }
+  header .bar:has(#feedButton:not([hidden])) { column-gap:5px; }
+  .largeType .bar:has(#feedButton:not([hidden])) .brand { font-size:1.2rem; }
+  .feedWarning strong { hyphens:auto; }
   .bar #accountButton:has(#profileImage:not([hidden])) span { display:none; }
   html:not(:lang(en)) .bar #accountButton span { max-width:5.5em; }
   header .bar:has(#modMenu) nav { display:grid; grid-template-columns:1fr 1fr; gap:0 8px; }

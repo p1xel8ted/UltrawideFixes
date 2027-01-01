@@ -62,6 +62,45 @@ export async function compatibility(env, id, voter, data) {
     totals:Object.fromEntries(result.pop().results.map(row => [row.status,row.total])) });
 }
 
+// The feed contains public project information and aggregate counts only.
+// A read receipt covers exactly what was displayed, even if a new release arrives mid-click.
+export async function updateFeed(env, voter) {
+  const [projects, feedback] = await env.DB.batch([
+    env.DB.prepare(`WITH watching AS (
+        SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1
+      ) SELECT w.page,s.added,f.updated,r.seen FROM watching w
+      LEFT JOIN account_saves s ON s.page=w.page AND s.voter=?1
+      LEFT JOIN account_follows f ON f.page=w.page AND f.voter=?1
+      LEFT JOIN feed_reads r ON r.page=w.page AND r.voter=?1`).bind(voter),
+    env.DB.prepare(`SELECT page,version,build,status,count(*) AS total,max(updated) AS latest FROM compatibility
+      WHERE page IN (SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1)
+      GROUP BY page,version,build,status`).bind(voter)
+  ]);
+  if (!projects.results.length) return Response.json({items:[]});
+  const {registry,history} = await catalog(env);
+  const items = [];
+  for (const row of projects.results) {
+    const listing = registry.pages[row.page];
+    if (!listing) continue;
+    const project = registry.projects[listing.project];
+    const {version, build} = context(listing,history[project.steam]);
+    const released = Date.parse(listing.updated);
+    const totals = {};
+    let warning = 0;
+    for (const entry of feedback.results) {
+      if (entry.page !== row.page || entry.version !== version || entry.build !== build) continue;
+      totals[entry.status] = entry.total;
+      if (entry.status !== "working") warning = Math.max(warning,entry.latest * 1000);
+    }
+    const at = Math.max(released,warning);
+    const baseline = row.updated ? Date.parse(row.updated) : row.added * 1000;
+    items.push({page:row.page,name:listing.name,game:listing.game,version,build,totals,
+      nexus:listing.nexus,updated:listing.updated,at,warning,saved:row.added !== null,
+      following:!!row.updated,unread:at > Math.max(row.seen || 0,baseline)});
+  }
+  return Response.json({items:items.sort((a,b) => b.at-a.at || a.page.localeCompare(b.page))});
+}
+
 export function report({ projects, pages }, history, now) {
   const used = new Map();
   for (const [key, page] of Object.entries(pages)) {

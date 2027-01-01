@@ -11,6 +11,7 @@
         <button id="stayGuest">Keep browsing as a guest</button>
       </div>
       <div id="signedInPanel" hidden>
+        <button id="myUpdates"><i data-i="bell"></i>My updates<i data-i="right"></i></button>
         <a id="manageProjects" href="/UltrawideFixes/manage/" target="_self" hidden>Manage projects<i data-i="right"></i></a>
         <a href="/#saved" target="_self">Saved fixes<i data-i="right"></i></a>
         <a href="/mods/?saved=1" target="_self">Saved mods<i data-i="right"></i></a>
@@ -21,4 +22,22 @@
         <button id="signOut">Sign out</button>
       </div>
       <p id="accountMessage" role="alert"></p>
+    </dialog>
+    <dialog id="feed" aria-labelledby="feedTitle">
+      <div class="detailhead">
+        <h2 id="feedTitle">My updates</h2>
+        <button id="feedClose" aria-label="Close"><i data-i="x"></i></button>
+      </div>
+      <div id="feedTools">
+        <select id="feedFilter" aria-label="Filter updates">
+          <option value="all">All updates</option>
+          <option value="unread">Unread</option>
+          <option value="warning">Compatibility reports</option>
+          <option value="saved">Saved</option>
+          <option value="following">Following</option>
+        </select>
+        <button id="feedRead">Mark all as read</button>
+      </div>
+      <p id="feedMessage" role="status"></p>
+      <div id="feedList"></div>
     </dialog>

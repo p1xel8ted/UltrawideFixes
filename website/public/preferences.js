@@ -232,7 +232,7 @@
     const record = saved.get(node) || {};
     const source = record[attr]?.output === value ? record[attr].source : value;
     const s = source.trim().replace(/\s+/g, " ");
-    const description = parent.closest("#notes,#sections,#summary,#cards article p,[data-search] p,#requirements small");
+    const description = parent.closest("#notes,#sections,#summary,#cards article p,[data-search] p,#requirements small,.feedChanges");
     const english = original && description && parent.closest("#detail");
     let result = s;
     if (current !== "en" && !english) {

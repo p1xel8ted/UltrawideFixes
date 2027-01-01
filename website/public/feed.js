@@ -1,0 +1,143 @@
+const $ = id => document.getElementById(id);
+function make(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+export function updateFeed(call, trackWrite, badge) {
+  const dialog = $("feed"), filter = $("feedFilter"), list = $("feedList");
+  const message = $("feedMessage"), all = $("feedRead");
+  let entries, changes, revision = 0, marking = false;
+  const unread = () => entries?.filter(item => item.unread).length;
+  const fresh = page => entries?.find(item => item.page === page)?.unread;
+  const date = ms => new Intl.DateTimeFormat(window.siteLocale === "en" ? "en-GB" : window.siteLocale, {dateStyle:"medium"}).format(ms);
+  function draw() {
+    badge();
+    if (!dialog.open || !entries) return;
+    const shown = entries.filter(item => filter.value === "all" || item[filter.value]);
+    all.disabled = marking || !unread();
+    message.textContent = shown.length ? "" : !entries.length ?
+      "Save or follow a fix or mod to see updates here." :
+      filter.value === "unread" ? "You’re all caught up." : "No matching updates.";
+    const active = list.contains(document.activeElement) && document.activeElement;
+    const page = active?.closest?.(".feedRow")?.dataset.page;
+    list.replaceChildren(...shown.map(row));
+    if (page) {
+      const replacement = [...list.children].find(el => el.dataset.page === page);
+      (replacement?.querySelector(active.tagName === "BUTTON" ? "button" :
+        active.className === "feedName" ? ".feedName" : ".feedActions a") || filter).focus({preventScroll:true});
+    }
+  }
+  async function mark(items, origin) {
+    if (marking || !items.length) return;
+    marking = true;
+    ++revision;
+    all.disabled = true;
+    if (origin) origin.disabled = true;
+    try {
+      await trackWrite(call("/feed/read", {items:items.map(({page,at}) => ({page,at}))}));
+      for (const item of items) item.unread = false;
+      try { localStorage.setItem("uwf-feed-change",crypto.randomUUID()); } catch {}
+    } catch {
+      message.textContent = "Couldn’t mark updates as read.";
+      if (origin) origin.disabled = false;
+      return;
+    } finally {
+      marking = false;
+      all.disabled = !unread();
+    }
+    draw();
+    if (dialog.open && origin && !dialog.contains(document.activeElement)) filter.focus({preventScroll:true});
+  }
+  function row(item) {
+    const mod = item.page.startsWith("mod:");
+    const url = mod ? "/mods/?mod=" + encodeURIComponent(item.page.slice(4)) : "/#game/" + item.page;
+    const entry = make("article", "", "feedRow");
+    entry.dataset.page = item.page;
+    const line = make("div","","feedLine");
+    if (item.unread) line.append(make("strong","Unread"));
+    if (item.saved) line.append(make("span","Saved"));
+    if (item.following) line.append(make("span","Following"));
+    line.append(make("bdi",date(item.at)));
+    const name = make("a","","feedName");
+    name.href = url;
+    name.target = "_self";
+    name.append(make("bdi",item.game && !item.name.includes(item.game) ? item.game + " · " + item.name : item.name));
+    const meta = make("div","","feedMeta");
+    meta.append(make("span",mod ? "Nexus Mods" : "GitHub"));
+    if (item.version && item.version !== item.updated.slice(0,10)) meta.append(make("bdi",item.version));
+    if (item.at !== Date.parse(item.updated)) meta.append(make("span","Updated"),make("bdi",date(Date.parse(item.updated))));
+    entry.append(line,name,meta);
+    if (item.warning) {
+      const warning = make("div","","feedWarning");
+      warning.append(make("strong","Compatibility reports"));
+      if (item.build) warning.append(make("span","Latest observed Steam build"),make("bdi",item.build));
+      const counts = make("div");
+      for (const [key,label] of [["broken","Broken"],["partial","Partially working"],["working","Working"]]) {
+        if (item.totals[key]) counts.append(make("span",label),make("bdi",String(item.totals[key])));
+      }
+      warning.append(counts);
+      entry.append(warning);
+    }
+    const bullets = changes?.[item.page];
+    if (Array.isArray(bullets) && bullets.length) {
+      const preview = make("ul","","feedChanges");
+      for (const change of bullets) preview.append(make("li",change));
+      entry.append(preview);
+    }
+    const actions = make("div","","feedActions");
+    const log = make("a",mod ? "Logs" : "Changes");
+    log.href = mod ? item.nexus + "?tab=logs" : url + "/changes";
+    log.target = mod ? "_blank" : "_self";
+    log.rel = "noopener noreferrer";
+    for (const link of [name,log]) link.onclick = event => {
+      if (item.unread) mark([item]);
+      if (link.target === "_self" && !event.metaKey && !event.ctrlKey) dialog.close();
+    };
+    actions.append(log);
+    if (item.unread) {
+      const read = make("button","Mark as read");
+      read.onclick = () => mark([item],read);
+      actions.append(read);
+    }
+    entry.append(actions);
+    return entry;
+  }
+  async function refresh() {
+    if (marking) return;
+    const request = ++revision;
+    try {
+      const result = await call("/feed");
+      if (request !== revision || !Array.isArray(result.items)) return;
+      entries = result.items;
+      draw();
+    } catch {
+      if (request === revision && dialog.open) message.textContent = "Couldn’t refresh updates.";
+    }
+  }
+  async function open() {
+    $("accountDialog").close();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    if (!entries) message.textContent = "Loading…";
+    draw();
+    refresh();
+    if (!changes) {
+      try {
+        const response = await fetch(new URL("feed-changes.json",import.meta.url));
+        if (response.ok) changes = await response.json();
+        draw();
+      } catch { /* Direct changelog links remain available. */ }
+    }
+  }
+  $("feedButton").hidden = false;
+  $("myUpdates").onclick = $("feedButton").onclick = open;
+  $("feedClose").onclick = () => dialog.close();
+  filter.onchange = draw;
+  all.onclick = () => mark(entries.filter(item => item.unread),all);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  window.addEventListener("storage", e => { if (e.key === "uwf-feed-change") refresh(); });
+  return {refresh,unread,fresh};
+}

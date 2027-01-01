@@ -1,3 +1,4 @@
+import { updateFeed } from "./feed.js";
 const $ = id => document.getElementById(id);
 const dialog = $("accountDialog");
 const button = $("accountButton");
@@ -9,6 +10,7 @@ const messageKey = "uwf-login-message";
 const writes = new Set();
 let token;
 let catalog;
+let feed;
 export let account;
 
 function forgetLogin() {
@@ -41,7 +43,7 @@ async function call(path, data) {
     credentials: "include",
     headers: { ...authorization(), ...(data && { "Content-Type": "application/json" }) },
     body: data && JSON.stringify(data),
-    keepalive: path === "/save" || path === "/follow" || (!!data && path.startsWith("/reactions/mod:")),
+    keepalive: path === "/feed/read" || path === "/save" || path === "/follow" || (!!data && path.startsWith("/reactions/mod:")),
     signal: AbortSignal.timeout(20000),
     redirect: "error",
   });
@@ -155,7 +157,7 @@ function hasUpdate(game) {
 }
 
 function badge() {
-  const count = followed().filter(hasUpdate).length;
+  const count = feed?.unread() ?? followed().filter(hasUpdate).length;
   $("unread").hidden = !count;
   $("unread").textContent = count;
   button.setAttribute("aria-label", "Account for " + account.login + (count ? ", " + count + " updates" : ""));
@@ -182,7 +184,7 @@ function showLists() {
     link.href = mod ? "/mods/?mod=" + encodeURIComponent(game.page.slice(4)) : "/#game/" + game.page;
     link.target = "_self";
     link.onclick = () => dialog.close();
-    const fresh = hasUpdate(game);
+    const fresh = feed?.fresh(game.page) ?? hasUpdate(game);
     const name = mod ? game.name + " · " + game.game : game.name;
     link.append(listItem(name, fresh ? "New update" : mod ? "View mod" : "View fix"));
     if (fresh) link.className = "fresh";
@@ -244,9 +246,12 @@ export async function initialize(games, params) {
   $("signedInPanel").hidden = false;
   $("accountTitle").textContent = "@" + account.login;
   button.querySelector("span").textContent = account.login;
+  button.dataset.initial = account.login[0].toUpperCase();
   const photo = $("profileImage");
   photo.onload = () => photo.hidden = false;
   photo.src = "https://github.com/" + encodeURIComponent(account.login) + ".png?size=64";
+  feed = updateFeed(call,trackWrite,badge);
+  feed.refresh();
   badge();
   loadOtherFollows().then(() => {
     badge();
@@ -258,6 +263,7 @@ export async function save(page, active) {
   await trackWrite(call("/save", { page, active }));
   account.saved = account.saved.filter(id => id !== page);
   if (active) account.saved.push(page);
+  feed.refresh();
 }
 
 export function followControl(game) {
@@ -280,6 +286,7 @@ export function followControl(game) {
       await trackWrite(call("/follow", { page, active: follow, updated: game.updated }));
       if (follow) account.following[page] = game.updated;
       else delete account.following[page];
+      feed.refresh();
       badge();
       if (control.dataset.page === page) followControl(game);
     } catch (error) {

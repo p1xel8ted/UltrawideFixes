@@ -330,6 +330,12 @@ regular build and leaves the last deployment intact. Reconcile the specific rele
 and rerun sync with its verified evidence. If only deployment failed, rerun the
 workflow without repeating any release writes.
 
+## Personal updates
+
+Signed-in users can open My updates from the header bell or account menu. Each saved or followed listing appears once, ordered by its latest release or current compatibility warning. The site previews up to three changes from the latest GitHub changelog and links Nexus listings to their Logs tab. Reports are public counts for the listed version and latest observed build only.
+
+The unread badge counts listings. Opening an entry from the feed, choosing Mark as read or using Mark all as read stores the displayed timestamp in the account. Mark all includes filtered-out listings. Removing a listing from both Saved and Following clears its read status. Existing bookmarks start at the migration date. Existing follows keep their last viewed release date.
+
 ## Owner issue inbox
 
 Open [Maintenance → Issues](https://www.p1xel8ted.dev/UltrawideFixes/manage/#issues) to review GitHub issues, Nexus reports and player feedback. The refresh workflow reads the six project repositories and Nexus hourly. Issue events in UltrawideFixes also trigger a refresh. The dashboard Refresh button reads the latest stored snapshot. A failed import leaves the previous snapshot in place.

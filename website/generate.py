@@ -1,6 +1,7 @@
 """Build The Ultra-Wide Collection from the tracked catalog and public GitHub releases."""
 
 import argparse
+import html as html_text
 from http.client import HTTPException
 from io import BytesIO
 import json
@@ -253,9 +254,21 @@ def build_catalog(games, rows, history=None):
     return result
 
 
+def latest_changes(notes):
+    """Read only the first change list from the rendered release, as plain text."""
+    section = notes.partition('id="release-changes">')[2]
+    section = re.split(r"<h[12]\b", section, maxsplit=1)[0]
+    bullets = re.search(r"<ul>(.*?)</ul>", section, re.S)
+    if not bullets:
+        return []
+    lines = re.findall(r"<li>(.*?)</li>", bullets[1], re.S)
+    return [" ".join(html_text.unescape(re.sub("<[^>]+>", "", line)).split()) for line in lines[:3]]
+
+
 def write_game_pages(output, games, rows):
     # Only the selected game loads its release. Classic scripts also work from file:// previews.
     folder = output / "releases"
+    changes = {}
     folder.mkdir(exist_ok=True)
     by_tag = public_releases(rows)
     for game in games:
@@ -267,6 +280,7 @@ def write_game_pages(output, games, rows):
         if body.strip() and not rendered.strip():
             raise ValueError(f"Missing rendered GitHub release for {tag}")
         notes = render_release(rendered, tag, artwork=game.get("artwork", True), body=body)
+        changes[page] = latest_changes(notes)
         files = []
         if not game.get("retired"):
             for asset in row["assets"]:
@@ -279,6 +293,7 @@ def write_game_pages(output, games, rows):
         data = json.dumps(detail, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         (folder / f"{page}.js").write_text(f"document.currentScript.release = {data};\n", encoding="utf-8")
     # The Worker checks new reactions against the published games, including shared-tag aliases.
+    (output / "feed-changes.json").write_text(json.dumps(changes, ensure_ascii=False), encoding="utf-8")
     pages = [game.get("page", game["tag"]) for game in games]
     (output / "reaction-pages.json").write_text(json.dumps(pages) + "\n", encoding="utf-8")
     releases_by_page = {g.get("page", g["tag"]): by_tag[g["tag"]]["id"] for g in games}

@@ -14,6 +14,11 @@ from readme import END, START
 
 
 class DetailPageTests(unittest.TestCase):
+    def test_latest_changes(self):
+        notes = '<h2 id="release-changes">Changes</h2><p>1.1</p><ul><li>Fix <b>A &amp; B</b></li></ul>'
+        self.assertEqual(generate.latest_changes(notes + "<ul><li>Old</li></ul>"), ["Fix A & B"])
+        self.assertEqual(generate.latest_changes("<ul><li>Features</li></ul>"), [])
+
     def test_issue_routes_use_the_canonical_repo_and_distribution_versions(self):
         data = {"projects": {"fix:A": {"repository": "owner/fixes"}, "ext": {"repository": None}},
                 "pages": {"A": {"project": "fix:A", "packages": [{"version": "1.1"}, {"version": "1.2"}]},
@@ -44,6 +49,7 @@ class DetailPageTests(unittest.TestCase):
                                  "saved", "total", "followingList"} <= set(ids))
                 self.assertIn('id="accountButton" data-api="https://test.example.workers.dev" data-client="Iv1PublicClient"', page)
                 self.assertTrue({"reactionPanel", "siteTotals"} <= set(ids))
+                self.assertTrue({"feedButton", "feed", "myUpdates", "feedFilter", "feedList", "feedRead"} <= set(ids))
                 self.assertTrue({"compat", "compatChoices", "compatEditor", "compatIssue"} <= set(ids))
                 self.assertLess(page.index('id="releaseTools"'), page.index('id="compat"'))
                 for name in ("requestPanel", "githubNotice"):

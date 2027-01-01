@@ -83,8 +83,8 @@ async function setup(t, discordStatus, bindings = {}) {
         return Response.json({ schemaVersion: 1, projects: {
           "fix:Game": {name:"Game", steam:"123", kind:"fix", status:"listed", pages:["Game", "mod:game/1"]},
         }, pages: {
-          Game: {project:"fix:Game",name:"Game", url:site, packages:[{id:pages.asset || 42, version:"1.0", name:"test.zip"}]},
-          "mod:game/1": {project:"fix:Game",name:"Fix", nexus:"https://www.nexusmods.com/game/mods/1", url:site, version:"1.0"},
+          Game: {project:"fix:Game",name:"Game",updated:"2026-01-01T10:00:00Z",url:site, packages:[{id:pages.asset || 42, version:"1.0", name:"test.zip"}]},
+          "mod:game/1": {project:"fix:Game",name:"Fix",updated:"2026-02-01T10:00:00Z",nexus:"https://www.nexusmods.com/game/mods/1", url:site, version:"1.0"},
         }});
       }
       if (request.url === site + "/UltrawideFixes/reaction-releases.json") {
@@ -179,6 +179,46 @@ async function setup(t, discordStatus, bindings = {}) {
 }
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
+
+test("account feed deduplicates saves and follows, isolates reads and excludes old or private feedback", async t => {
+  const {account,github,pages,mods,db} = await setup(t,null,loginSettings);
+  pages.ids.push("Game");
+  mods.rows.push({domain:"game",id:1});
+  const auth = bearer(await account("/login",{},grant));
+  const get = async () => (await account("/feed",auth)).items;
+  await account("/feed",{},undefined,401);
+  assert.deepEqual(await get(),[]);
+  const active = {page:"Game",active:true};
+  await account("/save",auth,active);
+  assert.equal((await get())[0].unread,false);
+  await account("/follow",auth,{...active,updated:"2025-01-01T00:00:00Z"});
+  await account("/save",auth,{page:"mod:game/1",active:true});
+  const items = await get();
+  assert.equal(items.length,2);
+  assert.equal(items[0].page,"mod:game/1");
+  assert.ok(items[1].unread && items[1].saved && items[1].following);
+  const read = at => account("/feed/read",auth,{items:[{page:"Game",at}]});
+  await read(items[1].at);
+  await read(1);
+  assert.equal((await get())[1].unread,false);
+  await account("/feed/read",auth,{items:[{page:"Game",at:Date.now()+86400000}]},400);
+  github.id++;
+  const other = bearer(await account("/login",{},grant));
+  assert.deepEqual((await account("/feed",other)).items,[]);
+  await account("/compatibility/Game",other,{version:"1.0",build:"765",status:"partial",note:"private info"});
+  const [alert] = await get();
+  assert.equal(alert.page,"Game");
+  assert.equal(alert.totals.partial,1);
+  assert.equal(alert.unread,true);
+  assert.ok(!JSON.stringify(alert).includes("private info"));
+  await db.prepare("UPDATE compatibility SET build='old'").run();
+  assert.equal((await get())[1].warning,0);
+  await account("/save",auth,{page:"Game",active:false});
+  assert.equal((await get()).length,2);
+  await account("/follow",auth,{page:"Game",active:false});
+  assert.equal((await get()).length,1);
+  assert.equal(await db.prepare("SELECT count(*) AS n FROM feed_reads").first("n"),0);
+});
 
 test("compatibility is per account, listing, version and build, with private notes", async t => {
   const { account, github, call, db } = await setup(t, null, loginSettings);
