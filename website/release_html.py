@@ -153,4 +153,18 @@ def render_release(body_html, tag, *, artwork=True, body=""):
     parser = _Release(body, tag, artwork)
     parser.feed(body_html)
     parser.close()
-    return "".join(parser.parts)
+    # GitHub places assets below the notes. Our sidebar, guide and clipboard
+    # each put downloads in different places, so describe the file itself.
+    html = "".join(parser.parts)
+    html = re.sub(
+        r"(<li>|<p>)Grab the latest (?:preferred )?release from below\. ?"
+        r"(?:<strong>Ensure you grab the relevant Steam/GamePass version\.</strong>)?",
+        r'\1<span class="archiveStep">Download the archive that matches your version of the game.</span> ',
+        html,
+    )
+    html = html.replace("<li>Grab the latest release from below, <strong>", "<li>Download <strong>")
+    return re.sub(
+        r"<li>(?:Grab|Download) (<code>[^<]+\.(?:7z|zip)</code>) (?:from )?below\.",
+        r"<li>Download \1.",
+        html,
+    )

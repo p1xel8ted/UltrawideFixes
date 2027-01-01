@@ -4,6 +4,21 @@ from release_html import render_release
 
 
 class ReleaseHTMLTests(unittest.TestCase):
+    def test_download_instructions_are_independent_of_layout(self):
+        for tag in ("NineSols", None):
+            notes = render_release(
+                "<ul><li>Grab the latest release from below. "
+                "<strong>Ensure you grab the relevant Steam/GamePass version.</strong></li>"
+                "<li>\n<p>Grab the latest preferred release from below. Use 7-Zip.</p></li>"
+                "<li>Download <code>fix.zip</code> from below.</li>"
+                "<li>Grab <code>fix.7z</code> below.</li>"
+                "<li>See the screenshots below.</li></ul>", tag)
+            self.assertEqual(notes.count('class="archiveStep"'), 2)
+            self.assertEqual(notes.count("below"), 1)
+            self.assertIn("Use 7-Zip.", notes)
+            self.assertIn("Download <code>fix.zip</code>.", notes)
+            self.assertIn("See the screenshots below.", notes)
+
     def test_permanent_links_for_both_styles_of_github_upload(self):
         asset = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
         signed = f"https://private-user-images.githubusercontent.com/123/456-{asset}.jpg?jwt=temporary"

@@ -186,10 +186,11 @@ function renderGuide() {
         } else guideLink(guideElement(order,"li"),item.name,$("files").href);
       }
     }
-    if (files.length) {
+    const inlineDownload = choices.length === 1 && notes.querySelector(".archiveStep");
+    if (files.length && !inlineDownload) {
       guideElement(steps,"h4","Downloads");
       for (const file of choices) guideLink(guideElement(steps,"p"),file.name,file.url).translate = false;
-    } else if (!group?.items.size || group.cycle) {
+    } else if (!files.length && (!group?.items.size || group.cycle)) {
       guideLink(guideElement(steps,"p"),info.redirect ? "Installation instructions" : "View on Nexus Mods",info.redirect || $("files")?.href || $("release").href);
     }
     const count = guideSections(steps,id => {
@@ -198,6 +199,15 @@ function renderGuide() {
       if (!/^(steam-deck|macos|unix|linux)/.test(id)) return false;
       return !os || (os === "mac" ? id.includes("mac") : os !== "windows" && !id.startsWith("macos"));
     },orderLinks);
+    if (choices.length === 1) {
+      const file = choices[0];
+      for (const step of steps.querySelectorAll(".archiveStep")) {
+        step.replaceChildren();
+        guideElement(step,"span","Download");
+        step.append(" ");
+        guideLink(step,file.name,file.url).translate = false;
+      }
+    }
     if (!count && !info.redirect) {
       // Short Vortex descriptions have no heading. Potion Permit uses a bold
       // paragraph for its installation heading. Both may already be translated.
