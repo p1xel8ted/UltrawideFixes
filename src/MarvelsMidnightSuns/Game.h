@@ -56,10 +56,9 @@ static void Calculate(ViewInfo* view, BYTE axis, void* viewport, ProjectionData*
         screenHeight = int(height);
     }
     const bool boxed = (view->flags & 1) && !view->orthographic && view->aspect > 0 && width > 0 && height > 0;
-    const bool remove = boxed && settings.bars;
     const int percent = playing && !boxed && !view->orthographic ? settings.fov.load() : 100;
     const float fov = view->fov;
-    if (remove)
+    if (boxed)
     {
         view->flags &= ~1;
         // On a narrower screen keep the full width of the shot and show more above and below.
@@ -70,7 +69,7 @@ static void Calculate(ViewInfo* view, BYTE axis, void* viewport, ProjectionData*
         }
     }
     else if (percent != 100) view->fov = min(170.f, fov * percent / 100);
-    calculate(view, remove ? 0 : axis, viewport, data);
+    calculate(view, boxed ? 0 : axis, viewport, data);
 
     static thread_local int lastState = -1, lastPercent = 100;
     static thread_local float lastAspect, lastWidth, lastHeight;
@@ -78,10 +77,10 @@ static void Calculate(ViewInfo* view, BYTE axis, void* viewport, ProjectionData*
     {
         // The game also asks how much a camera would see before choosing it.
         static bool asked;
-        if (!asked) Log("The game measured a camera without drawing it, angle %.1f, %s.", fov, remove ? "bars removed" : "left alone");
+        if (!asked) Log("The game measured a camera without drawing it, angle %.1f, %s.", fov, boxed ? "bars removed" : "left alone");
         asked = true;
         view->fov = fov;
-        if (remove) view->flags |= 1;
+        if (boxed) view->flags |= 1;
         return;
     }
     static thread_local NativeDisplay::Diagnostics display;
@@ -96,7 +95,7 @@ static void Calculate(ViewInfo* view, BYTE axis, void* viewport, ProjectionData*
     }
     display.report(frame, Log);
 
-    const int state = boxed ? (remove ? 2 : 1) : playing ? 3 : 0;
+    const int state = boxed ? 1 : playing ? 2 : 0;
     if (state != lastState || percent != lastPercent || (boxed && view->aspect != lastAspect) || width != lastWidth || height != lastHeight)
     {
         lastState = state;
@@ -106,12 +105,12 @@ static void Calculate(ViewInfo* view, BYTE axis, void* viewport, ProjectionData*
         lastHeight = height;
         if (!boxed) Log("%s fills the %.0fx%.0f screen already, angle %.1f, drawn at %.1f.", playing ? "Gameplay camera" : "Camera",
             width, height, fov, view->fov);
-        else Log("Camera held at %.3f:1 on a %.0fx%.0f screen, angle %.1f. %s, angle %.1f, picture %ldx%ld.", view->aspect,
-            width, height, fov, remove ? "Bars removed" : "Bars kept", view->fov, out.right - out.left, out.bottom - out.top);
+        else Log("Camera held at %.3f:1 on a %.0fx%.0f screen, angle %.1f. Bars removed, angle %.1f, picture %ldx%ld.", view->aspect,
+            width, height, fov, view->fov, out.right - out.left, out.bottom - out.top);
     }
 
     view->fov = fov;
-    if (remove) view->flags |= 1;
+    if (boxed) view->flags |= 1;
 }
 
 // The game copies the camera in use into one final camera. Close-ups and cutscenes replace that camera with their own.
