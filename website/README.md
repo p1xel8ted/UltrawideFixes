@@ -1,6 +1,6 @@
 # Maintaining The Ultra-Wide Collection
 
-The [library](https://p1xel8ted.github.io/) and the [game index](../README.md)
+The [library](https://www.p1xel8ted.dev/) and the [game index](../README.md)
 use [games.json](games.json). Every game has a display name, an exact GitHub release tag,
 engine, loader and the IDs of the current downloads. Two games can share a tag.
 The first import records existing public asset IDs. Subsequent package changes require
@@ -57,11 +57,11 @@ of the collection. Use `target="_self"` for jumps within the page, like Back to 
 
 ### Game pages
 
-Each game has a shareable URL such as [LIVE A LIVE](https://p1xel8ted.github.io/#game/LiveALive).
+Each game has a shareable URL such as [LIVE A LIVE](https://www.p1xel8ted.dev/#game/LiveALive).
 The part after `#game/` defaults to the release tag. Set a unique, stable `page`
 in `games.json` for games sharing a tag. **Copy link** copies the game URL.
 The contents list also links to individual sections such as
-[Installation](https://p1xel8ted.github.io/#game/LiveALive/installation).
+[Installation](https://www.p1xel8ted.dev/#game/LiveALive/installation).
 
 The build uses GitHub's rendered release descriptions. It keeps the supported
 formatting and links and uses permanent public image URLs from the Markdown.
@@ -102,7 +102,7 @@ for the callback and credentials.
 
 ### Game requests
 
-The [Requests tab](https://p1xel8ted.github.io/#requests) combines approved
+The [Requests tab](https://www.p1xel8ted.dev/#requests) combines approved
 [on-site requests](worker/README.md) and open GitHub issues. Use the Worker
 dashboard for on-site requests. The game name, status and total votes are public
 after approval. The store link, resolution, anti-cheat answer, problem and
