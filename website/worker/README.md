@@ -239,3 +239,12 @@ To return to GitHub-only requests, remove both variables and rebuild Pages.
 New requests are text only. The moderator can still view screenshots on older
 reports. Keep any existing private R2 binding while reports reference its files.
 D1 attachments remain accessible without R2.
+
+## Developer test history
+
+Maintenance checks default to private. Choosing a platform and pressing
+**Verify and publish** adds a test to the listing. The project displays up
+to 20 distinct public date, platform and version combinations. The date uses
+UTC. An observed Steam build does not establish which build was tested.
+Undoing the latest verification also removes its public entry. A new private
+check keeps earlier published tests in history.

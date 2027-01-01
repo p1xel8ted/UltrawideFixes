@@ -514,6 +514,15 @@ test("management uses the verified GitHub owner ID, not the login or a client cl
   await account(route,auth,{page:"Game",undo:1},409);
   await account(route,auth,{page:"Game",undo:verified.verified.checked});
   assert.equal((await account("/manage/maintenance",auth))[0].verified,undefined);
+  assert.equal((await call("/compatibility/Game")).checks,undefined);
+  await account(route,auth,{...check,publishPlatform:"private note"},400);
+  await account(route,guest,{...check,publishPlatform:"Windows"},403);
+  await account(route,auth,{...check,publishPlatform:"Windows"});
+  const [entry] = (await call("/compatibility/Game")).checks;
+  assert.deepEqual(entry,{date:new Date().toISOString().slice(0,10),version:check.version,platform:"Windows"});
+  const saved = (await account("/manage/maintenance",auth))[0].verified;
+  await account(route,auth,{page:"Game",undo:saved.checked});
+  assert.equal((await call("/compatibility/Game")).checks,undefined);
   await account("/logout",auth,{});
   await account("/manage/maintenance",auth,undefined,401);
 });

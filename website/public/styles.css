@@ -1253,6 +1253,9 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
 #compat h2 { font-size: 1.125rem; letter-spacing: -.02em; }
 #compatVersion, #compatActions, #compatChoices { display:flex; align-items:center; flex-wrap:wrap; }
 #compatVersion, #compatActions { gap:4px 16px; color:var(--muted); font-size:.875rem; }
+#tested summary { color:var(--sky); cursor:pointer; padding:10px 0; margin:6px 0; }
+#tested summary:focus-visible { outline-offset:0; }
+#tested ul { margin:0 0 8px; padding-left:20px; font-size:.9rem; }
 #compatVersion:not(:empty) { margin-top:6px; }
 #compatChoices { gap:8px; margin-top:12px; }
 #compatChoices button {

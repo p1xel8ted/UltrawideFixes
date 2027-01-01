@@ -151,13 +151,16 @@ export async function compatibility(env, id, voter, data) {
         .bind(...args, voter, data.status, data.status === "working" ? "" : data.note.trim()));
     }
   }
+  statements.push(db.prepare(`SELECT date(checked,'unixepoch') AS date,version,platform FROM public_checks
+    WHERE page=? GROUP BY date,version,platform ORDER BY max(checked) DESC LIMIT 20`).bind(id));
   statements.push(db.prepare(`SELECT status, count(*) AS total FROM compatibility
     WHERE page=? AND version=? AND build=? GROUP BY status`).bind(...args));
   if (voter) statements.push(db.prepare(`SELECT status,note FROM compatibility
     WHERE page=? AND version=? AND build=? AND voter=?`).bind(...args, voter));
   const result = await db.batch(statements);
   const mine = voter ? result.pop().results[0] : undefined;
-  return Response.json({ version, build, mine,
+  const checks = result[result.length-2].results;
+  return Response.json({ version, build, mine, ...(checks.length ? {checks} : {}),
     totals:Object.fromEntries(result.pop().results.map(row => [row.status,row.total])) });
 }
 
@@ -257,8 +260,10 @@ export async function verifyListing(env, data) {
   if (typeof page !== "string" || !page || page.length > 256) throw new AccountError(400,"Invalid listing.");
   if (undo !== undefined) {
     if (!Number.isSafeInteger(undo)) throw new AccountError(400,"Invalid check.");
-    const result = await env.DB.prepare("DELETE FROM maintenance_checks WHERE page=? AND checked=?")
-      .bind(page,undo).run();
+    const [,result] = await env.DB.batch([
+      env.DB.prepare(`DELETE FROM public_checks WHERE page=? AND checked=? AND EXISTS
+        (SELECT 1 FROM maintenance_checks WHERE page=? AND checked=?)`).bind(page,undo,page,undo),
+      env.DB.prepare("DELETE FROM maintenance_checks WHERE page=? AND checked=?").bind(page,undo)]);
     if (!result.meta.changes) throw new AccountError(409,"Check changed. Refresh and try again.");
   } else {
     const [registry, history] = await Promise.all([read(env,"project-registry"),read(env,"steam-history")]);
@@ -268,8 +273,16 @@ export async function verifyListing(env, data) {
     const current = context(listing,history[project.steam]);
     if (released !== (listing.updated || "") || version !== current.version || build !== current.build)
       throw new AccountError(409,"Release or Steam build changed. Refresh before verifying.");
-    await env.DB.prepare(`INSERT OR REPLACE INTO maintenance_checks
-      (page,released,version,build,checked) VALUES(?,?,?,?,unixepoch())`).bind(page,released,version,build).run();
+    const platform = data.publishPlatform;
+    if (platform !== undefined && !["Windows","Linux","Steam Deck","Proton","macOS"].includes(platform))
+      throw new AccountError(400,"Invalid platform.");
+    const previous = await env.DB.prepare("SELECT checked FROM maintenance_checks WHERE page=?").bind(page).first();
+    const checked = Math.max(Math.floor(Date.now()/1000), (previous?.checked || 0)+1);
+    const writes = [env.DB.prepare(`INSERT OR REPLACE INTO maintenance_checks
+      (page,released,version,build,checked) VALUES(?,?,?,?,?)`).bind(page,released,version,build,checked)];
+    if (platform) writes.push(env.DB.prepare(`INSERT OR REPLACE INTO public_checks
+      (page,checked,version,platform) VALUES(?,?,?,?)`).bind(page,checked,version,platform));
+    await env.DB.batch(writes);
   }
   return Response.json({ok:true});
 }

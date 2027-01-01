@@ -246,8 +246,21 @@ export function maintenance({ api, run, message }) {
         message([title(row), payload.undo ? "Verification removed" : "Verified", updated?.queue].filter(Boolean).join(" · "));
       });
       body.append(button);
+      return button;
     }
-    action(verified ? "Verify again" : "Mark as verified",{released:row.updated || "",...current});
+    const platform = element("select","");
+    platform.setAttribute("aria-label","Publish tested platform");
+    platform.add(new Option("Private check",""));
+    for (const name of ["Windows","Linux","Steam Deck","Proton","macOS"])
+      platform.add(new Option("Publish · "+name,name));
+    body.append(platform);
+    const payload = {released:row.updated || "",...current};
+    const label = verified ? "Verify again" : "Mark as verified";
+    const save = action(label,payload);
+    platform.onchange = () => {
+      payload.publishPlatform = platform.value || undefined;
+      save.textContent = platform.value ? "Verify and publish" : label;
+    };
     if (verified) action("Undo verification",{undo:verified.checked});
     body.append(status);
   }

@@ -59,6 +59,9 @@ function showCompatibility(page) {
   editor.hidden = remove.hidden = issue.hidden = retry.hidden = choices.hidden = true;
   message.textContent = note.value = "";
   $("compatVersion").replaceChildren();
+  const tested = $("tested");
+  tested.hidden = true;
+  tested.open = false;
   function select(status) {
     selection = status;
     for (const button of buttons) pressed(button, button.value === status);
@@ -66,6 +69,12 @@ function showCompatibility(page) {
   function render() {
     const {mine, totals, version, build} = snapshot;
     const info = $("compatVersion");
+    tested.hidden = !snapshot.checks?.length;
+    tested.querySelector("ul").replaceChildren(...(snapshot.checks || []).map(check => {
+      const li = document.createElement("li");
+      li.textContent = [check.date, check.platform, check.version].filter(Boolean).join(" · ");
+      return li;
+    }));
     info.replaceChildren();
     const versionLabel = /^\d{4}-\d\d-\d\d$/.test(version) ? "Updated" : "Version";
     for (const [label,value] of [[versionLabel,version],["Latest observed Steam build",build]]) {
