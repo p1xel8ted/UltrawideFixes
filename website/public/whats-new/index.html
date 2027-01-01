@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>What’s new · p1xel8ted</title>
+  <link rel="canonical" href="https://www.p1xel8ted.dev/UltrawideFixes/whats-new/">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="news.css">
+  <script defer src="news.js"></script>
+  <script defer src="../preferences.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="/"><svg viewBox="0 0 44 28" width="44" height="28" aria-hidden="true" fill="currentColor">
+    <path fill-rule="evenodd" d="M0 2h2V0h40v2h2v20h-2v2H2v-2H0zm3 1v18h38V3Z"/>
+    <path d="M6 18v-3h3v-3h3V9h3v3h3v3h3v-3h3V9h3V6h3v3h3v3h3v3h2v3ZM13 26h18v2H13Z"/>
+  </svg>p1xel8ted</a>
+  <nav><a href="/games/">All games</a><a href="/">Ultrawide fixes</a><a href="/mods/">Game Mods</a></nav>
+</div></header>
+<main class="news">
+  <div class="newsHeading"><h1>What’s new</h1><div><a href="rss.xml">RSS</a><a href="atom.xml">Atom</a></div></div>
+  <div id="newsKind" hidden>
+    <select aria-label="Project type">
+      <option value="">All projects</option><option value="fix">Ultrawide fixes</option>
+      <option value="mod">Game mods</option><option value="tool">Tools</option>
+    </select>
+    <label id="newsFollowing" hidden><input type="checkbox"> <span>Following</span></label>
+    <button id="newsLogin" hidden>Sign in with GitHub</button>
+  </div>
+  <p id="newsEmpty" role="status" hidden>No matching updates.</p>
+  <div id="newsStream"><!-- releases --></div>
+</main>
+</body></html>

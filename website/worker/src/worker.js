@@ -1,5 +1,5 @@
 import { AccountError, accountData, authenticate, changeGame, hash, signIn, siteSession, validPage, isOwner } from "./account.js";
-import { maintenance, verifyListing, compatibility, updateFeed } from "./maintenance.js";
+import { maintenance, verifyListing, compatibility, updateFeed, followHub, hubPages } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
@@ -457,6 +457,10 @@ async function accountRoute(request, env, path) {
     return Response.json({ remembered: !!remembered && await isOwner(remembered.voter) });
   }
   const session = remembered && !request.headers.has("Authorization") ? remembered : await authenticate(request, env);
+  if (path === "/account/game" && request.method === "POST") {
+    await limitChanges(request,env,"account",session.voter);
+    return followHub(env,session.voter,await body(request));
+  }
   if (path === "/account/feed" && request.method === "GET") return updateFeed(env,session.voter);
   if (path === "/account/feed/read" && request.method === "POST") {
     await limitChanges(request,env,"account",session.voter);
@@ -464,12 +468,14 @@ async function accountRoute(request, env, path) {
     if (!Array.isArray(items) || !items.length || items.length > 500 ||
         items.some(item => !validPage(item?.page) || !Number.isSafeInteger(item.at) || item.at < 0 ||
           item.at > Date.now()+60000)) throw new HttpError(400,"Invalid update.");
+    const watched = await hubPages(env,session.voter);
     await env.DB.prepare(`INSERT INTO feed_reads(voter,page,seen)
       SELECT ?1, json_extract(value,'$.page'), json_extract(value,'$.at') FROM json_each(?2)
       WHERE json_extract(value,'$.page') IN (
-        SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1)
+        SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1
+        UNION SELECT value FROM json_each(?3))
       ON CONFLICT(voter,page) DO UPDATE SET seen=max(feed_reads.seen,excluded.seen)`)
-      .bind(session.voter,JSON.stringify(items)).run();
+      .bind(session.voter,JSON.stringify(items),JSON.stringify([...watched.keys()])).run();
     return Response.json({ok:true});
   }
   const listing = path.match(/^\/account\/compatibility\/(.+)$/)?.[1];
@@ -511,7 +517,7 @@ async function accountRoute(request, env, path) {
   }
   if (request.method === "POST" && (path === "/account/save" || path === "/account/follow")) {
     await limitChanges(request, env, "account", session.voter);
-    await changeGame(env, session.voter, path.slice("/account/".length), await body(request), checkPage);
+    await changeGame(env, session.voter, path.slice("/account/".length), await body(request), checkPage, hubPages);
     return Response.json({ ok: true });
   }
   throw new HttpError(404, "Not found.");

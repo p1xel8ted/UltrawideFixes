@@ -90,8 +90,9 @@ async function restore(params) {
       throw new Error("GitHub sign-in expired. Please start again.");
     }
     if (pending.back?.startsWith("#")) history.replaceState(null, "", location.origin + "/" + pending.back);
-    // GitHub always returns to /. Only resume the local mods route after checking state.
-    const mods = /^\/mods\/(?:[?#]|$)/.test(pending.back);
+    // Only resume recognised local pages after checking state.
+    const resume = /^\/mods\/(?:[?#]|$)/.test(pending.back) ||
+      /^\/(?:games\/[A-Za-z0-9_-]+|UltrawideFixes\/whats-new)\/$/.test(pending.back);
     try {
       if (!params.get("code")) throw new Error("Sign-in cancelled. You’re browsing as a guest.");
       const result = await call("/login", { code: params.get("code"), verifier: pending.verifier,
@@ -110,11 +111,11 @@ async function restore(params) {
         location.replace("/UltrawideFixes/manage/");
         return;
       }
-      if (!mods) {
+      if (!resume) {
         return result.account;
       }
     } catch (error) {
-      if (!mods) throw error;
+      if (!resume) throw error;
       sessionStorage.setItem(messageKey, error.message);
     }
     location.replace(location.origin + pending.back);
@@ -178,6 +179,13 @@ function showLists() {
   const requests = $("trackedRequests");
   following.replaceChildren();
   requests.replaceChildren();
+  for (const [hub,name] of Object.entries(account.games || {})) {
+    const link = document.createElement("a");
+    link.href = "/games/" + encodeURIComponent(hub) + "/";
+    link.target = "_self";
+    link.append(listItem(name,"Following game"));
+    following.append(link);
+  }
   for (const game of followed()) {
     const link = document.createElement("a");
     const mod = game.page.startsWith("mod:");

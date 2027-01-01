@@ -184,6 +184,29 @@ async function setup(t, discordStatus, bindings = {}) {
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
 
+test("whole-game follows include all listings, keep direct follows and share read state", async t => {
+  const {account,pages,db} = await setup(t,null,loginSettings);
+  pages.ids.push("Game");
+  const auth = bearer(await account("/login",{},grant));
+  const get = async () => (await account("/feed",auth)).items;
+  const follow = {hub:"123",active:true};
+  await account("/game",{},follow,401);
+  await account("/game",auth,{hub:"missing",active:true},404);
+  await account("/game",auth,follow);
+  assert.deepEqual((await account("",auth)).account.games,{"123":"Game"});
+  assert.ok((await get()).every(i => i.following && !i.unread));
+  await db.prepare("UPDATE game_follows SET added=1").run();
+  const items = await get();
+  assert.equal(items.length,2);
+  assert.ok(items.every(i => i.unread));
+  await account("/feed/read",auth,{items:items.map(({page,at}) => ({page,at}))});
+  assert.ok((await get()).every(i => !i.unread));
+  await account("/follow",auth,{page:"Game",active:true,updated:"2025-01-01T00:00:00Z"});
+  assert.equal((await get()).length,2);
+  await account("/game",auth,{...follow,active:false});
+  assert.deepEqual((await get()).map(i => [i.page,i.unread]),[["Game",false]]);
+});
+
 test("account feed deduplicates saves and follows, isolates reads and excludes old or private feedback", async t => {
   const {account,github,pages,mods,db} = await setup(t,null,loginSettings);
   pages.ids.push("Game");

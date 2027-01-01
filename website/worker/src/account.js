@@ -66,15 +66,17 @@ export async function isOwner(voter) {
 }
 
 export async function accountData(db, { voter, login }) {
-  const [saved, following, votes, requests, preferences] = await db.batch([
+  const [saved, following, votes, requests, preferences, hubs] = await db.batch([
     db.prepare("SELECT page FROM account_saves WHERE voter = ? ORDER BY page").bind(voter),
     db.prepare("SELECT page, updated FROM account_follows WHERE voter = ?").bind(voter),
     db.prepare("SELECT request_id FROM votes WHERE voter = ? ORDER BY request_id").bind(voter),
     db.prepare("SELECT id, name, status FROM requests WHERE owner = ? ORDER BY id DESC").bind(voter),
     db.prepare("SELECT display FROM account_preferences WHERE voter = ?").bind(voter),
+    db.prepare("SELECT hub,name FROM game_follows WHERE voter=? ORDER BY name").bind(voter),
   ]);
   return {
     login,
+    ...(hubs.results.length ? {games:Object.fromEntries(hubs.results.map(r => [r.hub,r.name]))} : {}),
     ...(await isOwner(voter) ? { manager: true } : {}),
     saved: saved.results.map(row => row.page),
     following: Object.fromEntries(following.results.map(row => [row.page, row.updated])),
@@ -207,7 +209,7 @@ export function validPage(page) {
     /^(?:[A-Za-z0-9][A-Za-z0-9._-]*|mod:[a-z0-9-]+\/[1-9]\d*)$/.test(page);
 }
 
-export async function changeGame(env, voter, action, { page, active, updated }, checkPage) {
+export async function changeGame(env, voter, action, { page, active, updated }, checkPage, hubPages) {
   if (!validPage(page) || typeof active !== "boolean") {
     throw new AccountError(400, "Choose a valid game or mod and action.");
   }
@@ -217,11 +219,12 @@ export async function changeGame(env, voter, action, { page, active, updated }, 
     const remove = action === "save"
       ? "DELETE FROM account_saves WHERE voter = ? AND page = ?"
       : "DELETE FROM account_follows WHERE voter = ? AND page = ?";
+    const watched = await hubPages(env,voter);
     await db.batch([
       db.prepare(remove).bind(voter, page),
-      db.prepare(`DELETE FROM feed_reads WHERE voter=?1 AND page=?2
+      db.prepare(`DELETE FROM feed_reads WHERE voter=?1 AND page=?2 AND ?3=0
         AND NOT EXISTS (SELECT 1 FROM account_saves WHERE voter=?1 AND page=?2)
-        AND NOT EXISTS (SELECT 1 FROM account_follows WHERE voter=?1 AND page=?2)`).bind(voter,page)
+        AND NOT EXISTS (SELECT 1 FROM account_follows WHERE voter=?1 AND page=?2)`).bind(voter,page,Number(watched.has(page)))
     ]);
     return;
   }

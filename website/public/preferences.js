@@ -127,10 +127,10 @@
     }
   }
   window.addEventListener("site-logout", event => clearCache(event.detail));
-  async function request(data) {
+  async function request(data, endpoint = "/account/preferences") {
     const token = sessionStorage.getItem("uwf-session");
     if (!api || (!token && !localStorage.getItem("uwf-site-login"))) return;
-    const result = await fetch(api + (data ? "/account/preferences" : "/account"), {
+    const result = await fetch(api + (data ? endpoint : "/account"), {
       method:data ? "POST" : "GET", credentials:"include", redirect:"error",
       headers:{Authorization:token ? "Bearer " + token : "Session",
         ...(data && {"Content-Type":"application/json"})},
@@ -179,11 +179,74 @@
       save(settings, true);
     }
   }
+  const hub = location.pathname.match(/^\/games\/([A-Za-z0-9_-]+)\/$/)?.[1];
+  const mast = document.querySelector(".mast .wrap");
+  const news = get("newsStream");
+  let signedIn, followButton;
+  function showFollows(account) {
+    signedIn = account;
+    if (followButton) {
+      const active = Object.hasOwn(account.games || {},hub);
+      followButton.textContent = active ? "Following game" : "Follow game";
+      followButton.setAttribute("aria-pressed",String(active));
+    }
+    if (news) {
+      for (const row of news.querySelectorAll("article")) {
+        row.toggleAttribute("data-followed",Object.hasOwn(account.games || {},row.dataset.hub) ||
+          Object.hasOwn(account.following || {},row.dataset.page));
+      }
+      get("newsFollowing").hidden = false;
+      get("newsLogin").hidden = true;
+      get("newsKind").dispatchEvent(new Event("change"));
+    }
+  }
+  if (mast || news) {
+    const client = "__HUB_CLIENT__";
+    const loginHere = async () => (await import(new URL("github-login.js",base))).signIn(client,location.pathname);
+    const status = document.createElement("div");
+    status.setAttribute("role","status");
+    (mast || news).before(status);
+    status.textContent = sessionStorage.getItem("uwf-login-message") || "";
+    sessionStorage.removeItem("uwf-login-message");
+    if (news && client) {
+      get("newsLogin").hidden = false;
+      get("newsLogin").onclick = loginHere;
+    }
+    if (mast) {
+      const link = document.createElement("a");
+      link.className = "newsLink";
+      link.href = "/UltrawideFixes/whats-new/";
+      link.textContent = "What’s new";
+      mast.append(link,status);
+    }
+    if (mast && hub && hub !== "tools" && api && client) {
+      followButton = document.createElement("button");
+      followButton.id = "hubFollow";
+      followButton.textContent = "Follow game";
+      status.before(followButton);
+      followButton.onclick = async () => {
+        if (!signedIn) return loginHere();
+        const active = !Object.hasOwn(signedIn.games || {},hub);
+        followButton.disabled = true;
+        try {
+          if (!await request({hub,active},"/account/game")) throw new Error();
+          const games = signedIn.games ||= {};
+          if (active) games[hub] = document.querySelector("h1").textContent;
+          else delete games[hub];
+          showFollows(signedIn);
+          status.textContent = "";
+          localStorage.setItem("uwf-feed-change",crypto.randomUUID());
+        } catch { status.textContent = "Couldn’t save changes."; }
+        finally { followButton.disabled = false; }
+      };
+    }
+  }
   document.addEventListener("site-account", event => restore(event.detail));
   async function refresh() {
     const before = revision;
     try {
       const result = await request();
+      if (result?.account && (mast || news) && !followButton?.disabled) showFollows(result.account);
       if (result && (before === revision || !login)) restore(result.account);
     } catch { /* The current device remains usable offline. */ }
   }
@@ -232,7 +295,7 @@
     const record = saved.get(node) || {};
     const source = record[attr]?.output === value ? record[attr].source : value;
     const s = source.trim().replace(/\s+/g, " ");
-    const description = parent.closest("#notes,#sections,#summary,#cards article p,[data-search] p,#requirements small,.feedChanges");
+    const description = parent.closest("#notes,#sections,#summary,#cards article p,#newsStream article p,[data-search] p,#requirements small,.feedChanges");
     const english = original && description && parent.closest("#detail");
     let result = s;
     if (current !== "en" && !english) {
@@ -275,7 +338,8 @@
     const date = new Intl.DateTimeFormat(current === "en" ? "en-GB" : locale(current), { dateStyle:"medium" });
     for (const el of document.querySelectorAll("time[datetime]")) {
       const value = new Date(el.dateTime);
-      if (!Number.isNaN(value.getTime())) el.textContent = date.format(value);
+      if (!Number.isNaN(value.getTime())) el.textContent = news ?
+        new Intl.DateTimeFormat(window.siteLocale,{dateStyle:"medium",timeZone:"UTC"}).format(value) : date.format(value);
     }
     localize(document.body);
     if (current !== "en") observer.observe(document.body, {subtree:true, childList:true, characterData:true, attributeFilter:attributes});

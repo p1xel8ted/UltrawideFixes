@@ -505,6 +505,10 @@ h3 {
   color: #c5d0e0;
   margin-top: 2px;
 }
+.newsLink { display:inline-block; color:var(--sky); font-weight:600; margin:10px 0 0 18px; }
+.mast .newsLink { margin-left:0; margin-right:20px; }
+.mast #hubFollow { margin-top:12px; padding:8px 14px; border:1px solid var(--sky); border-radius:7px; background:var(--bg); color:var(--sky); }
+.mast #hubFollow[aria-pressed=true] { background:var(--sky); color:#091219; }
 #allGames, #meta .hubLink {
   display: inline-block;
   color: var(--sky);

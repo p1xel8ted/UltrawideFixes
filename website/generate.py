@@ -408,6 +408,7 @@ def build_details(output, registry=None):
     # Standalone game hubs have no account button to carry the public API origin.
     api = os.getenv("REQUESTS_API", "").rstrip("/")
     preferences = preferences.replace('"__ACCOUNT_API__"', json.dumps(api))
+    preferences = preferences.replace('"__HUB_CLIENT__"', json.dumps(os.getenv("UW_LOGIN_CLIENT_ID", "")))
     (output / "preferences.js").write_text(preferences, encoding="utf-8")
     shared += "\n" + preferences
     shared += "\n" + (HERE / "reactions.js").read_text(encoding="utf-8")
@@ -472,6 +473,8 @@ def main():
     mods = build_mods(output, games, args.descriptions)
     write_changed(index, render_mod_menu(page, mods))
     registry = build_registry(games, library, public_releases(rows), mods)
+    from news import publish
+    publish(output, registry, library, mods)
     # Public per-listing totals. Never combine GitHub and Nexus downloads.
     counts = {item["page"]: [item["downloads"], item.get("approximate", False)] for item in library}
     counts.update({f'mod:{mod["domain"]}/{mod["id"]}': [mod["downloads"], False] for mod in mods})

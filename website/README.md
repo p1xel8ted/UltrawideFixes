@@ -1,5 +1,12 @@
 # Maintaining The Ultra-Wide Collection
 
+[What’s new](https://www.p1xel8ted.dev/UltrawideFixes/whats-new/) publishes the latest
+dated update per active listing in HTML, RSS and Atom. GitHub and Nexus versions
+can differ. The public feeds contain no account data. Game follows are stored by
+hub ID and expanded against the current registry when loading My Updates. Removing
+a game follow preserves independent saves and follows. Apply Worker migration
+0015 before deploying game follows.
+
 The [library](https://www.p1xel8ted.dev/) and the [game index](../README.md)
 use [games.json](games.json). Every game has a display name, an exact GitHub release tag,
 engine, loader and the IDs of the current downloads. Two games can share a tag.

@@ -62,19 +62,62 @@ export async function compatibility(env, id, voter, data) {
     totals:Object.fromEntries(result.pop().results.map(row => [row.status,row.total])) });
 }
 
+// Match the game directory, including fixes without a Steam app ID.
+function hubId(key, project) {
+  return project.steam ? String(project.steam) : key.startsWith("fix:") ? key.slice(4) : null;
+}
+
+export async function followHub(env,voter,{hub,active}) {
+  if (typeof hub !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(hub) || typeof active !== "boolean")
+    throw new AccountError(400,"Invalid game.");
+  const {registry} = await catalog(env);
+  const projects = Object.entries(registry.projects).filter(([key,p]) => hubId(key,p) === hub).map(([,p]) => p);
+  if (active) {
+    if (!projects.length) throw new AccountError(404,"Unknown game.");
+    await env.DB.prepare("INSERT OR IGNORE INTO game_follows VALUES(?,?,?,?)")
+      .bind(voter,hub,projects[0].game || projects[0].name,Date.now()).run();
+  } else {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM game_follows WHERE voter=? AND hub=?").bind(voter,hub),
+      env.DB.prepare(`DELETE FROM feed_reads WHERE voter=?1 AND page IN (SELECT value FROM json_each(?2))
+        AND page NOT IN (SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1)`)
+        .bind(voter,JSON.stringify(projects.flatMap(p => p.pages)))
+    ]);
+  }
+  return Response.json({ok:true});
+}
+
+export async function hubPages(env,voter) {
+  const {results} = await env.DB.prepare("SELECT hub,added FROM game_follows WHERE voter=?").bind(voter).all();
+  const hubs = new Map(results.map(r => [r.hub,r.added]));
+  const pages = new Map();
+  if (hubs.size) {
+    const {registry} = await catalog(env);
+    for (const [key,p] of Object.entries(registry.projects)) {
+      const hub = hubId(key,p);
+      if (hubs.has(hub)) for (const page of p.pages) pages.set(page,hubs.get(hub));
+    }
+  }
+  return pages;
+}
+
 // The feed contains public project information and aggregate counts only.
 // A read receipt covers exactly what was displayed, even if a new release arrives mid-click.
 export async function updateFeed(env, voter) {
+  const watched = await hubPages(env,voter);
+  const pages = JSON.stringify([...watched.keys()]);
   const [projects, feedback] = await env.DB.batch([
     env.DB.prepare(`WITH watching AS (
         SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1
+        UNION SELECT value FROM json_each(?2)
       ) SELECT w.page,s.added,f.updated,r.seen FROM watching w
       LEFT JOIN account_saves s ON s.page=w.page AND s.voter=?1
       LEFT JOIN account_follows f ON f.page=w.page AND f.voter=?1
-      LEFT JOIN feed_reads r ON r.page=w.page AND r.voter=?1`).bind(voter),
+      LEFT JOIN feed_reads r ON r.page=w.page AND r.voter=?1`).bind(voter,pages),
     env.DB.prepare(`SELECT page,version,build,status,count(*) AS total,max(updated) AS latest FROM compatibility
-      WHERE page IN (SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1)
-      GROUP BY page,version,build,status`).bind(voter)
+      WHERE page IN (SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1
+        UNION SELECT value FROM json_each(?2))
+      GROUP BY page,version,build,status`).bind(voter,pages)
   ]);
   if (!projects.results.length) return Response.json({items:[]});
   const {registry,history} = await catalog(env);
@@ -93,10 +136,11 @@ export async function updateFeed(env, voter) {
       if (entry.status !== "working") warning = Math.max(warning,entry.latest * 1000);
     }
     const at = Math.max(released,warning);
-    const baseline = row.updated ? Date.parse(row.updated) : row.added * 1000;
+    const baseline = Math.min(watched.get(row.page) ?? Infinity,
+      row.updated ? Date.parse(row.updated) : row.added === null ? Infinity : row.added * 1000);
     items.push({page:row.page,name:listing.name,game:listing.game,version,build,totals,
       nexus:listing.nexus,updated:listing.updated,at,warning,saved:row.added !== null,
-      following:!!row.updated,unread:at > Math.max(row.seen || 0,baseline)});
+      following:!!row.updated || watched.has(row.page),unread:at > Math.max(row.seen || 0,baseline)});
   }
   return Response.json({items:items.sort((a,b) => b.at-a.at || a.page.localeCompare(b.page))});
 }
