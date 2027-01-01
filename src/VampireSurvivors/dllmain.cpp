@@ -1455,7 +1455,7 @@ static void Install(HMODULE self)
 {
     if (!StartLog(self)) return;
     monitorModule = self;
-    Log("Vampire Survivors Ultrawide 0.2.7 " __DATE__ " " __TIME__);
+    Log("Vampire Survivors Ultrawide 0.2.8 " __DATE__ " " __TIME__);
     GetModuleFileNameA(self, g_iniPath, MAX_PATH);
     strcpy_s(strrchr(g_iniPath, '\\') + 1, 40, "VampireSurvivors.Ultrawide.ini");
 
