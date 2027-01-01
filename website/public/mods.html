@@ -43,6 +43,36 @@
     <p class="wrap" id="accountError" role="alert" hidden></p>
     <main id="modLibrary">
       <p id="libraryNotice" class="wrap" role="status">Loading mods…</p>
+      <section class="wrap" id="myLibrary" hidden>
+        <div class="ccHeading"><h1>My Library</h1><a href="/mods/?community=1">Community collections</a></div>
+        <div class="shelfTabs">
+          <button data-shelf="saved" aria-pressed="true">Saved</button>
+          <button data-shelf="reactions" aria-pressed="false">My reactions</button>
+          <button data-shelf="recent" aria-pressed="false">Recently viewed</button>
+        </div>
+        <div class="shelfTools">
+          <input class="control" type="search" id="shelfQuery" placeholder="Search my library" aria-label="Search my library" maxlength="180">
+          <select class="control" id="shelfType" aria-label="Filter by type">
+            <option value="">All types</option><option value="fix">Ultrawide fixes</option>
+            <option value="mod">Game Mods</option><option value="collection">Collections</option>
+          </select>
+          <select class="control" id="shelfOrder" aria-label="Sort">
+            <option value="recent">Latest first</option><option value="name">Name (A–Z)</option>
+          </select>
+          <div class="views">
+            <button id="shelfGrid" aria-label="Grid view"><i data-i="grid"></i></button>
+            <button id="shelfList" aria-label="List view"><i data-i="list"></i></button>
+          </div>
+        </div>
+        <div class="shelfLinks">
+          <a href="/#saved">Saved fixes</a>
+          <a href="/mods/?saved=1">Saved mods</a>
+          <a href="/mods/?create=1&amp;from=saved">Create collection</a>
+          <button id="clearRecent" hidden>Clear history</button>
+        </div>
+        <p id="shelfNotice" role="status"></p>
+        <div id="shelfItems"></div>
+      </section>
       <section class="wrap" id="community" hidden>
         <a href="/mods/" class="ccBack">Back to mods</a>
         <div class="ccHeading">
@@ -96,6 +126,7 @@
             <div></div>
           </section>
           <div id="communityLinks">
+            <a href="/mods/?library=1">My Library</a>
             <a href="/mods/?community=1">Community collections</a>
             <a id="buildCollection" href="/mods/?create=1">Create collection</a>
           </div>

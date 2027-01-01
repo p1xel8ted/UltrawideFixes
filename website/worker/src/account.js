@@ -66,19 +66,23 @@ export async function isOwner(voter) {
 }
 
 export async function accountData(db, { voter, login }) {
-  const [saved, following, votes, requests, preferences, hubs] = await db.batch([
+  const [saved, following, votes, requests, preferences, hubs, views, collections] = await db.batch([
     db.prepare("SELECT page FROM account_saves WHERE voter = ? ORDER BY page").bind(voter),
     db.prepare("SELECT page, updated FROM account_follows WHERE voter = ?").bind(voter),
     db.prepare("SELECT request_id FROM votes WHERE voter = ? ORDER BY request_id").bind(voter),
     db.prepare("SELECT id, name, status FROM requests WHERE owner = ? ORDER BY id DESC").bind(voter),
     db.prepare("SELECT display FROM account_preferences WHERE voter = ?").bind(voter),
     db.prepare("SELECT hub,name FROM game_follows WHERE voter=? ORDER BY name").bind(voter),
+    db.prepare("SELECT section,settings FROM library_views WHERE voter=?").bind(voter),
+    db.prepare("SELECT ref FROM saved_collections WHERE voter=?").bind(voter),
   ]);
   return {
     login,
     ...(hubs.results.length ? {games:Object.fromEntries(hubs.results.map(r => [r.hub,r.name]))} : {}),
     ...(await isOwner(voter) ? { manager: true } : {}),
     saved: saved.results.map(row => row.page),
+    ...(views.results.length ? {views:Object.fromEntries(views.results.map(r=>[r.section,JSON.parse(r.settings)]))} : {}),
+    ...(collections.results.length ? {collections:collections.results.map(r=>r.ref)} : {}),
     following: Object.fromEntries(following.results.map(row => [row.page, row.updated])),
     votes: votes.results.map(row => row.request_id),
     requests: requests.results,

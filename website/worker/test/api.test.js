@@ -40,7 +40,7 @@ async function setup(t, discordStatus, bindings = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
     modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js",
-      "src/account.js", "src/github-reactions.js", "src/maintenance.js", "src/collections.js"]
+      "src/account.js", "src/github-reactions.js", "src/maintenance.js", "src/collections.js", "src/personal.js"]
       .map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
@@ -1278,4 +1278,62 @@ test("collection revisions keep drafts private and notify only after owner appro
   await edit({...submit,revision:10});
   await review({id,revision:11,action:"reject"});
   assert.equal((await edit()).mine[0].state,"rejected");
+});
+
+test("library imports, filters, recent views and reactions stay scoped to the account",async t=>{
+  const {account,github}=await setup(t,null,loginSettings);
+  const auth=bearer(await account("/login",{},grant));
+  const library=(data,status)=>account("/library",auth,data,status);
+  const page="mod:graveyardkeeper/41";
+  await account("/library",{},undefined,401);
+  await library({action:"import",pages:["LiveALive","Missing"]},404);
+  assert.deepEqual((await account("",auth)).account.saved,[]);
+  await library({action:"import",pages:["LiveALive",page,page]});
+  await library({action:"import",pages:[page]});
+  await library({action:"collection",ref:"starter:sunhaven",active:true});
+  await library({action:"view",section:"mods",query:"Keeper",game:"graveyardkeeper",sort:"name",layout:"list"});
+  await library({action:"recent",page});
+  await library({action:"recent",page});
+  const profile=(await account("",auth)).account;
+  assert.equal(profile.views.mods.query,"Keeper");
+  assert.equal(profile.saved.length,2);
+  assert.deepEqual(profile.collections,["starter:sunhaven"]);
+  await account("/reactions/"+page,auth,{reaction:"heart",active:true});
+  const selected=await account("/reactions/LiveALive",auth);
+  const result=await library();
+  assert.deepEqual(result.reactions.LiveALive,selected.selected);
+  assert.deepEqual(result.reactions[page],["heart"]);
+  assert.equal(result.recent.length,1);
+  github.id=67;
+  const other=bearer(await account("/login",{},grant));
+  assert.deepEqual((await account("/library",other)).reactions,{});
+  assert.deepEqual((await account("/library",other)).recent,[]);
+  await library({action:"clear"});
+  assert.deepEqual((await library()).recent,[]);
+});
+
+test("private snapshots require the link and stay frozen until replaced or revoked",async t=>{
+  const {account,github,call,pages}=await setup(t,null,loginSettings);
+  pages.projects={demo:{kind:"mod",status:"listed"}};
+  pages.listings={"mod:demo/1":{listed:true,project:"demo",game:"Test",version:"1"}};
+  const auth=bearer(await account("/login",{},grant));
+  const act=(d,status)=>account("/collections",auth,d,status);
+  const draft={action:"save",pages:["mod:demo/1"],title:"Private",description:"Snapshot",configuration:""};
+  const {id}=await act(draft);
+  const share={id,action:"share",revision:1};
+  const read=(token,status)=>call("/shared",{method:"POST",headers:{"Content-Type":"application/json",origin:site},body:JSON.stringify({token})},status);
+  const {token}=await act(share);
+  assert.equal((await read(token)).title,"Private");
+  assert.equal((await act()).mine[0].shared,true);
+  assert.deepEqual((await call("/collections")).published,[]);
+  github.id=75;
+  const other=bearer(await account("/login",{},grant));
+  await account("/collections",other,share,409);
+  await act({...draft,id,revision:1,title:"New draft"});
+  assert.equal((await read(token)).title,"Private");
+  const next=await act({...share,revision:2});
+  await read(token,404);
+  assert.equal((await read(next.token)).title,"New draft");
+  await act({id,revision:2,action:"revoke"});
+  await read(next.token,404);
 });

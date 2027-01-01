@@ -75,7 +75,7 @@ class DetailPageTests(unittest.TestCase):
                 for name in ("requestPanel", "githubNotice"):
                     self.assertEqual(name in ids, html == "index.html")
                 for name in ("summary", "dependencies", "requiredBy", "files", "nexusEndorsements",
-                             "collectionEditor", "publicCollections", "buildCollection"):
+                             "collectionEditor", "publicCollections", "buildCollection", "myLibrary", "shelfItems"):
                     self.assertEqual(name in ids, html == "mods.html")
                 if html == "mods.html":
                     self.assertIn('<span id="nexusEndorsements" role="img">', page)

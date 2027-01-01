@@ -2,7 +2,8 @@ import { AccountError, accountData, authenticate, changeGame, hash, signIn, site
 import { maintenance, verifyListing, compatibility, updateFeed, followHub, hubPages } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
-import { collectionList, changeCollection, reviewCollection } from "./collections.js";
+import { collectionList, changeCollection, reviewCollection, sharedCollection } from "./collections.js";
+import { libraryData, changeLibrary } from "./personal.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
 import { deleteScreenshot, getScreenshot, ScreenshotError } from "./screenshots.js";
 
@@ -479,6 +480,14 @@ async function accountRoute(request, env, path) {
     return Response.json({ remembered: !!remembered && await isOwner(remembered.voter) });
   }
   const session = remembered && !request.headers.has("Authorization") ? remembered : await authenticate(request, env);
+  if (path === "/account/library") {
+    if (request.method === "GET") return libraryData(env.DB,session.voter);
+    if (request.method === "POST") {
+      const data = await body(request,false,65536);
+      await limitChanges(request,env,["view","recent"].includes(data.action) ? "browsing" : "account",session.voter);
+      return changeLibrary(env,session.voter,data,checkPage);
+    }
+  }
   if (path === "/account/collections") {
     if (request.method === "GET") return collectionList(env,session);
     if (request.method === "POST") {
@@ -554,6 +563,7 @@ async function accountRoute(request, env, path) {
 }
 
 async function route(request, env, url, ctx) {
+  if (url.pathname === "/shared" && request.method === "POST") return sharedCollection(env,await body(request));
   if (url.pathname === "/collections" && request.method === "GET") return collectionList(env);
   if (url.pathname === "/discord/interactions" && request.method === "POST") {
     return handleInteraction(request, env, await readBody(request, 65_536));

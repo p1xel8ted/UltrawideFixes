@@ -17,10 +17,67 @@ function collectionWarning(parent,item,listings) {
   memberText(warning,"small",item.issues.map(id=>listings.find(m=>m.page===id)?.name || id).join(", "));
 }
 
+function shareControls(line,row) {
+  const controls = guideElement(line,"div","","shareControls");
+  const share = guideElement(controls,"button",row.shared ? "Replace private link" : "Create private link","control");
+  const revoke = guideElement(controls,"button","Revoke link","control");
+  revoke.hidden = !row.shared;
+  const area = guideElement(line,"div","","sharedAddress");
+  guideElement(area,"small","Anyone with the link can view this snapshot and your GitHub username.");
+  const input = guideElement(area,"input","","control");
+  input.readOnly = true;
+  input.setAttribute("aria-label","Private link");
+  const copy = guideElement(area,"button","Copy link","control");
+  const status = guideElement(area,"span");
+  status.setAttribute("role","status");
+  input.hidden = copy.hidden = true;
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(input.value);
+      status.textContent = "Copied!";
+    } catch { input.select(); }
+  };
+  async function update(action) {
+    share.disabled = revoke.disabled = true;
+    try {
+      const data = await profile.collections({id:row.id,revision:row.revision,action});
+      const active = !!data.token;
+      input.value = active ? pageURL({shared:1}).href + "#" + data.token : "";
+      input.hidden = copy.hidden = revoke.hidden = !active;
+      share.textContent = active ? "Replace private link" : "Create private link";
+      status.textContent = active ? "Copy this link now. Replacing it disables the old link." : "Link revoked";
+      if (active) input.select();
+    } catch (error) { status.textContent = error.message; }
+    finally { share.disabled = revoke.disabled = false; }
+  }
+  share.onclick = () => update("share");
+  revoke.onclick = () => update("revoke");
+}
+
 async function openCommunity(listings) {
   const signed = !!profile?.account;
   const root = $("community"), status = $("communityStatus");
   root.hidden = false;
+  if (params.has("shared")) {
+    try {
+      const response = await fetch($("accountButton").dataset.api+"/shared",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:location.hash.slice(1)}),
+        cache:"no-store",referrerPolicy:"no-referrer"
+      });
+      if (!response.ok) throw new Error();
+      const item = await response.json();
+      const picks = item.pages.map(id=>listings.find(m=>m.page===id && !m.ultrawidePage)).filter(Boolean);
+      if (!picks.length) throw new Error();
+      showStarter(picks[0].domain,picks,listings,item);
+      root.hidden = true;
+      collectionWarning($("collectionInfo"),item,listings);
+      if (picks.length!==item.pages.length) $("saveStarter").hidden = true;
+    } catch {
+      $("createCollection").hidden = true;
+      status.textContent = "Collection unavailable.";
+    }
+    return;
+  }
   document.title = "Community collections | p1xel8ted";
   const create = $("createCollection");
   create.onclick = () => {
@@ -71,6 +128,7 @@ async function openCommunity(listings) {
       guideElement(line,"span",collectionStates[row.state]);
       if (row.feedback) memberText(line,"p",row.feedback);
       collectionWarning(line,row.draft,listings);
+      shareControls(line,row);
     }
   }
   const directory = $("publicCollections");
@@ -191,9 +249,12 @@ function communityHeader(item) {
   const bar = guideElement(info,"div","","ccButtons");
   const author = memberText(bar,"a","@"+item.login);
   author.href = "https://github.com/"+encodeURIComponent(item.login);
+  if (!item.id) {
+    guideElement(bar,"span","Private link");
+  }
   const message = guideElement(info,"span");
   message.setAttribute("role","status");
-  for (const [action,property] of [["follow","following"],["like","liked"]]) {
+  for (const [action,property] of item.id ? [["follow","following"],["like","liked"]] : []) {
     const button = guideElement(bar,"button","","control");
     function refresh() {
       pressed(button,!!item[property]);

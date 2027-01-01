@@ -63,6 +63,17 @@ requirement lists with the original Nexus notes. The original requirements
 triples stay intact. `requirementUrls` supplies external HTTPS links by name.
 “Required by” uses only direct references within the same Nexus game.
 
+[My Library](https://www.p1xel8ted.dev/mods/?library=1) brings saved projects
+and collections together. Guest data stays in the browser. Signed-in users
+can import bookmarks without removing the local copies. Search and display
+choices are saved per view. The history retains the latest 30 distinct projects
+and can be cleared. GitHub reaction selections refresh on opening a fix.
+
+In My collections, create a private link to the last saved version of a draft.
+Anyone with the link can see that snapshot and its author's GitHub username.
+One link is active per collection. Replacing or revoking it invalidates the
+previous link. Subsequent edits and public review are independent of that copy.
+
 [Community collections](https://www.p1xel8ted.dev/mods/?community=1) are reviewed
 in **Management → Collections**. A signed-in player can draft a list from
 Saved or Game Mods, then submit 2–24 mods from one game. Only owner approval

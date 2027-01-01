@@ -1,4 +1,4 @@
-import { AccountError } from "./account.js";
+import { AccountError, hash } from "./account.js";
 import { catalog } from "./maintenance.js";
 
 function fail(code = 400, text = "Invalid collection.") {
@@ -52,7 +52,8 @@ export async function collectionList(env,session,owner = false) {
       ON m.collection=c.id AND m.voter=? WHERE c.live IS NOT NULL
       ORDER BY c.featured DESC,c.published DESC`).bind(session?.voter || "").all();
   const privateRows = owner ? await db.prepare("SELECT * FROM collections WHERE state='submitted' OR live IS NOT NULL ORDER BY state='submitted' DESC, modified DESC").all()
-    : session ? await db.prepare("SELECT * FROM collections WHERE author=? ORDER BY modified DESC").bind(session.voter).all() : {results:[]};
+    : session ? await db.prepare(`SELECT c.*,s.collection IS NOT NULL shared FROM collections c
+        LEFT JOIN collection_shares s ON s.collection=c.id WHERE author=? ORDER BY modified DESC`).bind(session.voter).all() : {results:[]};
   if (!results.length && !privateRows.results.length) return Response.json({published:[],mine:[]});
   const {registry} = await catalog(env);
   const published = results.map(({live,id,featured,published,likes,liked,followed}) => {
@@ -62,6 +63,7 @@ export async function collectionList(env,session,owner = false) {
   const mine = privateRows.results.map(row => {
     if (owner && row.state !== "submitted") row.draft = row.live;
     const result = reviewRow(row,registry);
+    if (!owner) result.shared = !!row.shared;
     if (owner) {
       result.names = {};
       for (const key of Object.keys(result.draft.versions)) {
@@ -77,10 +79,32 @@ async function checked(statement) {
   if (!(await statement.run()).meta.changes) fail(409,"Collection changed. Refresh and try again.");
 }
 
+export async function sharedCollection(env,{token}) {
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) fail();
+  const row = await env.DB.prepare("SELECT snapshot FROM collection_shares WHERE digest=?").bind(await hash(token)).first();
+  if (!row) fail(404,"Collection unavailable.");
+  const item = JSON.parse(row.snapshot);
+  return Response.json({...item,issues:inspect((await catalog(env)).registry,item)});
+}
+
 export async function changeCollection(env, session, data) {
   const {action,id,revision,active} = data;
   const db = env.DB, now = Date.now();
   if (id !== undefined && (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))) fail();
+  if (action === "share" || action === "revoke") {
+    if (!id || !Number.isSafeInteger(revision)) fail();
+    if (action === "revoke") {
+      await checked(db.prepare(`DELETE FROM collection_shares WHERE collection=? AND collection IN
+        (SELECT id FROM collections WHERE author=? AND revision=?)`).bind(id,session.voter,revision));
+      return Response.json({ok:true});
+    }
+    // Only a digest is retained. Replacing a snapshot invalidates the old URL.
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+    await checked(db.prepare(`INSERT OR REPLACE INTO collection_shares(collection,digest,snapshot)
+      SELECT id,?,draft FROM collections WHERE id=? AND author=? AND revision=?`)
+      .bind(await hash(token),id,session.voter,revision));
+    return Response.json({token});
+  }
   if (["like","follow"].includes(action)) {
     if (!id || typeof active !== "boolean") fail();
     const column = action === "like" ? "liked" : "followed";

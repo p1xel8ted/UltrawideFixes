@@ -2244,3 +2244,7 @@ html:not(:lang(en)) .intro h1:lang(ru), .intro h1:is(:lang(ko),:lang(zh),:lang(j
   #guide .detailhead h2 { font-size:1.2rem }
   #guide h4 { font-size:1rem; hyphens:auto }
 }
+
+#importBookmarks { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-block:16px; padding:12px 16px; background:var(--raised); border-radius:8px }
+#importBookmarks bdi { margin-right:auto; color:var(--sky) }
+#importBookmarks button { padding:6px 10px; min-height:38px; height:auto; white-space:normal }

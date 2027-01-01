@@ -436,10 +436,12 @@ def build_details(output, registry=None):
     shared += "\n" + preferences
     shared += "\n" + (HERE / "reactions.js").read_text(encoding="utf-8")
     shared += "\n" + (HERE / "guide.js").read_text(encoding="utf-8")
+    shared += "\n" + (HERE / "personal.js").read_text(encoding="utf-8")
     for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")
         if kind == "mods":
+            code = (HERE / "my-library.js").read_text(encoding="utf-8") + "\n" + code
             code = (HERE / "community.js").read_text(encoding="utf-8") + "\n" + code
             code = "const starterPicks = " + json.dumps(starters) + ";\n" + code
             plan = (HERE / "install.js").read_text(encoding="utf-8")

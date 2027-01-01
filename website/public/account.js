@@ -43,7 +43,7 @@ async function call(path, data) {
     credentials: "include",
     headers: { ...authorization(), ...(data && { "Content-Type": "application/json" }) },
     body: data && JSON.stringify(data),
-    keepalive: path === "/feed/read" || path === "/save" || path === "/follow" || (!!data && path.startsWith("/reactions/mod:")),
+    keepalive: path === "/library" || path === "/feed/read" || path === "/save" || path === "/follow" || (!!data && path.startsWith("/reactions/mod:")),
     signal: AbortSignal.timeout(20000),
     redirect: "error",
   });
@@ -269,6 +269,10 @@ export async function initialize(games, params) {
 
 export function collections(data) {
   return data ? trackWrite(call("/collections",data)) : call("/collections");
+}
+
+export function personal(data) {
+  return data ? trackWrite(call("/library",data)) : call("/library");
 }
 
 export async function save(page, active) {

@@ -252,7 +252,14 @@ function mode() {
   for (const id of ["all", "saved", "requests"]) pressed($(id), view === id);
   query.placeholder = view === "requests" ? "Search requested games" : "Search for a game";
   query.setAttribute("aria-label", query.placeholder);
-  if (!restore) query.value = "";
+  if (!restore) {
+    const prefs = viewSettings(view);
+    query.value = prefs.query || "";
+    $("order").value = prefs.sort || "popular";
+    catalog.classList.toggle("rows", prefs.layout === "list");
+    pressed($("list"),prefs.layout === "list");
+    pressed($("grid"),prefs.layout !== "list");
+  }
   draw();
   if (restore) {
     window.scrollTo(0, browse.top);
@@ -263,7 +270,10 @@ function mode() {
   }
 }
 
-query.oninput = draw;
+function rememberFilters() {
+  rememberView(view,query.value,$("order").value,catalog.classList.contains("rows") ? "list" : "grid");
+}
+query.oninput = () => { rememberFilters(); draw(); };
 query.onkeydown = (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
@@ -275,10 +285,11 @@ query.onkeydown = (event) => {
 };
 $("clear").onclick = () => {
   query.value = "";
+  rememberFilters();
   draw();
   query.focus();
 };
-$("order").onchange = draw;
+$("order").onchange = query.oninput;
 $("restore").onclick = () => {
   $("all").click();
   query.focus();
@@ -318,6 +329,7 @@ for (const view of ["grid", "list"]) {
     catalog.classList.toggle("rows", view === "list");
     pressed($("list"), view === "list");
     pressed($("grid"), view === "grid");
+    rememberFilters();
   };
 }
 
@@ -425,6 +437,7 @@ async function openGame(game) {
   $("notice").textContent = release.retired || (release.notes ? "" : "No release notes yet.");
   // Only the allowlisted markup emitted by release_html.py enters this container.
   notes.innerHTML = release.notes;
+  rememberProject(game.page);
   if (!release.retired) setupGuide(game,release.files);
   sectionLinks((section) => gameURL(game) + "/" + section);
   setupScreenshots(notes.querySelectorAll("img.release-shot"));

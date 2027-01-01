@@ -50,6 +50,12 @@ async function github(url, token, method = "GET", content) {
 export async function githubReactions(request, env, page, data) {
   const session = await githubSession(request, env);
   const result = await releaseReactions(env.SITE_ORIGIN, page, session, request.method === "POST" ? data : null);
+  if (result.selected.length) {
+    await env.DB.prepare("INSERT OR REPLACE INTO fix_selections(voter,page,selected) VALUES(?,?,?)")
+      .bind(session.voter,page,JSON.stringify(result.selected)).run();
+  } else {
+    await env.DB.prepare("DELETE FROM fix_selections WHERE voter=? AND page=?").bind(session.voter,page).run();
+  }
   return Response.json(result);
 }
 

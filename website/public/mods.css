@@ -387,3 +387,44 @@ nav a[aria-current] {
   #community { padding-block:22px }
   .ccButtons { gap:10px }
 }
+
+.shareControls,.sharedAddress,.shelfTools,.shelfTabs,.shelfLinks {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px;
+}
+.sharedAddress,.sharedAddress small { width:100% }
+.sharedAddress input { flex:1; min-width:150px; color:var(--fg) }
+#myLibrary { padding-block:28px; min-height:65vh; overflow-wrap:anywhere }
+#myLibrary .ccHeading a,.shelfLinks a { color:var(--sky) }
+.shelfTabs { gap:22px; border-bottom:1px solid var(--edge) }
+.shelfTabs button { color:var(--muted); min-height:46px; font-weight:600; border-radius:0; white-space:normal }
+.shelfTabs button[aria-pressed=true] { color:var(--sky); box-shadow:inset 0 -2px var(--sky) }
+.shelfTools { margin:24px 0 14px }
+.shelfTools input { flex:1; min-width:min(230px,100%); background:var(--raised); color:var(--fg); border-radius:8px }
+.shelfTools select { min-width:0; max-width:100% }
+.shelfLinks { font-size:.92rem; gap:12px 20px }
+#clearRecent { margin-left:auto; color:var(--muted) }
+#shelfNotice:not(:empty) { margin-top:20px; color:var(--muted) }
+#shelfItems { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(268px,100%),1fr)); gap:26px 20px; margin-top:26px }
+#shelfItems article { position:relative; min-width:0 }
+#shelfItems a { display:block; white-space:normal }
+#shelfItems img { width:100%; display:block; aspect-ratio:3; object-fit:cover; border-radius:8px; background:var(--raised) }
+#shelfItems a div { padding:12px 34px 0 0 }
+#shelfItems small { font-weight:500; color:var(--sky) }
+#shelfItems h2 { font-size:1.1rem; letter-spacing:-.015em; margin:4px 0 }
+#shelfItems :is(time,span,bdi) { display:block; margin-top:4px; font-size:.925rem; color:var(--muted) }
+#shelfItems button { position:absolute; right:6px; top:6px; background:var(--bg); border:1px solid var(--edge); border-radius:50%; font-size:1.2rem; width:34px; height:34px }
+#shelfItems.compact { display:block }
+#shelfItems.compact article { border-top:1px solid var(--edge); padding:12px 0 }
+#shelfItems.compact a { display:flex; gap:18px; justify-content:start; align-items:center; padding-right:36px }
+#shelfItems.compact img { width:min(26%,154px); aspect-ratio:2 }
+#shelfItems.compact a div { padding:0; min-width:0 }
+#shelfItems.compact button { top:calc(50% - 17px); right:0 }
+@media(max-width:650px) {
+  .shelfTabs { gap:0 14px; font-size:.9rem }
+  .shelfTools { gap:8px }
+  .shelfTools input { flex-basis:100% }
+  .shelfTools select { flex:1 1 9rem; padding-inline:8px; font-size:.9rem }
+  .shelfTools .views { margin-left:auto }
+  #shelfItems.compact a { gap:10px }
+  #shelfItems.compact img { aspect-ratio:1.3 }
+}

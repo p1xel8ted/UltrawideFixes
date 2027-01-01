@@ -100,6 +100,7 @@ function starterLinks(listings) {
 function showStarter(domain, picks, listings, community = null) {
   const first = picks[0];
   const filters = community ? {collection:community.id} : {starter:domain};
+  const ref = community ? (community.id && "community:"+community.id) : "starter:"+domain;
   document.title = first.game + " · Starter collection | p1xel8ted";
   $("browse").hidden = false;
   $("browse").classList.add("starterView");
@@ -127,9 +128,10 @@ function showStarter(domain, picks, listings, community = null) {
   const save = $("saveStarter"), status = $("starterStatus");
   let busy = false;
   function update() {
-    const complete = picks.every(mod => saved.has(mod));
+    const complete = picks.every(mod => saved.has(mod)) && (!ref || collectionRefs().has(ref));
     save.disabled = busy || complete;
-    save.querySelector("span").textContent = complete ? "Collection saved" : "Save collection";
+    save.querySelector("span").textContent = ref ? (complete ? "Collection saved" : "Save collection") :
+      (complete ? "Saved" : "Save mods");
     status.hidden = true;
     showSavedRequirements(picks,listings,filters);
   }
@@ -151,6 +153,7 @@ function showStarter(domain, picks, listings, community = null) {
         localStorage.setItem(bookmarkKey,JSON.stringify([...keys]));
         for (const mod of picks) saved.add(mod);
       }
+      if (ref && !collectionRefs().has(ref)) await setCollectionRef(ref,true);
     } catch {
       failed = true;
     } finally {
@@ -189,9 +192,13 @@ function browse(listings) {
     }
     game.value = names.has(selected) ? selected : "";
   }
-  gameOptions(requestedGame);
+  const section = onlySaved ? "savedMods" : "mods";
+  const prefs = viewSettings(section);
+  const explicit = location.hash==="#starters" || ["game","q","sort"].some(k=>params.has(k));
+  gameOptions(explicit ? requestedGame : prefs.game);
+  if (Object.hasOwn(compare,prefs.sort)) order.value = prefs.sort;
   if (Object.hasOwn(compare, params.get("sort"))) order.value = params.get("sort");
-  query.value = params.get("q") || "";
+  query.value = (explicit ? params.get("q") : prefs.query) || "";
   const downloads = listings.reduce((sum, mod) => sum + mod.downloads, 0);
   $("stats").textContent = mods.length + " mods and tools · " + number.format(downloads) + " total Nexus downloads";
   if (onlySaved) {
@@ -249,16 +256,20 @@ function browse(listings) {
     draw();
     if (article) (next?.querySelector(".mark") || $("cards").querySelector(".mark") || $("reset")).focus();
   };
+  function changed() {
+    rememberView(section,query.value,order.value,"grid",game.value);
+    draw();
+  }
   game.onchange = () => {
     banner();
-    draw();
+    changed();
   };
-  order.onchange = query.oninput = draw;
+  order.onchange = query.oninput = changed;
   $("reset").onclick = () => {
     if (onlySaved && !saved.size) return location.assign("/mods/");
     query.value = game.value = "";
     banner();
-    draw();
+    changed();
     query.focus();
   };
   document.addEventListener("keydown", (event) => {
@@ -406,7 +417,7 @@ function renderInstallPlan(content, groups, filters, listing) {
         if (included) bundledNote(last,included.name);
         continue;
       }
-      add(last,"strong",filters.collection ? "Community collections" : filters.starter ? "Starter collection" : "Saved mods");
+      add(last,"strong",Object.hasOwn(filters,"collection") ? "Community collections" : filters.starter ? "Starter collection" : "Saved mods");
       for (const mod of group.final) {
         const link = add(last,"a",mod.name);
         link.href = href(mod);
@@ -479,6 +490,7 @@ function show(mod, mods) {
   $("changes").href = url + "?tab=logs";
   $("release").href = url;
   setupGuide(mod,[],plan[0]);
+  rememberProject(mod.page);
   const endorsements = $("nexusEndorsements");
   endorsements.querySelector("span").textContent = number.format(mod.endorsements);
   endorsements.title = endorsementLabel(mod);
@@ -514,7 +526,8 @@ async function start() {
   const mod = mods.find((m) => key(m) === params.get("mod"));
   $("libraryNotice").hidden = true;
   if (mod) show(mod, mods);
-  else if (["create","community","collection","edit"].some(k=>params.has(k))) await openCommunity(mods);
+  else if (params.has("library")) await myLibrary();
+  else if (["create","community","collection","edit","shared"].some(k=>params.has(k))) await openCommunity(mods);
   else {
     browse(mods);
     if (params.has("mod")) {
