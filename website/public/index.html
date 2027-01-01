@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <base target="_blank" />
-    <link rel="canonical" href="https://p1xel8ted.github.io/" />
+    <link rel="canonical" href="https://www.p1xel8ted.dev/" />
     <script>
-      // Only direct visits to the old Pages address redirect. Local previews stay standalone.
-      if (location.origin === "https://p1xel8ted.github.io" && location.pathname.startsWith("/UltrawideFixes/")) {
+      // Direct visits to the project path use the homepage. Local previews stay standalone.
+      if (["https://p1xel8ted.github.io", "https://www.p1xel8ted.dev"].includes(location.origin) && location.pathname.startsWith("/UltrawideFixes/")) {
         location.replace("/" + location.search + location.hash);
       }
     </script>

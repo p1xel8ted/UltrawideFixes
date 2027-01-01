@@ -6,6 +6,7 @@ import { unstable_splitSqlQuery } from "wrangler";
 
 const api = "https://requests.example";
 const site = "https://collection.example";
+const legacySite = "https://legacy.example";
 const webhook = "https://discord.com/api/webhooks/123456789012345678/" + "test-only_".repeat(7);
 const moderator = crypto.randomUUID();
 const authorization = "Bearer " + moderator;
@@ -34,7 +35,7 @@ async function setup(t, discordStatus, bindings = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
     modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js",
-      "src/account.js", "src/github-reactions.js"]
+      "src/account.js", "src/github-reactions.js", "src/site.js"]
       .map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
@@ -50,7 +51,7 @@ async function setup(t, discordStatus, bindings = {}) {
         const form = new URLSearchParams(await request.text());
         assert.equal(form.get("client_id"), signInConfig.clientId);
         assert.equal(form.get("client_secret"), signInConfig.clientSecret);
-        assert.equal(form.get("redirect_uri"), site + "/");
+        assert.equal(form.get("redirect_uri"), github.redirectUri ?? site + "/");
         if (form.get("code") !== grant.code || form.get("code_verifier") !== grant.verifier) {
           return Response.json({ error: "bad_verification_code" });
         }
@@ -88,8 +89,8 @@ async function setup(t, discordStatus, bindings = {}) {
       challenges.push(token);
       return Response.json({
         success: token !== "invalid",
-        hostname: token === "elsewhere" ? "unrelated.example" : "collection.example",
-        action: token === "elsewhere" ? "request" : token,
+        hostname: token === "elsewhere" ? "unrelated.example" : token.startsWith("legacy-") ? "legacy.example" : "collection.example",
+        action: token === "elsewhere" ? "request" : token.replace("legacy-", ""),
       });
     },
   }));
@@ -694,6 +695,24 @@ test("merge keeps distinct votes, removes the source and cleans up its screensho
   assert.deepEqual((await call("/requests")).requests, [{ id: 1, name: example.name, votes: 2, status: "Planned" }]);
   assert.equal(await db.prepare("SELECT key FROM screenshots").first(), null);
   await moderate(2, undefined, 404);
+});
+
+test("primary and legacy origins share requests and GitHub sign-in", async (t) => {
+  const { account, call, github, mf, submit } = await setup(t, null, {
+    ...loginSettings, SITE_ORIGINS: site + ", " + legacySite,
+  });
+  for (const origin of [site, legacySite]) {
+    const response = await mf.dispatchFetch(api + "/requests/1/vote", { method: "OPTIONS", headers: { origin } });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+  }
+  await submit({ token: "legacy-request" }, 201, { origin: legacySite });
+  github.redirectUri = legacySite + "/";
+  const legacy = await account("/login", { origin: legacySite }, grant);
+  await account("", { ...bearer(legacy), origin: legacySite });
+  github.redirectUri = site + "/";
+  await account("/login", {}, grant);
+  await call("/requests", { headers: { origin: "https://other.example" } }, 403);
 });
 
 test("origin checks protect admin data and allow the collection's preflight", async (t) => {
