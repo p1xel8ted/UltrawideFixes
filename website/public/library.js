@@ -433,7 +433,27 @@ function downloadLinks({ files, external, retired, archive = [] }) {
   panel.append(older);
 }
 
+function compareFraming(page) {
+  const ratio = {NierReplicant:"16 / 5"}[page];
+  if (!ratio) return;
+  const panel = document.createElement("figure");
+  panel.id = "framing";
+  panel.innerHTML = '<figcaption><span>Before</span><strong>Compare framing</strong><span>After</span></figcaption>' +
+    '<span id="framingHelp">The fix replaces the black side bars with a wider view.</span>' +
+    '<div><img alt="" loading="lazy"><img alt="" loading="lazy"><i aria-hidden="true">↔</i>' +
+    '<input type="range" min="0" max="100" value="50" aria-label="Before image width" aria-describedby="framingHelp"></div>';
+  panel.querySelector("div").style.aspectRatio = ratio;
+  const slider = panel.querySelector("input");
+  slider.oninput = () => panel.style.setProperty("--split", slider.value + "%");
+  for (const [i,img] of panel.querySelectorAll("img").entries()) {
+    img.onerror = () => panel.remove();
+    img.src = "assets/comparisons/" + page + (i ? "-before.webp" : "-after.webp");
+  }
+  $("notes").before(panel);
+}
+
 async function openGame(game) {
+  $("framing")?.remove();
   resetGuide();
   // A pasted URL can change games without reloading this tab.
   if (browse && browse.game !== game) browse = null;
@@ -486,6 +506,7 @@ async function openGame(game) {
   $("notice").textContent = release.retired || (release.notes ? "" : "No release notes yet.");
   // Only the allowlisted markup emitted by release_html.py enters this container.
   notes.innerHTML = release.notes;
+  compareFraming(game.page);
   rememberProject(game.page);
   if (!release.retired) setupGuide(game,release.files);
   sectionLinks((section) => projectPage ? location.pathname+"#release-"+section : gameURL(game) + "/" + section);

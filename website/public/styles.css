@@ -1244,6 +1244,17 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   font-size: 0.875rem;
   color: var(--muted);
 }
+#framingHelp { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+#framing { margin: 24px 0; --split: 50%; }
+#framing figcaption { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px; font-size:.875rem; }
+#framing figcaption span { color:var(--muted); }
+#framing div { position:relative; isolation:isolate; background:var(--raised); border-radius:10px; overflow:hidden; }
+#framing div:focus-within { outline:3px solid var(--sky); outline-offset:4px; }
+#framing img, #framing input { position:absolute; inset:0; width:100%; height:100%; margin:0; }
+#framing img + img { clip-path:inset(0 calc(100% - var(--split)) 0 0); }
+#framing div::after { content:""; position:absolute; inset:0 auto 0 var(--split); width:2px; background:white; box-shadow:0 0 4px black; pointer-events:none; }
+#framing i { position:absolute; left:clamp(18px,var(--split),calc(100% - 18px)); top:50%; transform:translate(-50%,-50%); z-index:1; background:var(--sky); color:var(--bg); border-radius:50%; font: bold 22px/36px system-ui; text-align:center; width:36px; pointer-events:none; }
+#framing input { opacity:0; cursor:ew-resize; touch-action:pan-y; }
 #compat {
   margin-bottom: 24px;
   padding-top: 18px;

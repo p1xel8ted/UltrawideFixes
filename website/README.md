@@ -455,6 +455,14 @@ Choose **Run workflow** and enable full downloads to verify archive signatures,
 byte counts and available SHA-256 digests. This can increment download statistics.
 The weekly job uses HEAD for release downloads. Neither mode runs downloaded code.
 
+### Screenshot comparisons
+
+The NieR Replicant framing slider uses the existing public before and after
+PNGs from `src/NierReplicant/Patcher`, scaled to 1920 by 600 as WebP.
+To add another pair, use aligned screenshots at equal dimensions and add
+the page ID and aspect ratio in `compareFraming`. Keep the two files in
+`website/public/assets/comparisons` as `PAGE-before.webp` and `PAGE-after.webp`.
+
 ### Keyboard and narrow-screen checks
 
 Run these after changing navigation, dialogs or project layouts. Check at 320 and
