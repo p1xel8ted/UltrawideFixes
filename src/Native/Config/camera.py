@@ -72,15 +72,6 @@ HELP = {
     "MarvelsMidnightSuns": {
         "hudaspect": hud(shortcut="Right Ctrl+U"),
         "uiaspect": menu("Also moves dialogue choices.", "Right Ctrl+I"),
-        "removecutscenebars": (
-            "Fill the screen during cutscenes",
-            "Shows more of the scene in conversations and cutscenes. Turn off to keep the original black bars.",
-            "Recorded videos keep their original shape and may still have bars.",
-        ),
-        "skipintro": startup(
-            "logos, notices and the title screen",
-            "Agreements still appear if you need to accept them."
-        ),
         "enableconsole": console("The game controls the key binding and available commands."),
         "fovmultiplier": camera(
             "Applies while you control the camera, up to 170 degrees. Cutscenes, card animations, photo mode and inspection keep their own zoom.",

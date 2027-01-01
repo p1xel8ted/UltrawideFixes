@@ -17,7 +17,6 @@ static std::atomic<bool> lensInstalled;
 struct Settings
 {
     std::atomic<int> hud{1}, ui{1}, fov{100};
-    std::atomic<bool> bars{true}, skip{true};
     std::atomic<bool> disableFringe{true}, disableVignette{true};
     bool enableConsole = true;  // Only read at startup.
 
@@ -44,22 +43,18 @@ struct Settings
         const double value = wcstod(text, &end);
         const int percent = end != text && !*end && value >= .5 && value <= 2 ? int(value * 100 + .5) : 100;
         const int h = ReadAspect(L"HUDAspect"), u = ReadAspect(L"UIAspect");
-        const bool remove = GetPrivateProfileIntW(displaySection, L"RemoveCutsceneBars", 1, ini) != 0;
-        const bool intro = GetPrivateProfileIntW(generalSection, L"SkipIntro", 1, ini) != 0;
         if (first) enableConsole = GetPrivateProfileIntW(generalSection, L"EnableConsole", 1, ini) != 0;
         const bool noFringe = GetPrivateProfileIntW(effectsSection, L"DisableChromaticAberration", 1, ini) != 0;
         const bool noVignette = GetPrivateProfileIntW(effectsSection, L"DisableVignette", 1, ini) != 0;
-        if (!first && h == hud && u == ui && percent == fov && remove == bars && intro == skip &&
+        if (!first && h == hud && u == ui && percent == fov &&
             noFringe == disableFringe && noVignette == disableVignette) return;
         hud = h;
         ui = u;
         fov = percent;
-        bars = remove;
-        skip = intro;
         disableFringe = noFringe;
         disableVignette = noVignette;
-        Log("Settings: HUD %ls, menus %ls, gameplay view %d%%, cutscene bars %s, intro skip %s.", aspects[h], aspects[u], percent,
-            remove ? "removed" : "kept", intro ? "on" : "off");
+        Log("Settings: HUD %ls, menus %ls, gameplay view %d%%, chromatic aberration %s, vignette %s, console %s.", aspects[h], aspects[u],
+            percent, noFringe ? "removed" : "kept", noVignette ? "removed" : "kept", enableConsole ? "on" : "off");
     }
 
     static float InsetForChoice(int choice, int width, int height)

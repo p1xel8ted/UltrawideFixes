@@ -241,6 +241,8 @@ HUDAspect=16:9
             self.assertNotIn('"SkipIntro"', schema.generate(SRC / game))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
         self.assertNotIn("offline", midnight_suns.lower())
+        for key in ("SkipIntro", "RemoveCutsceneBars"):
+            self.assertNotIn(f'"{key}"', midnight_suns)
         self.assertIn('"Right Ctrl+U"', midnight_suns)
         self.assertIn('"DisableChromaticAberration", "Remove coloured outlines", "1", Kind::Boolean', midnight_suns)
         self.assertIn('"DisableVignette", "Remove dark corners", "1", Kind::Boolean', midnight_suns)

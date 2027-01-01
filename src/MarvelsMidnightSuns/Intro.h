@@ -13,9 +13,8 @@ static void SkipAsked(BYTE* object, BYTE* script, bool* result)
     BYTE*& position = At<BYTE*>(script, 0x20);
     BYTE* const before = position;
     skipAsked(object, script, result);
-    settings.Read();
     bool accepted = false;
-    if (!*result && settings.skip)
+    if (!*result)
     {
         BYTE* const after = position;
         position = before;
@@ -24,7 +23,7 @@ static void SkipAsked(BYTE* object, BYTE* script, bool* result)
         *result = accepted;
     }
     Log("The game asked whether to skip its logos and notices: %s.", *result ? "yes" :
-        !settings.skip ? "no, SkipIntro is off" : "no, there are legal documents to accept first");
+        "no, there are legal documents to accept first");
 }
 
 static BYTE *askFunction, *legalFunction;

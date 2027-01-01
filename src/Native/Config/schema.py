@@ -45,7 +45,7 @@ LIVE = {
     "Lion": WALK | {"enableconsole", "disablevignette"},
     "LiveALive": CAMERA | {"disabledepthoffield", "disablechromaticaberration", "disablevignette"},
     "MVCI": WALK,
-    "MarvelsMidnightSuns": CAMERA | {"removecutscenebars", "disablechromaticaberration", "disablevignette"},
+    "MarvelsMidnightSuns": CAMERA | {"disablechromaticaberration", "disablevignette"},
     "MegaManZeroZX": {"zeroview"},
     "SDGundamBA": WIDTHS | {"windowsize", "frameratelimit"},
     "WarriorsAbyss": {"uiaspect"},
