@@ -20,6 +20,13 @@ def mod(number=1, **values):
 
 
 class NexusTests(unittest.TestCase):
+    def test_more_jewelry_keep_alive_dependency(self):
+        row = mod(224, game={"domainName":"sunhaven","name":"Sun Haven"})
+        self.assertEqual(nexus.listing(row)["requirements"], [["Keep Alive","",31]])
+        row["modRequirements"] = {"nexusRequirements":{"nodes":[dict(
+            externalRequirement=False, gameId="5", modId="31", modName="Keep Alive", notes="Use pack")]}}
+        self.assertEqual(nexus.listing(row)["requirements"], [["Keep Alive","Use pack",31]])
+
     @patch("nexus.fetch_page")
     def test_pagination_uses_actual_page_size_including_filtered_entries(self, fetch):
         fetch.side_effect = [

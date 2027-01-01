@@ -416,7 +416,8 @@ def build_details(output, registry=None):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")
         if kind == "mods":
-            code = (output / "checklist.js").read_text(encoding="utf-8") + "\n" + code
+            plan = (HERE / "install.js").read_text(encoding="utf-8")
+            code = (output / "checklist.js").read_text(encoding="utf-8") + "\n" + plan + "\n" + code
         write_changed(output / html, configure_requests(render_detail(page, kind)))
         targets = issue_targets(registry, kind == "mods") if registry else {}
         routing = "const issueTargets = " + json.dumps(targets, separators=(",", ":")) + ";"

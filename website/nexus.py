@@ -69,6 +69,9 @@ def listing(row):
             urls[unescape(req["modName"])] = url
         required.append((req["modName"], req["notes"], target))
     required += [(r["gameExpansion"]["name"], r["notes"], None) for r in dlcs]
+    # More Jewelry declares this hard dependency in Plugin.cs and its README.
+    if domain == "sunhaven" and row["modId"] == 224 and not any(r[2] == 31 for r in required):
+        required.append(("Keep Alive", "", 31))
     return {
         "game": game["name"], "domain": domain, "id": row["modId"], "uid": row["uid"],
         "name": unescape(row["name"]),

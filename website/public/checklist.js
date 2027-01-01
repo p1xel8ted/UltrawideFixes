@@ -20,6 +20,7 @@ function renderRequirements(container, requirements) {
   for (const req of requirements) {
     const item = document.createElement("li");
     item.append(requirementLink(req));
+    if (req.minimum) item.append(" ≥ " + req.minimum);
     if (req.notes) item.append(" — " + req.notes);
     list.append(item);
   }

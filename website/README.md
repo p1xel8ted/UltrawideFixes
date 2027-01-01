@@ -69,6 +69,14 @@ requirements once per listing and groups them by Nexus domain. Each dependency
 links back to its direct users with their individual notes. Saved indicates a
 bookmark only. The panel uses the existing account or guest bookmark set.
 
+The installation order follows dependencies before their consumers. Items in
+the last step can be installed in any order. A cycle suppresses the suggested
+order for that game. Keep `install.js` aligned with the plugins’ BepInDependency
+and BepInIncompatibility declarations and pack contents. The checker compares
+numeric minimums with published or optionally entered versions. It cannot
+inspect installed files. Entered versions stay in memory for the current page.
+Run `node --test website/test_install.cjs` for the planner regression suite.
+
 Every site build publishes [project-registry.json](https://www.p1xel8ted.dev/UltrawideFixes/project-registry.json).
 Use this file for cross-collection lookups. It covers the collection, public Nexus
 listings and the standalone tools selected in [project-sources.json](project-sources.json).

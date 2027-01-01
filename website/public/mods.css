@@ -176,7 +176,21 @@ nav a[aria-current] {
   gap:24px 36px;
   padding:8px 0 24px;
 }
-#savedRequirements h3 { font-size:1.2rem; margin:0 0 12px; }
+#savedRequirements h2 { font-size:clamp(1.05rem,5vw,1.5rem); margin:8px 0 16px; }
+#savedRequirements h3 { font-size:1.2rem; margin:0 0 16px; }
+#savedRequirements li, .installLast { position:relative; padding-left:34px; }
+#savedRequirements .installStep {
+  position:absolute; left:0; top:0; margin:0; width:24px; height:24px; border-radius:50%;
+  background:var(--raised); color:var(--sky); text-align:center; font:600 14px/24px DM,sans-serif;
+}
+#savedRequirements .installLast { margin-top:14px; }
+#savedRequirements .installLast a { display:block; width:fit-content; padding:4px 0; }
+#savedRequirements .bundled p { margin:2px 0; color:var(--muted); font-size:.92rem; }
+#savedRequirements label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; font-size:.9rem; color:var(--muted); }
+#savedRequirements input { width:8em; max-width:100%; font-size:1rem; padding:6px 8px; color:var(--fg); border:1px solid var(--edge); border-radius:6px; background:var(--raised); }
+#savedRequirements output { display:block; font-size:.92rem; }
+.installWarning { color:#ffc98c; font-weight:500; margin:6px 0 12px; }
+.pref-contrast .installWarning { color:var(--fg); }
 #savedRequirements ul { margin:0; padding:0; list-style:none; }
 #savedRequirements li + li { margin-top:12px; }
 #savedRequirements a { display:inline; color:var(--sky); font-weight:500; }
