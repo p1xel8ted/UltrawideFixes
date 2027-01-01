@@ -61,7 +61,7 @@
   {"name": "Katanaut", "tag": "Katanaut", "engine": "Godot", "loader": "Godot autoload", "steam": 3032830, "hero": true, "packages": [969450941]},
   {"name": "Kats Trigger", "tag": "KatsTrigger", "engine": "Unity", "loader": "BepInEx 6", "steam": 3324650, "packages": [834362658]},
   {"name": "Kaze and the Wild Masks", "tag": "KazeAndTheWildMasks", "engine": "Unity", "loader": "BepInEx 6", "steam": 829280, "packages": [969262047]},
-  {"name": "Kena: Bridge of Spirits", "tag": "Kena", "engine": "Unreal Engine", "loader": "ASI", "steam": 1954200, "hero": true, "packages": [889059882]},
+  {"name": "Kena: Bridge of Spirits", "tag": "Kena", "engine": "Unreal Engine", "loader": "ASI", "steam": 1954200, "hero": true, "packages": [981346562]},
   {"name": "Kingsgrave", "tag": "Kingsgrave", "engine": "Unity", "loader": "BepInEx 5", "steam": 2644360, "packages": [207020440, 877729604]},
   {"name": "Klonoa Phantasy Reverie Series", "tag": "KlonoaPRS", "engine": "Unity", "loader": "BepInEx 6", "steam": 1730680, "packages": [180098269]},
   {"name": "Kodama: Slumber of the Gods Demo", "tag": "Kodama", "engine": "Unity", "loader": "BepInEx 5", "steam": 4704670, "cover": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4704670/b0286f650cf70a15a4d4eeb6910024b124ab75d5/header.jpg", "packages": [962650123]},
