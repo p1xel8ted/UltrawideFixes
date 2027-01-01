@@ -41,6 +41,7 @@
   {"name": "F.I.S.T.: Forged In Shadow Torch", "tag": "FIST", "engine": "Unreal Engine", "loader": "ASI", "steam": 1330470, "hero": true, "packages": [981305053]},
   {"name": "FANTASIAN Neo Dimension", "tag": "FANTASIANNeoDimension", "engine": "Unity", "loader": "BepInEx 6", "steam": 2844850, "packages": [834098400]},
   {"name": "Farlands", "tag": "Farlands", "engine": "Unity", "loader": "BepInEx 5", "steam": 2252680, "packages": [877289180]},
+  {"name": "Fate/EXTRA Record Demo", "tag": "FateExtraRecord", "engine": "Unreal Engine", "loader": "ASI", "steam": 4379410, "cover": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4379410/ba7274cb3e5d2d9f8275873c0771d261c7a83b64/header.jpg", "packages": [982012286]},
   {"name": "FlipWitch - Forbidden Sex Hex", "tag": "FlipWitch", "engine": "Unity", "loader": "BepInEx 5", "steam": 1748620, "packages": [164083077, 877735793]},
   {"name": "G.I. Joe: Wrath of Cobra", "tag": "GIJoeWoC", "engine": "Unity", "loader": "BepInEx 5", "steam": 2516170, "packages": [195283642]},
   {"name": "Gestalt: Steam & Cinder", "tag": "GestaltSteamCinder", "engine": "Unity", "loader": "BepInEx 6", "steam": 1231990, "hero": true, "packages": [826476954]},

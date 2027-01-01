@@ -9,7 +9,7 @@ Select a game below for its ultrawide fix, installation instructions and downloa
 <!-- The game index comes from website/games.json. Keep manual edits outside the game markers. -->
 <!-- games:start -->
 
-## 147 games
+## 148 games
 
 Download totals include previous versions. ≈ marks an estimate.
 
@@ -91,6 +91,7 @@ Download totals include previous versions. ≈ marks an estimate.
 | [F.I.S.T.: Forged In Shadow Torch](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FIST) | ![Downloads](https://www.p1xel8ted.dev/UltrawideFixes/downloads/FIST.svg) |
 | [FANTASIAN Neo Dimension](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FANTASIANNeoDimension) | ![Downloads](https://www.p1xel8ted.dev/UltrawideFixes/downloads/FANTASIANNeoDimension.svg) |
 | [Farlands](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/Farlands) | ![Downloads](https://www.p1xel8ted.dev/UltrawideFixes/downloads/Farlands.svg) |
+| [Fate/EXTRA Record Demo](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FateExtraRecord) | ![Downloads](https://www.p1xel8ted.dev/UltrawideFixes/downloads/FateExtraRecord.svg) |
 | [FlipWitch - Forbidden Sex Hex](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/FlipWitch) | ![Downloads](https://www.p1xel8ted.dev/UltrawideFixes/downloads/FlipWitch.svg) |
 
 ### G
