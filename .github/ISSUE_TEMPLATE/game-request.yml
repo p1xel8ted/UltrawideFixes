@@ -8,7 +8,7 @@ body:
       value: |
         Add the **game name** after `[Game request]` in the title above. Please request one game per issue.
 
-        Check the [library](https://p1xel8ted.github.io/) and [open requests](https://github.com/p1xel8ted/UltrawideFixes/issues?q=is%3Aissue%20is%3Aopen%20label%3Arequest) first.
+        Check the [library](https://www.p1xel8ted.dev/) and [open requests](https://github.com/p1xel8ted/UltrawideFixes/issues?q=is%3Aissue%20is%3Aopen%20label%3Arequest) first.
         If someone has already requested the game, vote by adding a 👍 to the original post.
   - type: input
     id: store
