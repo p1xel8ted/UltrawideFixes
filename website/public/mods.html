@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Game Mods by p1xel8ted</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="mods.css" />
+    <script defer src="mods.js"></script>
+  </head>
+  <body id="top">
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/">
+          <svg viewBox="0 0 44 28" width="44" height="28" aria-hidden="true" fill="currentColor">
+            <path fill-rule="evenodd" d="M0 2h2V0h40v2h2v20h-2v2H2v-2H0zm3 1v18h38V3Z" />
+            <path d="M6 18v-3h3v-3h3V9h3v3h3v3h3v-3h3V9h3V6h3v3h3v3h3v3h2v3ZM13 26h18v2H13Z" />
+            <path fill="#fff" d="M7 6h3v3H7z" />
+          </svg>
+          p1xel8ted
+        </a>
+        <nav>
+          <a href="/">Ultra-Wide Collection</a>
+          <a href="/mods/" aria-current="page">Game Mods</a>
+        </nav>
+        <div class="links">
+          <a href="https://www.nexusmods.com/profile/p1xel8ted/mods">
+            <img src="assets/profiles/nexusmods.svg" width="28" height="24" alt="" /> Nexus Mods
+          </a>
+          <a class="support" href="https://ko-fi.com/F2F2DI3WA">Support on Ko-fi</a>
+        </div>
+      </div>
+    </header>
+    <main>
+      <p id="notice" class="wrap" role="status">Loading mods…</p>
+      <div id="browse" hidden>
+        <section class="hero">
+          <img id="banner" class="back" alt="" fetchpriority="high" />
+          <div class="wrap stage">
+            <div class="intro">
+              <h1>Game Mods</h1>
+              <p id="stats"></p>
+              <div class="find">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="22" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="10.5" cy="10.5" r="7.5"/><path d="M16 16l5 5"/>
+                </svg>
+                <input id="search" type="search" autocomplete="off" placeholder="Search mods and games" aria-label="Search mods and games" aria-keyshortcuts="/" />
+                <kbd>/</kbd>
+              </div>
+            </div>
+          </div>
+        </section>
+        <div class="wrap">
+          <div class="toolbar">
+            <h2>Mod library</h2>
+            <span id="count" role="status"></span>
+            <div class="options">
+              <select id="game" class="control" aria-label="Filter by game"><option value="">All games</option></select>
+              <select id="order" class="control" aria-label="Sort mods">
+                <option value="downloads">Most downloaded</option>
+                <option value="endorsements">Most endorsed</option>
+                <option value="updated">Recently updated</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+            </div>
+          </div>
+          <div id="cards"></div>
+          <div id="empty" hidden>
+            <p>No mods match these filters.</p>
+            <button id="reset" class="control">Clear filters</button>
+          </div>
+        </div>
+      </div>
+      <section id="mod" class="wrap" hidden>
+        <a id="return">← Back to mods</a>
+        <div id="overview">
+          <a id="gallery" aria-label="See images on Nexus Mods"><img id="picture" alt="" /></a>
+          <div>
+            <a id="category"></a>
+            <h1 id="title"></h1>
+            <div class="info"><span id="version"></span><time id="date"></time></div>
+            <p id="summary"></p>
+            <div id="dependencies" hidden>
+              <h2>Requirements</h2>
+              <ul></ul>
+            </div>
+            <div id="actions">
+              <a id="files"><img src="assets/profiles/nexusmods.svg" width="28" alt="" /> Download on Nexus Mods</a>
+              <a id="description">Full description</a>
+              <a id="images">Images</a>
+              <a id="changes">Nexus logs</a>
+            </div>
+          </div>
+        </div>
+      </section>
+      <template id="card">
+        <a class="game">
+          <img loading="lazy" alt="" />
+          <div class="caption"></div>
+          <span class="name"></span>
+          <p></p>
+          <div class="info">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span class="downloads"></span></span>
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10H3v11h4zm0 0 5-8a3 3 0 0 1 3 3l-1 4h5a2 2 0 0 1 2 2.5l-2 8A2 2 0 0 1 17 21H7"/></svg><span class="endorsements"></span></span>
+            <time></time>
+          </div>
+        </a>
+      </template>
+    </main>
+    <footer class="wrap">
+      <span>Game Mods by p1xel8ted</span>
+      <a href="https://www.nexusmods.com/profile/p1xel8ted/mods">My Nexus Mods profile ↗</a>
+      <a href="https://github.com/p1xel8ted/UltrawideFixes#about-me-and-ai-assisted-development">About me</a>
+      <a id="backToTop" href="#top">Back to top ↑</a>
+    </footer>
+  </body>
+</html>

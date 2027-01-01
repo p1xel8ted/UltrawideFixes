@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import urlopen
 
 from downloads import read_history, total_downloads, validate_history, write_badges
+from nexus import build_mods, render_mod_menu
 from projects import pinned_projects, render_projects
 from readme import REPOSITORY, render_readme
 from release_html import render_release
@@ -373,7 +374,8 @@ def main():
     write_badges(output, library)
     index = output / "index.html"
     page = render_projects(index.read_text(encoding="utf-8"), pinned_projects())
-    write_changed(index, configure_requests(page))
+    mods = build_mods(output, games)
+    write_changed(index, render_mod_menu(configure_requests(page), mods))
     (output / "requests.json").write_text(json.dumps(game_requests(), ensure_ascii=False) + "\n", encoding="utf-8")
     payload = json.dumps(library, ensure_ascii=False, separators=(",", ":"))
     (output / "games.js").write_text(f"const games = {payload};\n", encoding="utf-8")

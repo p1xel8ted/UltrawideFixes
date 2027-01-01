@@ -71,7 +71,7 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(any(link.get("id") == "release" for link in links))
         self.assertTrue(any(link.get("href") == "#top" for link in links))
         for link in links:
-            expected = "_self" if link.get("href", "").startswith("#") else "_blank"
+            expected = "_self" if link.get("href", "").startswith(("#", "/mods/")) else "_blank"
             self.assertEqual(link.get("target", targets[0]), expected, link)
 
     def test_profiles_are_available_without_pins(self):

@@ -171,6 +171,57 @@ nav button[aria-pressed="true"]:after {
 #total:empty {
   display: none;
 }
+#modMenu {
+  position: relative;
+}
+#modMenu summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+#modMenu summary::-webkit-details-marker {
+  display: none;
+}
+#modMenu summary:hover,
+#modMenu[open] summary {
+  color: var(--sky);
+}
+#modMenu[open] summary i {
+  transform: rotate(180deg);
+}
+#modMenu > div {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: -16px;
+  width: 264px;
+  max-height: calc(100dvh - 84px);
+  overflow: auto;
+  background: var(--raised);
+  box-shadow: 0 12px 28px #0007;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 4px 16px;
+}
+#modMenu a {
+  min-height: 44px;
+  justify-content: space-between;
+}
+#modMenu a:first-child {
+  border-bottom: 1px solid var(--edge);
+}
+#modMenu a:last-child {
+  border-top: 1px solid var(--edge);
+  color: var(--sky);
+}
+#modMenu a span {
+  color: var(--muted);
+  font-size: 14px;
+}
 .links {
   margin-left: auto;
   gap: 28px;
@@ -285,7 +336,12 @@ nav button[aria-pressed="true"]:after {
 #followGame[aria-pressed="true"] {
   color: var(--sky);
 }
-@media (max-width: 1270px) {
+@media (max-width: 1460px) {
+  .bar:has(#accountButton:not([hidden])) .links span {
+    display: none;
+  }
+}
+@media (max-width: 1320px) {
   #accountButton:has(#profileImage:not([hidden])) span, .links span {
     display: none;
   }
@@ -1550,6 +1606,10 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   }
 }
 @media (max-width: 900px) {
+  nav {
+    gap: 16px;
+    margin-left: 12px;
+  }
   .links span {
     display: none;
   }
@@ -1609,6 +1669,13 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   .find kbd,
   #total {
     display: none;
+  }
+  #modMenu summary i {
+    display: block;
+  }
+  #modMenu > div {
+    left: auto;
+    right: 0;
   }
   .stage {
     height: 292px;
@@ -1763,13 +1830,25 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
     font-size: 20px;
   }
 }
-@media (max-width: 460px) {
-  .bar:has(#accountButton:not([hidden])) .brand {
-    font-size: 0;
-    gap: 0;
+@media (max-width: 570px) {
+  .bar:has(#modMenu) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-top: 8px;
+    row-gap: 0;
   }
-  .bar:has(#accountButton:not([hidden])) .brand svg {
-    display: block;
+  #accountButton {
+    margin-left: auto;
+  }
+  .bar:has(#modMenu) nav {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+    height: 48px;
+    gap: 4px;
+  }
+  #modMenu > div {
+    max-height: calc(100dvh - 112px);
   }
 }
 @media (max-width: 375px) {
