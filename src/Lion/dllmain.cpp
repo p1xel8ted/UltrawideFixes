@@ -8,6 +8,7 @@
 #include "MeterLayout.h"
 #include "SelectionArt.h"
 #include "Backdrops.h"
+#include "HomeScreen.h"
 #include "FighterBounds.h"
 #include "AssistView.h"
 #include "Interpolation.h"
@@ -40,6 +41,16 @@ static void FitViewport(BYTE* player)
     }
 }
 
+// Some menus stop the 3D view while they are open. Their backgrounds still need fitting.
+static void FitMenu(void* player)
+{
+    RECT client{};
+    if (IsIconic(window) || !GetClientRect(window, &client)) return;
+    NativeDisplay::Frame frame{};
+    frame.client = { 0, 0, double(client.right), double(client.bottom) };
+    Backdrops::Fit(static_cast<BYTE*>(player), frame);
+}
+
 static bool Project(void* player, void* viewport, Lion::Projection* data, int stereo)
 {
     // Only CalcSceneViewInitOptions. Widget sizing also queries the local
@@ -48,7 +59,13 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     Interpolation::scene = scene;
     const bool success = original(player, viewport, data, stereo);
     Interpolation::scene = false;
-    if (!scene) return success;
+    static thread_local ULONGLONG drawn;
+    if (!scene)
+    {
+        if (drawn && GetTickCount64() - drawn > 100) FitMenu(player);
+        return success;
+    }
+    drawn = GetTickCount64();
     AssistView::Reset();
     if (!success || !data) return success;
     static thread_local NativeDisplay::WindowMonitor monitor;
@@ -75,6 +92,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     Meters::Fit(static_cast<BYTE*>(player), frame);
     Selection::Fit(static_cast<BYTE*>(player), frame, SelectionArt::Fit);
     Backdrops::Fit(static_cast<BYTE*>(player), frame);
+    HomeScreen::Fit(static_cast<BYTE*>(player), frame);
     static thread_local bool expanded;
     if (display.report(frame, Log) || expanded != changed)
     {

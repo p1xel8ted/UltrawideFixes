@@ -91,7 +91,8 @@ namespace Lion
         Stretch, // plain colours and blur
         Cover,   // artwork, kept in proportion
         Across,  // a banner from side to side, no taller than it was
-        Bottom   // a gradient along the bottom edge, height units tall
+        Bottom,  // a gradient along the bottom edge, height units tall
+        Enlarge  // artwork whose scale the game animates
     };
 
     inline Backdrop FillWindow(Scale window, Fill fill, double height = 0)
@@ -102,6 +103,34 @@ namespace Lion
         // It grows from its own centre, so it needs twice the missing distance.
         if (fill == Fill::Bottom) window.y = height > 0 ? 1 + 1080 * (window.y - 1) / height : 1;
         return { window, 2 }; // EWidgetClipping::ClipToBoundsWithoutIntersecting
+    }
+
+    struct Picture
+    {
+        float width = 1920, height = 1080;
+    };
+
+    struct Enlarged
+    {
+        Padding margin{};
+        Picture picture;
+        uint8_t clip = 0;
+    };
+
+    inline bool Same(Enlarged a, Enlarged b)
+    {
+        return Same(a.margin, b.margin) && a.picture.width == b.picture.width &&
+            a.picture.height == b.picture.height && a.clip == b.clip;
+    }
+
+    // As big as Cover, from negative margins. The picture grows by what they take
+    // away, so the menu still measures 1920x1080 and nothing on it moves.
+    inline Enlarged Enlarge(Scale window)
+    {
+        const auto cover = FillWindow(window, Fill::Cover);
+        if (!cover.clip) return {};
+        const float x = float(960 * (cover.scale.x - 1)), y = float(540 * (cover.scale.y - 1));
+        return { { -x, -y, -x, -y }, { 1920 + 2 * x, 1080 + 2 * y }, cover.clip };
     }
 
     // Scale and clipping have separate setters. One can fail after the other

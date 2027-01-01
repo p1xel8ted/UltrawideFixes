@@ -27,6 +27,9 @@ namespace Backdrops
             { "WBP_SurvivalScreenBackground_C", "WBP_SurvivalScreenBackground", Fill::Cover },
             { "WBP_MapVignette_C", "WBP_MapVignette", Fill::Stretch } } },
         { "WBP_SurvivalChooseAugmentScreen_C", "The Climb augments", { { "Image", "Background", Fill::Stretch } } },
+        { "WBP_PlayScreenContent_Survival_C", "The Climb difficulty menu", { { "Image", "BG", Fill::Enlarge } } },
+        { "WBP_ChampRosterLanding_C", "Champions", { { "WBP_ChampRosterBackground_C", "WBP_ChampRosterBackground", Fill::Cover } } },
+        { "MainMenuSettings_C", "Settings", { { "WBP_BackgroundTheme_C", "WBP_BackgroundTheme", Fill::Cover } } },
         { "WBP_SurvivalVictory_C", "The Climb victory", { { "Image", "Background", Fill::Stretch } } },
     };
 
@@ -36,12 +39,13 @@ namespace Backdrops
         "WBP_OverlayUILayer_C", "WBP_UpperOverlayUILayer_C", "WBP_ModalUILayer_C",
         "WBP_TrainingModeLayout_C", "WBP_VersusModeLayout_C", "WBP_SurvivalModeLayout_C",
         "WBP_GameplayMenusOverlay_C", "WBP_GameplayMenuNav_C", "WBP_SurvivalGameplayMenuNav_C",
-        "WBP_SurvivalResults_C",
+        "WBP_SurvivalResults_C", "WBP_MenuUILayer_C", "WBP_MenusLayer_C", "WBP_SurvivalModeTopLevelPlayMenu_C",
+        "WBP_ChampionsMenu_C", "WBP_New_OptionsMenu_C",
     };
 
     // One background on one screen, for as long as the game keeps it. Menus are
     // reused, so a closed one still has to be put back after a resize.
-    struct Seen { int index; DWORD number; State last; bool failed; };
+    struct Seen { int index; DWORD number; State last; bool failed; Lion::Enlarged enlarged; };
     static Seen seen[32];
     static int used;
     static bool widened;
@@ -55,7 +59,7 @@ namespace Backdrops
             if (one.index == index && one.number == number) return one;
         }
         auto& one = seen[used++ % _countof(seen)];
-        one = { index, number, {}, false };
+        one = { index, number, {}, false, {} };
         return one;
     }
 
@@ -77,6 +81,47 @@ namespace Backdrops
         return { Read<Lion::Scale>(layer, 0xA0), Read<BYTE>(layer, 0xDB) };
     }
 
+    // An opening animation writes this layer's scale after the fix has run, so
+    // make the layer itself bigger and leave the scale to the game.
+    static void EnlargeLayer(BYTE* layer, BYTE* slot, const Screen& screen, const Layer& wanted, Lion::Scale window)
+    {
+        using Lion::Enlarged;
+        const auto read = [&] {
+            return Enlarged{ Read<Lion::Padding>(slot, 0x40), Read<Lion::Picture>(layer, 0x198), Read<BYTE>(layer, 0xDB) };
+        };
+        auto& mine = Remember(layer);
+        const Enlarged desired = Lion::Enlarge(window), before = read();
+        if (mine.failed || Lion::Same(before, desired) ||
+            (!Lion::Same(before, {}) && !Lion::Same(before, mine.enlarged))) return;
+
+        auto type = WidgetClass(layer);
+        auto clip = type ? Setter(type, "SetClipping", sizeof(BYTE), 0x31B3370) : nullptr;
+        auto margin = Ref(Ref(slot, 0), 0x268) == g_base + 0x13C0A50 ?
+            Setter(Ref(slot, 0x10), "SetPadding", sizeof(Lion::Padding), 0x31B8A00) : nullptr;
+        if (!clip || !margin)
+        {
+            mine.failed = true;
+            Log("%s: %s left alone because its setters did not match.", screen.title, wanted.name);
+            return;
+        }
+        const auto apply = [&](Enlarged value) {
+            auto dispatch = reinterpret_cast<ProcessEvent>(g_base + 0x13C0A50);
+            *reinterpret_cast<Lion::Picture*>(layer + 0x198) = value.picture;
+            dispatch(slot, margin, &value.margin);
+            dispatch(layer, clip, &value.clip);
+            return Lion::Same(read(), value);
+        };
+        if (!apply(desired))
+        {
+            mine.failed = true;
+            Log("%s: %s was rejected. Putting it back %s.", screen.title, wanted.name, apply(before) ? "succeeded" : "failed");
+            return;
+        }
+        mine.enlarged = desired;
+        Log("%s: %s size %.0fx%.0f to %.0fx%.0f, clipping %u to %u.", screen.title, wanted.name, before.picture.width,
+            before.picture.height, desired.picture.width, desired.picture.height, unsigned(before.clip), unsigned(desired.clip));
+    }
+
     static void FitLayer(BYTE* root, const Screen& screen, const Layer& wanted, Lion::Scale window)
     {
         if (!wanted.type || !Is(root, "Overlay")) return;
@@ -84,8 +129,9 @@ namespace Backdrops
         auto slot = Slot(layer, wanted.type, "OverlaySlot");
         // Every layer fills across. Up and down it fills, sits in the middle or at the bottom.
         const WORD place = wanted.fill == Fill::Bottom ? 0x300 : wanted.fill == Fill::Across ? 0x200 : 0;
-        if (!slot || Read<WORD>(slot, 0x50) != place ||
-            !Lion::Same(Read<Lion::Padding>(slot, 0x40), {})) return;
+        if (!slot || Read<WORD>(slot, 0x50) != place) return;
+        if (wanted.fill == Fill::Enlarge) return EnlargeLayer(layer, slot, screen, wanted, window);
+        if (!Lion::Same(Read<Lion::Padding>(slot, 0x40), {})) return;
         auto& mine = Remember(layer);
         if (mine.failed) return;
         // The gradient is as tall as its picture.
@@ -146,6 +192,13 @@ namespace Backdrops
             const auto children = Read<Selection::List>(widget, 0x178);
             if (!children.valid(64)) return;
             for (int i = 0; i < children.count; ++i) Visit(Ref(children.data[i], 0x30), window, depth + 1);
+            return;
+        }
+        if (Is(widget, "WidgetSwitcher"))
+        {
+            const auto pages = Read<Selection::List>(widget, 0x178);
+            const int page = Read<int>(widget, 0x190);
+            if (pages.valid(64) && page >= 0 && page < pages.count) Visit(Ref(pages.data[page], 0x30), window, depth + 1);
             return;
         }
         if (Is(widget, "CommonActivatableWidgetStack")) return Visit(Ref(widget, 0x1B0), window, depth + 1);
