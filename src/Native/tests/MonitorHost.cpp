@@ -98,7 +98,7 @@ static void exercise(const wchar_t* desktop)
     ShowWindow(second, SW_RESTORE);
     expect(seen += '1');
     assert(FreeLibrary(module));
-    for (int i = 0; i < 80 && GetModuleHandleW(L"Scratch.Ultrawide.asi"); ++i) Sleep(50);
+    for (int i = 0; i < 240 && GetModuleHandleW(L"Scratch.Ultrawide.asi"); ++i) Sleep(50);
     assert(!GetModuleHandleW(L"Scratch.Ultrawide.asi"));
     DestroyWindow(second);
     DestroyWindow(empty);

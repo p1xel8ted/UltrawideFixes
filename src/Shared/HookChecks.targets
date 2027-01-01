@@ -4,7 +4,10 @@
   <Target Name="AddAutomaticHookChecks" BeforeTargets="CoreCompile"
           Condition="'$(MSBuildProjectExtension)' == '.csproj' and '$(DesignTimeBuild)' != 'true'
                      and '$(SkipCompilerExecution)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'
-                     and '@(ReferencePath->WithMetadataValue('Filename', '0Harmony'))' != ''">
+                     and ('@(ReferencePath->WithMetadataValue('Filename', '0Harmony'))' != ''
+                          or '@(ReferencePath->WithMetadataValue('Filename', 'MelonLoader'))' != ''
+                          or '@(ReferencePath->WithMetadataValue('Filename', 'BepInEx'))' != ''
+                          or '@(ReferencePath->WithMetadataValue('Filename', 'BepInEx.Core'))' != '')">
     <PropertyGroup>
       <_HookDir>$(IntermediateOutputPath)HookChecks</_HookDir>
     </PropertyGroup>

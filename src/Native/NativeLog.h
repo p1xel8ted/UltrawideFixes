@@ -11,6 +11,7 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include "NativeModuleInfo.h"
 #pragma comment(lib, "bcrypt.lib")
 
 // Standalone tests use a scratch path without loading an ASI. Game fixes call StartLog.
@@ -132,7 +133,11 @@ namespace NativeFileHashes
         const wchar_t* leaf = wcsrchr(path, L'\\');
         char name[MAX_PATH * 4];
         if (WideCharToMultiByte(CP_UTF8, 0, leaf ? leaf + 1 : path, -1, name, sizeof(name), nullptr, nullptr))
+        {
+            NativeModuleInfo::Details info(path);
+            Log("File: %s | location=%s | product=%s | version=%s", name, NativeModuleInfo::Location(path), info.product, info.version);
             Log("SHA-256 %s: %s", name, result);
+        }
     }
 
     static DWORD WINAPI Run(void* owner)
@@ -205,6 +210,7 @@ namespace NativeGraphicsMods
         return nullptr;
     }
 
+    static HMODULE fix;
     static void Snapshot(std::deque<std::wstring>& reported)
     {
         HMODULE modules[1024];
@@ -219,17 +225,29 @@ namespace NativeGraphicsMods
             wchar_t path[MAX_PATH];
             DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
             const wchar_t* slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
-            const char* label = slash ? Identify(module, slash + 1) : nullptr;
-            FreeLibrary(module);
-            if (!label) continue;
-            bool seen = false;
+            bool skip = !slash || module == fix || module == GetModuleHandleW(nullptr);
             for (const auto& previous : reported)
-                if (!_wcsicmp(previous.c_str(), path)) seen = true;
-            if (seen) continue;
+                if (!skip && !_wcsicmp(previous.c_str(), path)) { skip = true; break; }
+            const char* label = skip ? nullptr : Identify(module, slash + 1);
+            FreeLibrary(module);
+            if (skip) continue;
             reported.emplace_back(path);
             char name[MAX_PATH * 4];
-            if (WideCharToMultiByte(CP_UTF8, 0, slash + 1, -1, name, sizeof(name), nullptr, nullptr))
-                Log("%s: %s", label, name);
+            if (!WideCharToMultiByte(CP_UTF8, 0, slash + 1, -1, name, sizeof(name), nullptr, nullptr)) continue;
+            if (label) Log("%s: %s", label, name);
+            else
+            {
+                const char* match = NativeModuleInfo::Match(name, "");
+                if (strcmp(NativeModuleInfo::Location(path), "system") || match)
+                {
+                    NativeModuleInfo::Details info(path);
+                    match = NativeModuleInfo::Match(name, info.product);
+                }
+                const wchar_t* ext = wcsrchr(slash + 1, L'.');
+                if (!match && (!ext || _wcsicmp(ext, L".asi"))) continue;
+                if (match && strcmp(match, "Graphics library") && strcmp(match, "Steam API"))
+                    Log("Module match (%s): %s", match, name);
+            }
             NativeFileHashes::Queue(path);
         }
     }
@@ -242,6 +260,9 @@ namespace NativeGraphicsMods
             Snapshot(reported);
             InterlockedIncrement(&snapshots);
             Sleep(2000); // Graphics initialization can load add-ons after ASI startup.
+            Snapshot(reported);
+            InterlockedIncrement(&snapshots);
+            Sleep(8000);
             Snapshot(reported);
             InterlockedIncrement(&snapshots);
         }
@@ -335,6 +356,7 @@ static bool StartLog(HMODULE module, bool startSettings = true)
         LogLocalLoaders();
         NativeFileHashes::Module(module);
         NativeFileHashes::Module(nullptr); // Game executable
+        NativeGraphicsMods::fix = module;
         StartLogWorker(NativeGraphicsMods::Run);
     }
 #ifdef NATIVE_CONFIG_MANAGER

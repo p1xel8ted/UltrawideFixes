@@ -47,7 +47,9 @@ int main(int argc, char** argv)
         for (int i = 0; i < 5000 && NativeGraphicsMods::snapshots < 1; ++i) Sleep(1);
         if (NativeGraphicsMods::snapshots != 1 || !LoadLibraryW(L"Late.addon")) return 12;
         for (int i = 0; i < 5000 && NativeGraphicsMods::snapshots < 2; ++i) Sleep(1);
-        if (NativeGraphicsMods::snapshots != 2) return 13;
+        if (NativeGraphicsMods::snapshots != 2 || !LoadLibraryW(L"GameOverlayRenderer64.dll")) return 13;
+        for (int i = 0; i < 10000 && NativeGraphicsMods::snapshots < 3; ++i) Sleep(1);
+        if (NativeGraphicsMods::snapshots != 3) return 14;
     }
     if (!WaitForHashes()) return 6;
     Log("Window opened");

@@ -5,7 +5,7 @@ static bool WaitForHashes()
     {
         {
             std::lock_guard<std::mutex> lock(NativeFileHashes::mutex);
-            if (!NativeFileHashes::running) return NativeFileHashes::next == NativeFileHashes::paths.size();
+            if ((!g_sessionLog || NativeGraphicsMods::snapshots) && !NativeFileHashes::running) return NativeFileHashes::next == NativeFileHashes::paths.size();
         }
         Sleep(1);
     }

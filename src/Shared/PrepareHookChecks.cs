@@ -24,12 +24,18 @@ public static class PrepareHookChecks
         var compilation = CSharpCompilation.Create("Plugin", trees,
             Read("references").Select(path => MetadataReference.CreateFromFile(path)));
         var models = trees.Select(tree => compilation.GetSemanticModel(tree)).ToArray();
-        if (models.Any(IsPlugin))
+        var bep = models.Any(IsPlugin);
+        var diagnostics = false;
+        if (bep || compilation.GetTypeByMetadataName("MelonLoader.MelonMod") != null)
         {
             foreach (var model in models)
             {
                 var tree = model.SyntaxTree;
-                var changes = Registrations(model).ToArray();
+                var hooks = bep ? Registrations(model).ToArray() : Array.Empty<TextChange>();
+                count += hooks.Length;
+                var starts = Diagnostics(model).ToArray();
+                diagnostics |= starts.Length != 0;
+                var changes = hooks.Concat(starts).OrderBy(c => c.Span.Start).ToArray();
                 if (changes.Length == 0) continue;
                 var dir = Directory.CreateDirectory(Path.Combine(output, originals.Count.ToString()));
                 var file = Path.Combine(dir.FullName, Path.GetFileName(tree.FilePath));
@@ -39,8 +45,15 @@ public static class PrepareHookChecks
                 if (!File.Exists(file) || File.ReadAllText(file) != text) File.WriteAllText(file, text);
                 originals.Add(tree.FilePath);
                 generated.Add(file);
-                count += changes.Length;
             }
+        }
+        if (diagnostics)
+        {
+            var rules = File.ReadAllText(Path.Combine(shared, "..", "Native", "ModuleRules.inc"));
+            var text = File.ReadAllText(Path.Combine(shared, "ModuleLog.cs")).Replace("/* ModuleRules.inc */", rules);
+            var file = Path.Combine(Directory.CreateDirectory(Path.Combine(output, "Diagnostics")).FullName, "ModuleLog.cs");
+            if (!File.Exists(file) || File.ReadAllText(file) != text) File.WriteAllText(file, text);
+            generated.Add(file);
         }
         if (count > 0)
         {
@@ -54,6 +67,32 @@ public static class PrepareHookChecks
         File.WriteAllLines(Path.Combine(output, "originals.txt"), originals);
         File.WriteAllLines(Path.Combine(output, "generated.txt"), generated);
         return count;
+    }
+
+    private static IEnumerable<TextChange> Diagnostics(SemanticModel model)
+    {
+        foreach (var type in model.SyntaxTree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            var parent = model.GetDeclaredSymbol(type)?.BaseType;
+            if (parent == null) continue;
+            bool melon = parent.ToDisplayString() == "MelonLoader.MelonMod";
+            bool mono = parent.Name == "BaseUnityPlugin";
+            if (!melon && (!(mono || parent.Name == "BasePlugin") ||
+                !parent.ContainingNamespace.ToDisplayString().StartsWith("BepInEx", StringComparison.Ordinal))) continue;
+            var entries = melon ? new[] { "OnInitializeMelon", "OnEarlyInitializeMelon", "OnApplicationStart", "OnSceneWasInitialized" }
+                : mono ? new[] { "Awake", "Start", "OnEnable" } : new[] { "Load" };
+            var methods = type.Members.OfType<MethodDeclarationSyntax>();
+            foreach (var entry in entries)
+            {
+                var method = methods.FirstOrDefault(m => m.Identifier.ValueText == entry && m.Body != null &&
+                    !m.Modifiers.Any(SyntaxKind.StaticKeyword));
+                if (method == null) continue;
+                string sink = melon ? "base.LoggerInstance.Msg" : mono ? "base.Logger.LogInfo" : "base.Log.LogInfo";
+                yield return new TextChange(new TextSpan(method.Body.OpenBraceToken.Span.End, 0),
+                    " global::UltrawideModuleLog.Start(__uwLine => " + sink + "(__uwLine));");
+                break;
+            }
+        }
     }
 
     private static bool IsPlugin(SemanticModel model) =>

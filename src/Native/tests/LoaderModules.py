@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -27,10 +28,30 @@ extern "C" __declspec(dllexport) void ReShadeUnregisterAddon() {}
 extern "C" __declspec(dllexport) void SK_GetDLLRole() {}
 extern "C" __declspec(dllexport) void SK_GetCommandProcessor() {}
 """)
+    (root / "Renamed.rc").write_text(r"""
+1 VERSIONINFO
+FILEVERSION 7,8,9,10
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "ProductName", "DXVK\0"
+            VALUE "FileVersion", "7.8.9.10\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
+""")
     host = Path(__file__).with_name("LoaderHost.cpp")
     compiler = ["cl", "/nologo", "/O2", "/MT", "/EHsc"]
     subprocess.run(["cmd.exe", "/d", "/c", "call", setup, ">nul", "&&",
                     *compiler, "/LD", "Empty.cpp", "&&",
+                    "rc", "/nologo", "Renamed.rc", "&&",
+                    *compiler, "/LD", "Empty.cpp", "Renamed.res", "/FeRenamed.dll", "&&",
                     *compiler, "/LD", "Proxy.cpp", "&&",
                     *compiler, "/LD", "Special.cpp", "&&",
                     *compiler, f"/DEXPECT_BITS={bits}", host, "user32.lib", "version.lib"],
@@ -63,22 +84,37 @@ def check(root, bits):
         wanted.append("SHA-256 Missing.dll: unavailable")
         if sorted(hashes) != sorted(wanted):
             raise AssertionError(f"{bits}-bit unexpected hashes: {snapshot}")
-        if [line for line in lines if not line.startswith("SHA-256 ")] != expected:
+        if [line for line in lines if not line.startswith(("SHA-256 ", "File: "))] != expected:
             raise AssertionError(f"{bits}-bit unexpected snapshot: {snapshot}")
         print(f"{bits}-bit hashes verified for {names}")
 
+        for name in ("LoaderHost.exe", "Empty.asi", *names):
+            if f"File: {name} | location=game | product=" not in snapshot or " | version=" not in snapshot:
+                raise AssertionError(snapshot)
     reno = f"ReNoDX-test.ADDON{bits}"
     special = f"SpecialK{bits}.dll"
     shutil.copyfile(root / "Special.dll", root / "d3d11.dll")
     shutil.copyfile(root / "Special.dll", root / special)
-    for name in ("SpecialK.dll", reno, "Late.addon", "Unused.addon", "ReShade64.dll", "Unrelated.dll"):
+    rules = (Path(__file__).parents[1] / "ModuleRules.inc").read_text()
+    fixtures = {name: label for name, label in re.findall(r'\{"name", "([^"]+)", "([^"]+)"', rules)
+                if label not in ("Graphics library", "Steam API", "Steam overlay")}
+    fixtures.update({"FlawlessWidescreen.dll": "Flawless Widescreen", "LosslessScaling.dll": "Lossless Scaling",
+                     "OtherUltrawideFix.asi": "Ultrawide fix"})
+    for name in (*fixtures, "GameOverlayRenderer64.dll", "SpecialK.dll", reno, "Late.addon", "Unused.addon", "ReShade64.dll", "Unrelated.dll"):
         shutil.copyfile(root / "Empty.dll", root / name)
+    fixtures["Renamed.dll"] = "DXVK"
     shutil.copyfile(root / "Proxy.dll", root / "dxgi.dll")
     subprocess.run([root / "LoaderHost.exe", "dxgi.dll", "graphics-mods", special, "d3d11.dll",
-                    "SpecialK.dll", reno, "ReShade64.dll", "Unrelated.dll"],
-                   cwd=root, check=True, timeout=15)
+                    "SpecialK.dll", reno, "ReShade64.dll", "Unrelated.dll", *fixtures],
+                   cwd=root, check=True, timeout=25)
     snapshot = (root / "Empty.log").read_text(encoding="utf-8")
     lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
+    if "File: Renamed.dll | location=game | product=DXVK | version=7.8.9.10" not in snapshot:
+        raise AssertionError(snapshot)
+    fixtures["GameOverlayRenderer64.dll"] = "Steam overlay"
+    for name, label in fixtures.items():
+        if lines.count(f"Module match ({label}): {name}") != 1 or snapshot.count(f"SHA-256 {name}:") != 1:
+            raise AssertionError(f"{name} / {label}: {snapshot}")
     for label, name in (("ReShade loaded", "dxgi.dll"), ("RenoDX loaded (filename)", reno),
                         ("Special K loaded", special), ("Special K loaded", "d3d11.dll"),
                         ("Possible Special K (filename)", "SpecialK.dll"),
