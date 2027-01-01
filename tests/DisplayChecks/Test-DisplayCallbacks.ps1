@@ -22,7 +22,7 @@ $known = 'Constance', 'ArkhamHorrorMothersEmbrace', 'ByeSweetCarole', 'TinyTerry
 if ($game -notin $known -and $Sources) {
     # Avoid parsing unrelated projects. The evidence runner always checks the whole folder.
     $files = @(Get-Content -LiteralPath $Sources)
-    if (!$files.Count -or !(Select-String -LiteralPath $files -SimpleMatch 'VideoPlayer' -Quiet)) { return }
+    if (!$files.Count -or !(Select-String -LiteralPath $files -SimpleMatch 'VideoPlayer','VideoAspectRatio' -Quiet)) { return }
 }
 $video = "$tests/VideoPlayback/Test-VideoPlayback.ps1"
 $hook = & pwsh -NoProfile -NonInteractive -File $video -Game $game -Discover | ConvertFrom-Json
@@ -30,6 +30,10 @@ if ($LASTEXITCODE -or $hook.game -ne $game) { throw "Cannot check playback hooks
 if (!$hook.applicable) { return }
 & pwsh -NoProfile -NonInteractive -File $video -SelfTest
 if ($LASTEXITCODE) { throw "Playback self-test failed for $game" }
+if ($hook.status -eq 'picture') {
+    "$game needs a movie picture check in the display runner. No isolated buffer callback."
+    return
+}
 & pwsh -NoProfile -NonInteractive -File $video -Game $game
 # A prefix can leave a stale height for another owner to correct. Keep the build
 # available for live measurements. Never treat that build as a playback pass.

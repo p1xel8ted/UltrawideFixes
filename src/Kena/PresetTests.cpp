@@ -58,6 +58,87 @@ static void Select(const char* key, const char* value)
     widthsDirty |= ReadDisplay();
 }
 
+static void MovieFrames()
+{
+    Widget title = tracked[1];
+    tracked[1] = {};
+    movie = {title.object, title.index, Kind::Movie};
+    hud = ui = 16;
+    width = 3200;
+    height = 600;
+    vertical = 1;
+    Apply(movie);
+    Check(Matches(Link(movie.object, 0x28), {-1, 0, 2, 1}), "movie fills 48:9 with centred menus");
+    width = 1920;
+    height = 1200;
+    vertical = 1200.f / 1080;
+    Apply(movie);
+    const auto& bounds = slots[1].anchors;
+    Check(bounds.left == 0 && bounds.right == 1 && fabsf(bounds.top + bounds.bottom - 1) < 0.00001f &&
+        fabsf(bounds.bottom - bounds.top - vertical) < 0.00001f, "movie fills 16:10 after resize");
+    vertical = 1;
+    height = 1080;
+    Apply(movie);
+    Check(Matches(Link(movie.object, 0x28), {0, 0, 1, 1}), "movie returns to 16:9");
+    movie = {};
+    tracked[1] = title;
+}
+
+static void PhotoFrames()
+{
+    // In photo mode the gameplay HUD stays attached underneath the photo UI.
+    photo = tracked[1];
+    tracked[1] = {};
+    rectOffset = 0x90;
+    BYTE view[0x35]{};
+    struct ProjectionData { BYTE pad[0x50]; float matrix[16]; RECT full, rect; } data{};
+    static_assert(offsetof(ProjectionData, full) == 0x90);
+    auto frame = [&](int w, int h, float zoom, bool resized = true)
+    {
+        width = w;
+        height = h;
+        data.rect = data.full = {0, 0, w, h};
+        data.matrix[0] = zoom;
+        data.matrix[5] = zoom * w / h;
+        data.matrix[11] = 1;
+        Camera(view, reinterpret_cast<BYTE*>(&data), data.full, resized);
+    };
+    for (int percent : {100, 135})
+    {
+        fovPercent = percent;
+        for (float zoom : {1.111111f, 2.0f})
+        {
+            for (int w : {1920, 2520, 3840, 5760, 1920})
+            {
+                frame(w, 1080, zoom);
+                Check(fabsf(data.matrix[5] - zoom * 16 / 9) < 0.00001f &&
+                    fabsf(data.matrix[0] * w / 1080 - data.matrix[5]) < 0.00001f, "photo zoom and aspect");
+            }
+            frame(1920, 1200, zoom);
+            Check(fabsf(data.matrix[5] - zoom * 1.6f) < 0.00001f, "photo keeps narrow framing");
+        }
+    }
+    frame(1920, 1200, 1);
+    frame(3200, 600, 1.6f * 600 / 3200);
+    Check(fabsf(data.matrix[5] - 16.f / 9) < 0.00001f, "photo resize with stale vertical scale");
+    frame(3200, 600, 1.6f * 600 / 3200, false);
+    Check(fabsf(data.matrix[5] - 16.f / 9) < 0.00001f, "repeat projection during photo resize");
+    frame(3200, 600, 1, false);
+    Check(fabsf(data.matrix[5] - 16.f / 9) < 0.00001f, "photo settled after resize");
+    frame(3200, 600, 2, false);
+    Check(fabsf(data.matrix[5] - 32.f / 9) < 0.00001f, "photo zoom after resize");
+    view[0x30] = 1;
+    frame(3200, 600, 1);
+    Check(data.matrix[0] == 1, "leave constrained photo views alone");
+    view[0x30] = 0;
+    Widget root = photo;
+    photo = {};
+    frame(3200, 600, 1);
+    Check(data.matrix[5] < 3200.f / 600 && data.matrix[5] > 0, "gameplay FOV resumes on photo exit");
+    tracked[1] = root;
+    fovPercent = 100;
+}
+
 int main()
 {
     DWORD length = GetFullPathNameA("presets.ini", MAX_PATH, ini, nullptr);
@@ -102,6 +183,8 @@ int main()
         tracked[i] = {items[i].object, i, i ? Kind::Title : Kind::Hud};
     }
 
+    MovieFrames();
+    PhotoFrames();
     hud = ui = -1; // Force the first Project call to read both shipped defaults.
     Frame("shipped 16:9", 5120, 1, 1);
     Check(hud == 16 && ui == 16, "read both 16:9 defaults");

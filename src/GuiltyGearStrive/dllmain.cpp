@@ -10,7 +10,7 @@
 #include "../Native/NativeMidHook.h"
 #include "WalkArea.h"
 
-#define FIX_VERSION "0.1.1"
+#define FIX_VERSION "0.1.2"
 
 // Unreal emits the same getter for thousands of classes. Match the class name
 // loaded into RDX as well as the instructions leading to it.
@@ -77,8 +77,6 @@ static Target AddToScreen = { "AddToScreen", "40 55 53 56 57 41 56 41 57 48 8D A
 static Target VersusClass = { "VersusClass", ClassGetter, false, nullptr, 0, L"REDWidgetVSInfo", 0x40 };
 static Target MainMenuClass = { "main menu", ClassGetter, false, nullptr, 0, L"REDWidgetMainMenu_LayoutBase", 0x40 };
 static Target MenuArtClass = { "main menu artwork", ClassGetter, false, nullptr, 0, L"REDWidgetMainMenuS3_BG", 0x40 };
-static Target PauseClass = { "pause menu", ClassGetter, false, nullptr, 0, L"REDWidgetPauseMenuBase", 0x40 };
-static Target BlurClass = { "background blur", ClassGetter, false, nullptr, 0, L"BackgroundBlur", 0x40 };
 static Target CanvasClass = { "canvas panel", ClassGetter, false, nullptr, 0, L"CanvasPanel", 0x40 };
 static Target SetClipping = { "widget clipping", "48 89 5C 24 08 57 48 83 EC 30 0F B6 FA 88 91 C2 00 00 00 48 8D 54 24 20 E8 ? ? ? ?" };
 static Target SetSlotOffsets = { "SetSlotOffsets", "48 83 EC 58 0F 10 02 0F 11 41 38 48 8B 49 68 48 85 C9 74 ? 33 C0 C6 44 24 30 01" };
@@ -184,10 +182,13 @@ static bool WaitingForMatch(BYTE* game);
 static WalkArea::Session ReadSession(BYTE* game, BYTE* state);
 
 #include "Interpolation.h"
-#include "PostProcessing.h"
 #include "Console.h"
 
-namespace Panels { extern Target Names; }
+namespace Panels
+{
+    extern Target Names, ShowLoading;
+    static void Opened(BYTE* widget);
+}
 
 static Target* const Targets[] = {
     &ViewPoint, &SideBars, &Projection, &MenuLayout, &BattleStateClass,
@@ -195,7 +196,7 @@ static Target* const Targets[] = {
     &VersusClass, &SetSlotOffsets, &ResolutionChange, &ColourFill, &CutsceneBars,
     &TitleIntro, &SaveWarning, &StepStart, &ResolutionList, &GrowCall,
     &FreeMemory, &ApplyDisplay, &ApplyLoaded, &SaveSettings, &WorldUse,
-    &SettingsUse, &ReadModes, &SavedFields, &MainMenuClass, &MenuArtClass, &PauseClass, &BlurClass, &CanvasClass, &SetClipping, &ObjectLookup,
+    &SettingsUse, &ReadModes, &SavedFields, &MainMenuClass, &MenuArtClass, &CanvasClass, &SetClipping, &ObjectLookup,
     &WalkLimits, &Training, &Route, &NetworkBattle, &BattleFlags, &Standby, &RoomWaiting,
     &LobbyTraining, &ReplayGuide, &TeamMode,
     &Interpolation::Pace, &Interpolation::Limit, &Interpolation::FrameTime, &Interpolation::FrameNumber, &Interpolation::Update,
@@ -207,8 +208,8 @@ static Target* const Targets[] = {
     &Interpolation::Particles::Extended, &Interpolation::Particles::Orbited,
     &Interpolation::Particles::RibbonPacket, &Interpolation::Particles::Linked,
     &Interpolation::Particles::EffectClass,
-    &PostProcessing::FinishView, &PostProcessing::PlayerCall, &Console::Create, &Console::ConsoleClass, &Console::WindowClass,
-    &Panels::Names
+    &Console::Create, &Console::ConsoleClass, &Console::WindowClass,
+    &Panels::Names, &Panels::ShowLoading
 };
 
 struct GameList
@@ -328,6 +329,24 @@ static void FitFade()
     if (fabsf(scale[0] - wanted[0]) < 0.001f && fabsf(scale[1] - wanted[1]) < 0.001f) return;
 
     ((void (*)(BYTE*, unsigned __int64))(SetWidgetScale.at))(fade, *(unsigned __int64*)wanted);
+}
+
+// The top of the fight HUD is not added to the screen like a menu, so it is picked up here.
+static void FitCornerBands()
+{
+    BYTE* world = *(BYTE**)(World);
+    BYTE* state = world != nullptr ? *(BYTE**)(world + WorldGameState) : nullptr;
+    if (!IsA(state, BattleStateClass)) return;
+
+    static BYTE* fitted;
+    static int fittedIndex;
+    BYTE* top = *(BYTE**)(state + BattleTopWidget);
+    if (top == nullptr || g_windowHeight <= 0) return;
+    if (top == fitted && *(int*)(top + ObjectIndex) == fittedIndex) return;
+
+    fitted = top;
+    fittedIndex = *(int*)(top + ObjectIndex);
+    Panels::Opened(top);
 }
 
 // Moves one part of the fight HUD, on top of whatever the game itself has it moved by.
@@ -490,6 +509,7 @@ static __int64 ViewPointHook(void* player, BYTE* view, int stereo)
     Console::Update((BYTE*)player);
 
     FitBattleHud();
+    FitCornerBands();
     FitBottomHud();
     FitFade();
 
@@ -529,14 +549,14 @@ static void SideBarsHook(void* viewport)
     g_sideBars(viewport);
 }
 
-static void FitPauseBackground(BYTE* widget);
 struct MenuHandle
 {
     BYTE* widget;
     int index;
 };
-static MenuHandle g_pauseMenu, g_menuArt;
+static MenuHandle g_menuArt, g_movie, g_backdrop;
 static constexpr BYTE ClipToBoundsWithoutIntersecting = 2;
+static constexpr BYTE ClipToBoundsAlways = 3;
 
 // Only the illustration can lose its outer edges. Keep all menu items at
 // their original size, and leave the art alone outside 16:10 to 16:9.
@@ -549,7 +569,29 @@ static void FitMenuArt(BYTE* art)
     float factors[] = { scale, scale };
     ((void (*)(BYTE*, unsigned __int64))(SetWidgetScale.at))(art, *(unsigned __int64*)factors);
     ((void (*)(BYTE*, BYTE))(SetClipping.at))(art, ClipToBoundsWithoutIntersecting);
+
+    // The pictures drift and are wider than 16:9, so a wider window would show their ends. The panel
+    // that holds them only cuts them off there when told to do it always.
+    BYTE* tree = *(BYTE**)(art + UserWidgetTree);
+    BYTE* root = tree ? *(BYTE**)(tree + TreeRoot) : nullptr;
+    BYTE** slots = IsA(root, CanvasClass) ? *(BYTE***)(root + PanelSlots) : nullptr;
+    BYTE* pictures = slots && *(int*)(root + PanelSlots + 8) > 0 && slots[0] ? *(BYTE**)(slots[0] + SlotContent) : nullptr;
+    if (IsA(pictures, CanvasClass))
+    {
+        ((void (*)(BYTE*, BYTE))(SetClipping.at))(pictures, aspect > MenuAspect * 1.005f ? ClipToBoundsAlways : 1);
+    }
+    else Log("Main menu pictures not found");
     Log("Main menu artwork scale %.3f at %ldx%ld", scale, width, height);
+}
+
+// Character select plays a movie behind a blur. It is enlarged to cover a wider window, which the
+// blur hides. Other movies keep their own size.
+static void FitBackdrop(BYTE* movie)
+{
+    float wider = Wider();
+    float scale[] = { wider, wider };
+    ((void (*)(BYTE*, unsigned __int64))(SetWidgetScale.at))(movie, *(unsigned __int64*)scale);
+    Log("Character select movie scale %.3f at %ldx%ld", wider, g_windowWidth, g_windowHeight);
 }
 
 static BYTE* FindMenuArt(BYTE* panel, int depth)
@@ -588,6 +630,13 @@ static bool StillThere(const MenuHandle& menu)
     return false;
 }
 
+static void ResizeBackdrop()
+{
+    if (!g_backdrop.widget) return;
+    if (StillThere(g_backdrop)) FitBackdrop(g_backdrop.widget);
+    else g_backdrop = {};
+}
+
 static void ResizeMenu(MenuHandle& menu, const Target& type, void (*fit)(BYTE*))
 {
     if (!menu.widget) return;
@@ -609,9 +658,9 @@ static void MenuLayoutHook(void* layers, float* size, void* viewport, void* play
     {
         width = g_windowWidth;
         height = g_windowHeight;
-        ResizeMenu(g_pauseMenu, PauseClass, FitPauseBackground);
         ResizeMenu(g_menuArt, MenuArtClass, FitMenuArt);
         Panels::Resized();
+        ResizeBackdrop();
     }
     g_layoutThread = GetCurrentThreadId();
     g_menuLayout(layers, size, viewport, players);
@@ -660,53 +709,24 @@ static __int64 CutsceneBarsHook(BYTE* widget, __int64 show)
     return g_cutsceneBars(widget, show);
 }
 
-// SMenu_Layout has a centred 3840x2160 blur beside the menu panels and help text.
-// Resize its canvas slot so the effect covers the fight without moving the controls.
-static void FitPauseBackground(BYTE* widget)
-{
-    BYTE* tree = *(BYTE**)(widget + UserWidgetTree);
-    BYTE* root = tree ? *(BYTE**)(tree + TreeRoot) : nullptr;
-    if (!IsA(root, CanvasClass)) return;
-
-    LONG width = g_windowWidth;
-    LONG height = g_windowHeight;
-    if (width <= 0 || height <= 0) return;
-    float aspect = (float)width / height;
-    float size[] = { 0, 0, 3840, 2160 };
-    if (aspect > MenuAspect)
-    {
-        size[2] = 2160 * aspect;
-    }
-    else
-    {
-        size[3] = 3840 / aspect;
-    }
-
-    BYTE** slots = *(BYTE***)(root + PanelSlots);
-    int count = *(int*)(root + PanelSlots + 8);
-    for (int i = 0; i < count; i++)
-    {
-        BYTE* slot = slots[i];
-        BYTE* blur = slot ? *(BYTE**)(slot + SlotContent) : nullptr;
-        if (!IsA(blur, BlurClass)) continue;
-        float* layout = (float*)(slot + SlotLayout);
-        if (layout[4] != 0.5f || layout[5] != 0.5f || layout[6] != 0.5f || layout[7] != 0.5f ||
-            layout[8] != 0.5f || layout[9] != 0.5f) continue;
-        Log("Pause background %.0fx%.0f to %.0fx%.0f at %ldx%ld", layout[2], layout[3], size[2], size[3], width, height);
-        ((void (*)(BYTE*, float*))(SetSlotOffsets.at))(slot, size);
-        // The tint follows the slot, but Slate also clips the blur to the parent menu.
-        ((void (*)(BYTE*, BYTE))(SetClipping.at))(blur, ClipToBoundsWithoutIntersecting);
-        return;
-    }
-    Log("Pause background left alone: no centred blur on the pause canvas");
-}
-
-// Stretches the black bands of the names screen to the sides of a wider window. Everything
-// else on it stays in the middle 16:9.
+// Also stretches the black bands of any names screen Panels.h does not list to the sides of a wider
+// window. Everything else on it stays in the middle 16:9.
 static void AddToScreenHook(BYTE* widget, void* player, int order)
 {
     g_addToScreen(widget, player, order);
     Panels::Opened(widget);
+    if (Panels::NameBlocks && Panels::Is(widget, "BP_MovieWidget_C"))
+    {
+        g_movie = { widget, *(int*)(widget + ObjectIndex) };
+        return;
+    }
+    if (Panels::NameBlocks && Panels::Is(widget, "3D_CSelect_Layout_C"))
+    {
+        g_backdrop = g_movie;
+        if (!g_movie.widget || !StillThere(g_movie)) Log("Character select movie not found");
+        ResizeBackdrop();
+        return;
+    }
     if (IsA(widget, MainMenuClass))
     {
         BYTE* tree = *(BYTE**)(widget + UserWidgetTree);
@@ -717,12 +737,6 @@ static void AddToScreenHook(BYTE* widget, void* player, int order)
             FitMenuArt(art);
         }
         else Log("Main menu artwork not found");
-        return;
-    }
-    if (IsA(widget, PauseClass))
-    {
-        g_pauseMenu = { widget, *(int*)(widget + ObjectIndex) };
-        FitPauseBackground(widget);
         return;
     }
     float wider = Wider();
@@ -1037,7 +1051,6 @@ static DWORD WINAPI WatchWindow(LPVOID)
 
         ReadWalkSettings();
         Interpolation::ReadSettings();
-        PostProcessing::ReadSettings();
         Sleep(250);
     }
 }
@@ -1114,7 +1127,6 @@ static bool FindGameCode()
     {
         InstallWalk();
         Interpolation::Install();
-        PostProcessing::Install();
         Console::Install();
         Panels::Install();
     }

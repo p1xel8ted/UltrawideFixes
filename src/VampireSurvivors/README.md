@@ -10,9 +10,12 @@ Place these files beside `VampireSurvivors.exe`.
 
 - `VampireSurvivors.Ultrawide.asi` from `bin`
 - `VampireSurvivors.Ultrawide.ini`
-- Ultimate ASI Loader x64 as `winmm.dll` if a compatible loader is not already installed
+- Ultimate ASI Loader 9.7.4 x64 as `winmm.dll`. Do not use 10.1.4, BepInEx freezes or never starts beside it
+- `winmm.ini`, which loads the fix early so BepInEx and MelonLoader can start as well
 
-If the BepInEx version was installed, delete `winhttp.dll`. BepInEx 6.0.0-be.793, which came with it, crashes game version 1.17.129 at startup even with no plugins. BepInEx also does not start while Ultimate ASI Loader is installed as `winmm.dll`, so other BepInEx mods will not load beside this fix.
+Tested beside BepInEx 6.0.0-be.794 and MelonLoader 0.7.5. Older ones crash game version 1.17.129 at startup by themselves (BepInEx be.792 and be.793 and MelonLoader 0.7.3 were tried). The fix keeps BepInEx builds before 794 from starting and says so in its log.
+
+If the BepInEx version of this fix was installed, delete `Vampire Survivors Ultra-Wide (BepInEx).dll` from `BepInEx\plugins`. Update BepInEx if other mods need it, otherwise delete `winhttp.dll`.
 
 ## Behaviour
 
@@ -38,6 +41,10 @@ The frame rate limit only applies with VSync turned off in the game.
 Your monitor's size is added to the game's resolution list, and full screen is borderless.
 
 Most stages repeat a square map that can be narrower than the window. The game draws four copies of it. The fix moves one of them to the side that would be empty, and adds more where four are not enough. The added ones are only pictures, so enemies can walk through their walls until they reach the real map.
+
+Other stages have one map that ends. Near its left or right end a wide window shows past it, so the fix carries the border on with the map's own tiles. These are only pictures too.
+
+Adventure title art is made for 16:9 and is mirrored out to the window's edges. So are the castle and sky in the Castlevania credits. The video at the end of those credits keeps its 16:9 shape.
 
 If you resize the window during a run, the coloured glass in the shops keeps its old width until the next run.
 

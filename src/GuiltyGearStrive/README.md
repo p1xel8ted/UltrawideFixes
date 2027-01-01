@@ -8,9 +8,6 @@ ASI in `RED\Binaries\Win64`. F5 or Escape closes the settings window.
 EnableConsole=1
 WideWalkArea=0
 WalkAreaPercent=100
-
-[Post-Processing]
-DisableChromaticAberration=1
 ```
 
 The opening notice, logos and save warning are always skipped.
@@ -19,9 +16,8 @@ The opening notice, logos and save warning are always skipped.
 offline fights. It goes away while waiting for a match, online and in replays.
 Keys typed into it also reach the fight. Changes apply on the next launch.
 
-`DisableChromaticAberration` removes the coloured fringes along edges in the 3D
-view. It applies as soon as the file is saved. There is no switch for dark
-corners because the game already turns that effect off itself.
+There are no switches for coloured fringes or dark corners. No stage or scene
+turns on the engine's fringe effect, and the game clears its dark corners itself.
 
 ## Experimental walk area
 

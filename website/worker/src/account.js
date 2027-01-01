@@ -1,3 +1,5 @@
+import { siteOrigin } from "./site.js";
+
 const sessionSeconds = 8 * 60 * 60;
 const utf8 = new TextEncoder();
 
@@ -26,7 +28,7 @@ async function settings(env) {
   }
 }
 
-async function githubUser(env, { code, verifier }, { clientId, clientSecret }) {
+async function githubUser(env, { code, verifier }, { clientId, clientSecret }, origin) {
   if (typeof code !== "string" || !/^[!-~]{1,512}$/.test(code) ||
       typeof verifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
     throw new AccountError(400, "Sign in with GitHub again.");
@@ -37,7 +39,7 @@ async function githubUser(env, { code, verifier }, { clientId, clientSecret }) {
     ...options, method: "POST", headers,
     body: new URLSearchParams({
       client_id: clientId, client_secret: clientSecret, code, code_verifier: verifier,
-      redirect_uri: env.SITE_ORIGIN + "/",
+      redirect_uri: origin + "/",
     }),
   });
   if (!exchange.ok) throw new AccountError(502, "GitHub sign-in is unavailable. Try again later.");
@@ -75,9 +77,9 @@ export async function accountData(db, { voter, login }) {
   };
 }
 
-export async function signIn(env, data) {
+export async function signIn(env, data, origin) {
   const config = await settings(env);
-  const { voter, login, token: github, expires } = await githubUser(env, data, config);
+  const { voter, login, token: github, expires } = await githubUser(env, data, config, origin);
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   const digest = await hash(token);
@@ -98,7 +100,7 @@ export async function signIn(env, data) {
 }
 
 export async function authenticate(request, env) {
-  if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new AccountError(403, "Origin not allowed.");
+  if (!siteOrigin(request, env)) throw new AccountError(403, "Origin not allowed.");
   const bearer = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") || "");
   const session = bearer && await env.DB.prepare(`SELECT digest, voter, login, github FROM account_sessions
     WHERE digest = ? AND expires > unixepoch()`).bind(await hash(bearer[1])).first();

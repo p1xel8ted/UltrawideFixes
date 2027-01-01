@@ -9,7 +9,7 @@
 
 static NativeDisplay::MonitorTimer monitor;
 
-#define FIX_VERSION "0.1.0"
+#define FIX_VERSION "0.1.1"
 
 // UMochiGameInstance::AddToUIViewport passes the widget, border request and Z order here.
 // The viewport registers the new slot in WantsBlackBordersSlots only when the request is true.
@@ -214,7 +214,10 @@ static Slots Children(BYTE* panel)
 
 static bool Matches(BYTE* slot, const Bounds& bounds)
 {
-    return memcmp(slot + anchorOffset, &bounds, sizeof(bounds)) == 0;
+    // Unreal can normalise a centred -0.0 anchor to +0.0.
+    const auto& actual = *reinterpret_cast<const Bounds*>(slot + anchorOffset);
+    return actual.left == bounds.left && actual.top == bounds.top &&
+        actual.right == bounds.right && actual.bottom == bounds.bottom;
 }
 
 static void Place(BYTE* slot, const Bounds& bounds)
@@ -266,7 +269,7 @@ static bool Fit(BYTE* menu, bool apply)
     return ok;
 }
 
-enum class Kind { Pause, Hud, Title, Panel, Options };
+enum class Kind { Pause, Hud, Title, Panel, Options, Movie };
 struct Widget { BYTE* object; int index; Kind kind; };
 static Widget tracked[20];
 static Widget sequence, movie, intro, loading, photo;
@@ -302,6 +305,40 @@ static BYTE* ControllerFor(BYTE* widget)
     return nullptr;
 }
 
+#include "Console.h"
+
+// Each journal page paints its own background. Move only the controls, keeping
+// their authored offsets and leaving the map and its markers in one coordinate space.
+static void JournalControls(BYTE* page, float inset)
+{
+    BYTE* root = Link(Link(page, 0x1d8), 0x28);
+    if (!Is(root, L"CanvasPanel")) return;
+    Slots children = Children(root);
+    if (!children.data || children.count < 1 || children.count > 16) return;
+    for (int i = 0; i < children.count; ++i)
+    {
+        BYTE* slot = children.data[i];
+        if (!Is(slot, L"CanvasPanelSlot")) continue;
+        BYTE* child = Link(slot, 0x30);
+        Bounds bounds = *reinterpret_cast<Bounds*>(slot + anchorOffset);
+        if (Named(child, L"TitleButtonsHBox") || Named(child, L"WBP_CurrentObjective"))
+            bounds.left = bounds.right = inset;
+        else if (Named(child, L"ResourcesHBox") || Named(child, L"PromptBar") ||
+            (Is(page, L"WBP_Charms_C") && Named(child, L"ScaleBox_1")) ||
+            (Is(page, L"WBP_SpiritMasks_C") && Named(child, L"HorizontalBox_0")))
+            bounds.left = bounds.right = 1 - inset;
+        else if (Named(child, L"PersistentElements") ||
+            (Is(page, L"WBP_KenaUpgrades_C") && Named(child, L"HorizontalBox_0")) ||
+            (Is(page, L"WBP_Charms_C") && Named(child, L"CanvasPanel_1")))
+        {
+            bounds.left = inset;
+            bounds.right = 1 - inset;
+        }
+        else continue;
+        Place(slot, bounds);
+    }
+}
+
 static void Apply(const Widget& widget)
 {
     if (width <= 0 || height <= 0 || !Attached(widget)) { return; }
@@ -317,7 +354,7 @@ static void Apply(const Widget& widget)
     float scale = Scale(gameplay ? hud : widget.kind == Kind::Title ? ui : -1);
     float extra = (scale - 1) * 0.5f;
     const bool options = widget.kind == Kind::Options;
-    float margin = (widget.kind == Kind::Panel || options) ? (vertical - 1) * 0.5f : 0;
+    float margin = (widget.kind == Kind::Panel || widget.kind == Kind::Movie || options) ? (vertical - 1) * 0.5f : 0;
     Bounds full{-extra, -margin, 1 + extra, 1 + margin};
     if (options)
     {
@@ -341,12 +378,23 @@ static void Apply(const Widget& widget)
         return;
     }
     Place(root, full);
+    if (widget.kind == Kind::Panel && Is(obj, L"WBP_Journal_C"))
+    {
+        float inset = (1 - Scale(ui) / scale) * 0.5f;
+        JournalControls(obj, inset);
+        for (int offset : {0x308, 0x310, 0x318, 0x320})
+        {
+            BYTE* page = Link(obj, offset);
+            if (Is(page, L"WBP_Charms_C") || Is(page, L"WBP_KenaUpgrades_C") ||
+                Is(page, L"WBP_SpiritMasks_C") || Is(page, L"WBP_WorldMapUpdated_C"))
+                JournalControls(page, inset);
+        }
+    }
     Log("At %dx%d the %s canvas changed from 0..1 to %.4f..%.4f. Readback %s.", width, height,
-        gameplay ? "HUD" : widget.kind == Kind::Title ? "title" : "menu background",
+        gameplay ? "HUD" : widget.kind == Kind::Title ? "title" : widget.kind == Kind::Movie ? "movie" : "menu background",
         full.left, full.right, Matches(root, full) ? "matched" : "failed");
 }
 
-#include "Console.h"
 
 static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
 {
@@ -375,14 +423,16 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
         controller = {pc, pc ? *reinterpret_cast<int*>(pc + indexOffset) : -1, Kind::Hud};
         Log("Gameplay camera controller %s.", pc ? "resolved" : "unavailable, using widget state");
     }
-    if (Is(widget, L"WBP_FullscreenVideo_C")) { movie = marker; }
+    bool video = Is(widget, L"WBP_FullscreenVideo_C");
+    if (video) { movie = {widget, marker.index, Kind::Movie}; }
     if (Is(widget, L"WBP_IntroCinematicPlayer_C")) { intro = marker; }
     if (Is(widget, L"WBP_LoadingScreen_C")) { loading = marker; }
-    if (Is(widget, L"WBP_PromptBar_PhotoMode_C")) { photo = marker; }
+    // The photo pawn adds this root to the viewport. Its prompt bar is a child.
+    if (Is(widget, L"UI_PM_Root_C")) { photo = marker; }
     // These panels have full-size backgrounds and a fixed-width centre column.
-    bool panel = Is(widget, L"WBP_LoadMenu_C") || Is(widget, L"WBP_ManualSave_C") ||
+    bool panel = Is(widget, L"WBP_Journal_C") || Is(widget, L"WBP_LoadMenu_C") || Is(widget, L"WBP_ManualSave_C") ||
         Is(widget, L"WBP_ChooseDifficulty_C") || Is(widget, L"WBP_MochiMessageBox_C");
-    bool adjust = panel || options || (pause && width > 0 && height > 0 && Fit(widget, false));
+    bool adjust = video || panel || options || (pause && width > 0 && height > 0 && Fit(widget, false));
     BYTE* type = Link(widget, 0x10);
     if (type)
     {
@@ -403,6 +453,13 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
             adjust ? "Using the full background and centred controls" : "Unexpected layout or size, keeping the game layout");
     }
     addWidget(viewport, widget, adjust ? false : borders, z);
+    // The ScaleBox fits the complete movie and keeps the original black backing.
+    // Give it the whole window even when the menus are set to 16:9.
+    if (video)
+    {
+        Apply(movie);
+        return;
+    }
     if (!adjust && !gameplay && !title) { return; }
     Widget* available = nullptr;
     for (Widget& entry : tracked)
@@ -464,7 +521,8 @@ static void Camera(BYTE* view, BYTE* data, const RECT& full, bool resized)
         scene = pc[0x6cc] || *reinterpret_cast<int*>(pc + 0x6d8) > 0 ||
             (scene && (!pawn || Link(manager, 0xea0) != pawn));
     }
-    bool play = false, blocked = Attached(movie) || Attached(intro) || Attached(loading) || Attached(photo);
+    const bool photoMode = Attached(photo);
+    bool play = false, blocked = Attached(movie) || Attached(intro) || Attached(loading);
     for (const Widget& widget : tracked)
     {
         if (!Attached(widget)) { continue; }
@@ -480,7 +538,36 @@ static void Camera(BYTE* view, BYTE* data, const RECT& full, bool resized)
     const int w = rect.right - rect.left, h = rect.bottom - rect.top;
     const bool constrained = (view[0x30] & 1) != 0;
     const char* mode = "native";
-    if (!blocked && scene && constrained && w > 0 && h > 0 &&
+    static float photoZoom, photoScale;
+    static bool resizingPhoto;
+    if (!photoMode || blocked || constrained)
+    {
+        photoZoom = photoScale = 0;
+        resizingPhoto = false;
+    }
+    if (photoMode)
+    {
+        // The photo pawn keeps horizontal FOV fixed. Use its current zoom at
+        // 16:9 as the vertical reference, even when gameplay FOV is customised.
+        mode = "photo";
+        if (!blocked && !constrained && w == width && h == height && h > 0 &&
+            fabsf(y / x - float(w) / h) <= 2.0f / h)
+        {
+            // During a resize Kena can reuse the old vertical scale for several
+            // projections. Keep the previous zoom until the camera catches up.
+            resizingPhoto = (resized || resizingPhoto) && photoZoom > 0 &&
+                fabsf(y - photoScale) < 0.00001f && fabsf(x - photoZoom) > 0.00001f;
+            if (!resizingPhoto) { photoZoom = x; }
+            photoScale = y;
+            if (w * 9 > h * 16 || resizingPhoto)
+            {
+                y = photoZoom * min(float(w) / h, 16.0f / 9.0f);
+                x = y * h / w;
+                mode = resizingPhoto ? "photo resize" : "photo expanded";
+            }
+        }
+    }
+    else if (!blocked && scene && constrained && w > 0 && h > 0 &&
         w < width && h == height && rect.top == full.top &&
         abs((rect.left - full.left) - (full.right - rect.right)) <= 1 &&
         fabsf(y / x - float(w) / h) <= 2.0f / h)
@@ -548,6 +635,7 @@ static void Project(BYTE* view, BYTE axis, void* viewport, BYTE* data)
     display.report(frame, Log);
     if (resized || width * 9 < height * 16 || vertical > 1) { changed |= MeasureParent(); }
     if (!resized && !changed) { return; }
+    if (Attached(movie)) { Apply(movie); }
     Log("The game renders %dx%d with axis setting %u.", w, h, axis);
     for (Widget& entry : tracked)
     {

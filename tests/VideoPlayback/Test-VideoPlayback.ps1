@@ -4,22 +4,25 @@
 param(
     [string] $Game,
     [switch] $Discover,
+    [switch] $PictureOnly,
+    [string] $DiscoveryRoot,
     [switch] $SelfTest,
     [string] $Evidence,
     [string] $Build
 )
 $ErrorActionPreference = 'Stop'
 $known = 'Constance', 'ArkhamHorrorMothersEmbrace', 'ByeSweetCarole', 'TinyTerrysTurboTrip'
-$src = Get-Item -LiteralPath "$PSScriptRoot/../../src"
+if ($DiscoveryRoot -and !$Discover) { throw 'A different checkout is only allowed for discovery' }
+$src = if ($DiscoveryRoot) { Get-Item -LiteralPath "$DiscoveryRoot/src" } else { Get-Item -LiteralPath "$PSScriptRoot/../../src" }
 
 # A synced folder can carry ReparsePoint without redirecting anywhere.
 # Skip actual links, and prune generated trees before reading any source.
 function Get-PlaybackSources([IO.DirectoryInfo]$Folder) {
-    foreach ($file in $Folder.EnumerateFiles('*.cs')) {
-        if (!$file.LinkTarget) { $file }
+    foreach ($file in $Folder.EnumerateFiles()) {
+        if (!$file.LinkTarget -and $file.Extension -in '.cs','.cpp','.h','.hpp') { $file }
     }
     foreach ($child in $Folder.EnumerateDirectories()) {
-        if ($child.Name -in 'libs','obj','bin','game_code','decompiled_code' -or $child.LinkTarget) { continue }
+        if ($child.Name -in 'libs','obj','bin','game_code','decompiled_code','vendor','minhook','tests' -or $child.LinkTarget) { continue }
         Get-PlaybackSources $child
     }
 }
@@ -30,14 +33,32 @@ function Find-PlaybackHook([string]$Name) {
         throw "Expected a game folder under src: $Name"
     }
     $info = [ordered]@{game=$folder.Name; applicable=($Name -in $known); sourceSha256=$null; source=$null; line=0; status='none'}
+    $pictures = @{}
     $candidates = foreach ($file in (Get-PlaybackSources $folder)) {
         $relative = [IO.Path]::GetRelativePath($src.Parent.FullName, $file.FullName).Replace('\','/')
         $bytes = [IO.File]::ReadAllBytes($file.FullName)
         $source = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xfeff)
-        if ($source -cnotmatch 'VideoPlayer') { continue }
+        if ($PictureOnly) {
+            $pictures[$relative] = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
+        }
+        if ($file.Extension -ne '.cs') {
+            # Only strong movie layout hints. A startup skip or a decoder DLL name is insufficient.
+            $code = $source -replace '(?s)/\*.*?\*/|//[^\r\n]*',''
+            if ($code -match 'FullScreen(Video|Movie)|VideoAspectRatio|(?:Fit|Scale|Center)(?:Video|Movie)\b' -or
+                ($code -match '\bstruct\s+(Movie|Video)\b' -and $code -match '\bFit\s*\(') -or
+                ($code -match '\b(?:g_)?inVideo\b' -and $code -match 'DrawSurfaceStretched') -or
+                ($code -cmatch '"VideoPlayer"' -and $code -cmatch '"set_aspectRatio"')) {
+                $pictures[$relative] = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
+            }
+            continue
+        }
+        if ($source -cnotmatch 'VideoPlayer|VideoAspectRatio') { continue }
 
         $tree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($source)
         $root = $tree.GetRoot()
+        if ($root.DescendantTokens().ValueText -ccontains 'VideoAspectRatio') {
+            $pictures[$relative] = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
+        }
         foreach ($method in $root.DescendantNodes()) {
             if ($method -isnot [Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax]) { continue }
             $attrs = (@($method.Parent.AttributeLists) + @($method.AttributeLists) -join '') -replace '\s',''
@@ -65,6 +86,18 @@ function Find-PlaybackHook([string]$Name) {
     }
     if (@($candidates).Count -eq 0) {
         if ($info.applicable) { $info.status = 'missing' }
+        elseif ($pictures.Count) {
+            $paths = @($pictures.Keys | Sort-Object -CaseSensitive)
+            $info.applicable = $true
+            $info.status = 'picture'
+            $info.source = $paths -join ', '
+            $info.sourceSha256 = $pictures[$paths[0]]
+            if ($paths.Count -gt 1) {
+                $list = foreach ($path in $paths) { "$path $($pictures[$path])" }
+                $data = [Text.Encoding]::UTF8.GetBytes($list -join [char]10)
+                $info.sourceSha256 = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($data))
+            }
+        }
     } elseif (@($candidates).Count -ne 1) {
         $info.applicable = $true
         $info.status = 'unsupported'
@@ -135,11 +168,12 @@ function Test-Detector {
 
 try {
     if ($SelfTest) {
-        if ($Game -or $Discover -or $Evidence -or $Build) { throw 'Use -SelfTest alone' }
+        if ($Game -or $Discover -or $Evidence -or $Build -or $PictureOnly) { throw 'Use -SelfTest alone' }
         Test-Detector
+        . "$PSScriptRoot/Test-Picture.ps1"
         exit 0
     }
-    if (($Discover -or $Evidence -or $Build) -and !$Game) { throw 'Specify -Game for discovery or playback evidence' }
+    if (($Discover -or $Evidence -or $Build -or $PictureOnly) -and !$Game) { throw 'Specify -Game for discovery or playback evidence' }
     if ($Discover -and ($Evidence -or $Build)) { throw 'Discovery and playback comparison are separate runs' }
     if ([bool]$Evidence -ne [bool]$Build) { throw 'Specify both -Evidence and -Build' }
 
@@ -163,6 +197,11 @@ try {
             continue
         }
         "$name $($info.source):$($info.line) sha256=$($info.sourceSha256)"
+        if ($info.status -eq 'picture' -and !$Evidence) {
+            "UNVERIFIED $name requires movie geometry from the display runner"
+            $exitCode = 2
+            continue
+        }
         $rows = @()
         if ($Evidence) {
             . "$PSScriptRoot/Compare-Playback.ps1"
