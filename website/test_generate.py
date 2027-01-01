@@ -14,6 +14,15 @@ from readme import END, START
 
 
 class DetailPageTests(unittest.TestCase):
+    def test_issue_routes_use_the_canonical_repo_and_distribution_versions(self):
+        data = {"projects": {"fix:A": {"repository": "owner/fixes"}, "ext": {"repository": None}},
+                "pages": {"A": {"project": "fix:A", "packages": [{"version": "1.1"}, {"version": "1.2"}]},
+                          "mod:a/1": {"project": "fix:A", "nexus": "link", "version": "1.0"},
+                          "mod:site/580": {"project": "ext", "nexus": "link"}}}
+        self.assertEqual(generate.issue_targets(data, False), {"A": ["owner/fixes", "1.1 / 1.2"]})
+        self.assertEqual(generate.issue_targets(data, True), {
+            "mod:a/1": ["owner/fixes", "1.0"], "mod:site/580": ["p1xel8ted/Game-Mods", ""]})
+
     @patch.dict("os.environ", {"REQUESTS_API": "https://test.example.workers.dev", "TURNSTILE_SITE_KEY": "test-site-key",
                                "UW_LOGIN_CLIENT_ID": "Iv1PublicClient"}, clear=True)
     def test_shared_layout_and_scripts(self):
@@ -49,6 +58,20 @@ class DetailPageTests(unittest.TestCase):
                 source = (output / script).read_text(encoding="utf-8")
                 self.assertTrue(source.startswith(shared))
                 self.assertEqual(source.count("function showReactions("), 1)
+
+    @patch.dict("os.environ", {"REQUESTS_API": "https://test.example.workers.dev",
+                               "UW_LOGIN_CLIENT_ID": "Iv1PublicClient"}, clear=True)
+    def test_owner_dashboard_never_asks_for_a_moderator_key_on_pages(self):
+        with tempfile.TemporaryDirectory() as folder:
+            generate.build_management(Path(folder))
+            root = Path(folder) / "manage"
+            page = (root / "index.html").read_text(encoding="utf-8")
+            self.assertIn('data-api="https://test.example.workers.dev"', page)
+            self.assertNotIn('id="token"', page)
+            self.assertNotIn("Admin token", page)
+            self.assertIn("Content-Security-Policy", page)
+            self.assertEqual({p.name for p in root.iterdir()},
+                             {"index.html", "moderation.js", "maintenance.js", "moderation.css"})
 
     def test_cross_collection_updates_use_distinct_public_ids(self):
         game = dict(name="Test", page="Test", tag="Test", engine="Unity", loader="ASI", packages=[],

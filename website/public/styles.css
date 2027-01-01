@@ -1284,6 +1284,13 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
   margin-top: 8px;
   font-weight: 500;
 }
+#reportIssue {
+  min-height: 42px;
+  color: var(--sky);
+}
+#reportIssue:hover {
+  text-decoration: underline;
+}
 #contents {
   border-top: 1px solid var(--edge);
   margin-top: 16px;

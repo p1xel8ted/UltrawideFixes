@@ -85,6 +85,11 @@ jobs:
           if [[ "$EARLY" == true ]]; then args+=(--defer-pending); fi
           python3 website/generate.py build --descriptions mod-source "${args[@]}"
           if [[ -s website/_site/games.js ]]; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Refresh public game update history
+        if: steps.generate.outputs.ready == 'true'
+        timeout-minutes: 8
+        continue-on-error: true
+        run: python3 website/steam_history.py website/_site
       - uses: actions/upload-pages-artifact@v5
         if: steps.generate.outputs.ready == 'true'
         with:

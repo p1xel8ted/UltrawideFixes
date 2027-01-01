@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
-    <title>Game requests · The Ultra-Wide Collection</title>
-    <link rel="stylesheet" href="/moderation.css" />
-    <script type="module" src="/moderation.js"></script>
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Project management · p1xel8ted</title>
+    <link rel="stylesheet" href="./moderation.css" />
+    <script type="module" src="./moderation.js"></script>
   </head>
   <body>
     <header>
@@ -23,13 +24,19 @@
     <main class="wrap">
       <div class="heading">
         <h1><span id="title">Game requests</span> <span id="count"></span></h1>
-        <button id="library-toggle" hidden>My Games</button>
+        <div class="switches">
+          <button id="maintenance-toggle" hidden>Maintenance</button>
+          <button id="library-toggle" hidden>My Games</button>
+        </div>
       </div>
       <form id="login" autocomplete="off">
+        <a id="owner-login" href="https://www.p1xel8ted.dev/UltrawideFixes/manage/">Continue with GitHub</a>
+        <!-- token only -->
         <label for="token">Admin token</label>
         <input id="token" type="password" autocomplete="off" required aria-describedby="help" />
         <p id="help">The token stays in this tab until you sign out or reload.</p>
         <button class="primary">Sign in</button>
+        <!-- /token only -->
       </form>
       <div id="filters" hidden>
         <input id="search" type="search" placeholder="Search games" aria-label="Search games" />
@@ -42,6 +49,29 @@
         <button id="library-refresh">Refresh</button>
       </div>
       <p id="message" role="status"></p>
+      <div id="maintenance" hidden>
+        <p id="criteria">Review first flags listings at least 90 days old with 4 or more update posts or observed builds. Changes suggest a retest. They don’t confirm a problem.</p>
+        <div id="queues"></div>
+        <div class="tools">
+          <input type="search" id="project-search" placeholder="Search games, mods or loaders" aria-label="Search projects" autocomplete="off" />
+          <select id="kind" aria-label="Project type">
+            <option value="">All types</option><option value="fix">Fixes</option>
+            <option value="mod">Mods</option><option value="tool">Tools</option>
+          </select>
+          <select id="source" aria-label="Download source">
+            <option value="">Both sources</option><option>GitHub</option><option>Nexus</option>
+          </select>
+          <button id="reload-projects">Refresh</button>
+        </div>
+        <p id="project-summary" role="status"></p>
+        <div id="project-rows"></div>
+      </div>
+      <dialog id="review" aria-labelledby="review-name">
+        <h2 id="review-name"></h2>
+        <p id="review-release"></p>
+        <div id="evidence"></div>
+        <button id="dismiss">Close</button>
+      </dialog>
       <div id="requests"></div>
       <div id="library" hidden>
         <div class="sync-actions">

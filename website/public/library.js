@@ -388,6 +388,7 @@ async function openGame(game) {
   document.title = $("title").textContent + " · The Ultra-Wide Collection";
   for (const id of ["all", "saved", "requests"]) pressed($(id), id === "all");
   setShareLink(game ? gameURL(game) : "");
+  issueLink(game?.page, game?.name);
   $("contents").hidden = true;
   $("reactionPanel").hidden = true;
   if (profile) profile.followControl(null);

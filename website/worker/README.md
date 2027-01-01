@@ -7,7 +7,20 @@ or votes on a request.
 
 ## Review submissions
 
-Sign in at the Worker root with the moderator token. The dashboard keeps the
+The [owner dashboard](https://www.p1xel8ted.dev/UltrawideFixes/manage/) opens
+from **Manage projects** in the signed-in account menu. GitHub sign-in uses the
+existing site callback and tab session. The Worker checks the authenticated
+numeric GitHub identity for every `/account/manage/` request. The site copy
+does not accept moderator credentials. The Worker root retains the token option.
+
+Maintenance is read-only. It compares each listing’s timestamp with public Steam
+update posts, observed public branch builds and updates to direct dependencies.
+Review first means at least 90 days old with four posts or four observed builds.
+The counts overlap and are never added. Quiet means no change was found in
+available data. Unknown includes missing or incomplete coverage. Neither is
+a compatibility verdict. Retired and deprecated listings appear under Inactive.
+
+For fallback access, sign in at the Worker root with the moderator token. The dashboard keeps the
 token in memory until sign-out or reload. Expand a pending report to read it,
 then approve it or choose a different status. Approval sets the status to Requested.
 Planned and In progress also accept votes. Declined remains visible without

@@ -182,6 +182,7 @@ function show(mod, mods) {
   setBookmark($("saveFix"), mod);
   profile?.followControl(mod);
   setShareLink(pageURL({ mod: key(mod) }).href);
+  issueLink(mod.page, mod.name.includes(mod.game) ? mod.name : mod.game + " · " + mod.name);
   $("return").querySelector("span").textContent = onlySaved ? "Saved mods" : "Back to mods";
   const hasFilter = mods.some((m) => m.domain === requestedGame && (onlySaved || !m.ultrawidePage));
   $("return").href = pageURL({ saved: onlySaved && "1", game: hasFilter && requestedGame, sort: params.get("sort"), q: params.get("q") });

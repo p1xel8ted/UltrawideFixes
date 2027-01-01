@@ -1,4 +1,5 @@
-import { AccountError, accountData, authenticate, changeGame, hash, signIn, validPage } from "./account.js";
+import { AccountError, accountData, authenticate, changeGame, hash, signIn, validPage, isOwner } from "./account.js";
+import { maintenance } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
@@ -252,7 +253,7 @@ function authorize(request, token) {
   }
 }
 
-async function moderate(request, env, url) {
+async function moderate(request, env, url, owner = false) {
   const db = env.DB;
   // The Playnite credential can only upload. It never grants access to reports or the library.
   if (request.method === "PUT" && url.pathname === "/admin/library") {
@@ -263,7 +264,10 @@ async function moderate(request, env, url) {
     return Response.json({ ok: true });
   }
 
-  authorize(request, env.ADMIN_TOKEN);
+  if (!owner) authorize(request, env.ADMIN_TOKEN);
+  if (url.pathname === "/admin/maintenance") {
+    return maintenance(env, request.method);
+  }
   if (request.method === "POST" && url.pathname === "/admin/library/steam") {
     const config = steamConfig(env);
     if (!config) throw new HttpError(503, "Steam is not configured.");
@@ -338,6 +342,10 @@ async function accountRoute(request, env, path) {
     return githubReactions(request, env, page, request.method === "POST" ? await body(request) : null);
   }
   const session = await authenticate(request, env);
+  if (path.startsWith("/account/manage/")) {
+    if (!await isOwner(session.voter) || request.method === "PUT") throw new HttpError(403, "Owner access required.");
+    return moderate(request, env, { pathname: "/admin/" + path.slice("/account/manage/".length) }, true);
+  }
   if (request.method === "GET" && path === "/account") {
     return Response.json({ account: await accountData(env.DB, session) });
   }
@@ -412,7 +420,8 @@ export default {
     response.headers.set("Vary", "Origin");
     if (publicSite) {
       response.headers.set("Access-Control-Allow-Origin", origin);
-      response.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      response.headers.set("Access-Control-Allow-Methods", url.pathname.startsWith("/account/manage/")
+        ? "GET, POST, PATCH, DELETE, OPTIONS" : "GET, POST, OPTIONS");
       const authorized = /^\/(account(?:\/.*)?|requests(?:\/[1-9]\d*\/vote)?)$/.test(url.pathname);
       response.headers.set("Access-Control-Allow-Headers", authorized ? "Content-Type, Authorization" : "Content-Type");
     }

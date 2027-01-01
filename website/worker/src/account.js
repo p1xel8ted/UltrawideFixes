@@ -59,6 +59,11 @@ async function githubUser(env, { code, verifier }, { clientId, clientSecret }) {
   return { login, voter: await hash("github/" + id), token, expires };
 }
 
+// GitHub's numeric account ID survives renames. Never use a submitted login as authority.
+export async function isOwner(voter) {
+  return voter === await hash("github/10510767");
+}
+
 export async function accountData(db, { voter, login }) {
   const [saved, following, votes, requests] = await db.batch([
     db.prepare("SELECT page FROM account_saves WHERE voter = ? ORDER BY page").bind(voter),
@@ -68,6 +73,7 @@ export async function accountData(db, { voter, login }) {
   ]);
   return {
     login,
+    ...(await isOwner(voter) ? { manager: true } : {}),
     saved: saved.results.map(row => row.page),
     following: Object.fromEntries(following.results.map(row => [row.page, row.updated])),
     votes: votes.results.map(row => row.request_id),

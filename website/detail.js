@@ -11,6 +11,32 @@ const bookmarkItems = new Map();
 let profile;
 let current;
 
+function issueLink(page, title) {
+  const link = $("reportIssue");
+  if (!link) return;
+  const target = page && issueTargets[page];
+  link.hidden = !target;
+  if (!target) return;
+  const [repo, version] = target;
+  // Only canonical public links. Never include search, sign-in or session parameters.
+  const route = page.startsWith("mod:") ? "mods/?mod=" + encodeURIComponent(page.slice(4)) : "#game/" + page;
+  const url = new URL("https://github.com/" + repo + "/issues/new");
+  url.searchParams.set("title", "[" + title + "] ");
+  url.searchParams.set("body", [
+    "Project: " + title,
+    "Page: https://www.p1xel8ted.dev/" + route,
+    version && "Latest listed version: " + version,
+    "Installed version and game build: ",
+    "Platform and store: ",
+    "Resolution: ",
+    "\n### What happened?\n",
+    "\n### What did you expect?\n",
+    "\n### Steps to reproduce\n",
+    "\n<!-- Attach relevant logs or screenshots here. Remove personal details before posting. -->",
+  ].filter(Boolean).join("\n"));
+  link.href = url.href;
+}
+
 function updateGameSearch(value) {
   const link = $("allGames");
   if (!link) return;

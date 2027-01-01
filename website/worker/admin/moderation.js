@@ -1,4 +1,8 @@
+import { maintenance } from "./maintenance.js";
+
 const $ = (id) => document.getElementById(id);
+const siteApi = document.body.dataset.api;
+const projects = maintenance({ api, run, message });
 const statuses = ["Pending", "Requested", "Planned", "In progress", "Declined", "Closed"];
 const active = ["Requested", "Planned", "In progress"];
 let token = "";
@@ -34,17 +38,21 @@ function signOut() {
   $("confirm").close();
   clearConfirmation();
   $("requests").replaceChildren();
+  projects.clear();
+  $("maintenance-toggle").hidden = true;
   clearLibrary();
   showLibrary(false);
-  $("search").value = $("filter").value = $("token").value = "";
+  $("search").value = $("filter").value = "";
+  if ($("token")) $("token").value = "";
   $("logout").hidden = $("filters").hidden = $("library-toggle").hidden = true;
   $("login").hidden = false;
   busy(false);
   message("");
-  $("token").focus();
+  ($("token") || $("owner-login")).focus();
 }
 
 function busy(value) {
+  $("maintenance-toggle").inert = $("maintenance").inert = value;
   $("login").inert = $("requests").inert = $("filters").inert = value;
   $("library-toggle").inert = $("library").inert = $("library-filters").inert = value;
 }
@@ -59,7 +67,9 @@ async function run(task) {
     await task();
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (!$("library").hidden && error.status !== 401 && error.status !== 403) {
+    if (!$("maintenance").hidden && error.status !== 401 && error.status !== 403) {
+      message(error.message, true);
+    } else if (!$("library").hidden && error.status !== 401 && error.status !== 403) {
       message("Could not load your games. Select Refresh to try again.", true);
     } else if (!$("login").hidden && error.status !== 401 && error.status !== 403) {
       message(error.message, true);
@@ -79,11 +89,12 @@ async function api(path, method = "GET", body) {
   const { signal } = pending;
   const headers = { Authorization: "Bearer " + token };
   if (body) headers["Content-Type"] = "application/json";
-  const response = await fetch("/admin" + path, {
+  const response = await fetch((siteApi ? siteApi + "/account/manage" : "/admin") + path, {
     method, headers, signal, body: JSON.stringify(body), cache: "no-store", redirect: "error",
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
+    signal.throwIfAborted();
     const error = new Error(data.error || "Could not load requests. Please try again.");
     error.status = response.status;
     throw error;
@@ -100,6 +111,7 @@ async function api(path, method = "GET", body) {
 async function refresh(note = "") {
   requests = await api("/requests");
   $("login").hidden = true;
+  $("maintenance-toggle").hidden = false;
   $("logout").hidden = $("filters").hidden = $("library-toggle").hidden = false;
   render(note);
 }
@@ -215,6 +227,8 @@ function render(note = "") {
 }
 
 function showLibrary(show) {
+  $("maintenance").hidden = true;
+  $("maintenance-toggle").textContent = "Maintenance";
   $("library").hidden = $("library-filters").hidden = !show;
   $("filters").hidden = $("requests").hidden = show;
   $("title").textContent = show ? "My Games" : "Game requests";
@@ -298,6 +312,22 @@ function moreGames() {
   }
 }
 
+async function openMaintenance() {
+  clearLibrary();
+  showLibrary(false);
+  $("title").textContent = "Maintenance";
+  $("filters").hidden = $("requests").hidden = $("login").hidden = true;
+  $("logout").hidden = $("library-toggle").hidden = $("maintenance-toggle").hidden = false;
+  $("maintenance-toggle").textContent = "Game requests";
+  $("maintenance").hidden = false;
+  await projects.load();
+}
+
+$("maintenance-toggle").onclick = () => run(async () => {
+  if ($("maintenance").hidden) return openMaintenance();
+  showLibrary(false);
+  await refresh();
+});
 $("library-toggle").onclick = async () => {
   const opening = $("library").hidden;
   showLibrary(opening);
@@ -331,14 +361,44 @@ $("more").onclick = moreGames;
 for (const status of statuses) $("filter").add(new Option(status));
 $("filter").onchange = $("search").oninput = () => render();
 $("refresh").onclick = () => run(() => refresh());
-$("login").onsubmit = async (event) => {
+if (siteApi) {
+  $("owner-login").href = "/#manage";
+  $("title").textContent = "Project management";
+  if (window.top === window.self) {
+    try {
+      token = sessionStorage.getItem("uwf-session");
+    } catch {
+      message("Allow session storage for GitHub sign-in.", true);
+    }
+    if (token) run(openMaintenance);
+  } else {
+    $("login").hidden = true;
+    message("Open the dashboard in its own tab.");
+  }
+} else $("login").onsubmit = async (event) => {
   event.preventDefault();
   token = $("token").value.trim();
   $("token").value = "";
   await run(() => refresh());
   if (!$("filters").hidden) $("search").focus();
 };
-$("logout").onclick = signOut;
+$("logout").onclick = async () => {
+  const session = token;
+  signOut();
+  if (!siteApi) return;
+  sessionStorage.removeItem("uwf-session");
+  try {
+    const response = await fetch(siteApi + "/account/logout", {
+      method: "POST", headers: { Authorization: "Bearer " + session }, redirect: "error",
+    });
+    if (!response.ok && response.status !== 401) throw new Error();
+  } catch {
+    message("Signed out locally. The server could not confirm sign-out.", true);
+  }
+};
+window.addEventListener("pageshow", event => {
+  if (siteApi && event.persisted) location.reload();
+});
 window.addEventListener("pagehide", signOut);
 $("target").onchange = () => { $("proceed").disabled = !$("target").value; };
 $("cancel").onclick = () => $("confirm").close();

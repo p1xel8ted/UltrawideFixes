@@ -92,6 +92,10 @@ async function restore(params) {
       if (!params.get("code")) throw new Error("Sign-in cancelled. You’re browsing as a guest.");
       const result = await call("/login", { code: params.get("code"), verifier: pending.verifier });
       sessionStorage.setItem(sessionKey, result.token);
+      if (pending.back === "#manage" && result.account.manager) {
+        location.replace("/UltrawideFixes/manage/");
+        return;
+      }
       if (!mods) {
         token = result.token;
         return result.account;
@@ -205,8 +209,16 @@ export async function initialize(games, params) {
     token = null;
     report(error);
   }
-  if (!account) return;
+  if (!account) {
+    if (location.hash === "#manage" && !params) await openAccount();
+    return;
+  }
   $("signInPrompt").hidden = true;
+  if ($("manageProjects")) $("manageProjects").hidden = !account.manager;
+  if (location.hash === "#manage") {
+    if (account.manager) location.replace("/UltrawideFixes/manage/");
+    else report(new Error("Project management is restricted to the site owner."));
+  }
   $("signedInPanel").hidden = false;
   $("accountTitle").textContent = "@" + account.login;
   button.querySelector("span").textContent = account.login;

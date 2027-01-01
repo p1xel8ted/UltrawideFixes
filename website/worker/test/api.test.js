@@ -40,7 +40,7 @@ async function setup(t, discordStatus, bindings = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
     modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js",
-      "src/account.js", "src/github-reactions.js"]
+      "src/account.js", "src/github-reactions.js", "src/maintenance.js"]
       .map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
@@ -66,6 +66,19 @@ async function setup(t, discordStatus, bindings = {}) {
       if (request.url === "https://api.github.com/user") {
         assert.equal(request.headers.get("Authorization"), "Bearer " + github.token);
         return Response.json({ login: github.login, id: github.id, email: "private@example.org" });
+      }
+      if (request.url === site + "/UltrawideFixes/steam-history.json") {
+        assert.equal(request.headers.has("Authorization"), false);
+        return Response.json({});
+      }
+      if (request.url === site + "/UltrawideFixes/project-registry.json") {
+        assert.equal(request.headers.has("Authorization"), false);
+        return Response.json({ schemaVersion: 1, projects: {
+          "fix:Game": {name:"Game", kind:"fix", status:"listed", pages:["Game", "mod:game/1"]},
+        }, pages: {
+          Game: {name:"Game", url:site, packages:[{id:pages.asset || 42, version:"1.0", name:"test.zip"}]},
+          "mod:game/1": {name:"Fix", nexus:"https://www.nexusmods.com/game/mods/1", url:site, version:"1.0"},
+        }});
       }
       if (request.url === site + "/UltrawideFixes/reaction-releases.json") {
         assert.equal(request.headers.has("Authorization"), false);
@@ -159,6 +172,39 @@ async function setup(t, discordStatus, bindings = {}) {
 }
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
+
+test("management uses the verified GitHub owner ID, not the login or a client claim", async t => {
+  const {account, github, call, pages, mf} = await setup(t, null, loginSettings);
+  github.login = "p1xel8ted";
+  const ordinary = await account("/login", {}, {...grant, manager:true, id:10510767});
+  assert.equal(ordinary.account.manager, undefined);
+  const guest = {authorization:"Bearer " + ordinary.token};
+  for (const route of ["maintenance","requests","library"]) {
+    await account("/manage/" + route, guest, undefined, 403);
+    await account("/manage/" + route, {}, undefined, 401);
+  }
+  await account("/manage/maintenance", guest, {manager:true}, 403);
+  github.id = 10510767;
+  github.login = "renamed";
+  const owner = await account("/login", {}, grant);
+  assert.equal(owner.account.manager, true);
+  const auth = {authorization:"Bearer " + owner.token};
+  assert.equal((await account("", auth)).account.manager, true);
+  await account("/manage/maintenance", {...auth,origin:"https://other.example"}, undefined, 403);
+  await call("/admin/maintenance",{headers:auth},401);
+  await call("/account/manage/library",{method:"PUT",headers:{...auth,origin:site}},403);
+  await account("/manage/requests",auth);
+  await account("/manage/library",auth);
+  const preflight = await mf.dispatchFetch(api + "/account/manage/requests/1", {method:"OPTIONS", headers:{origin:site}});
+  assert.match(preflight.headers.get("Access-Control-Allow-Methods"), /PATCH, DELETE/);
+  const rows = await account("/manage/maintenance",auth);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].queue,"Unknown");
+  assert.deepEqual(rows, await call("/admin/maintenance",{headers:{authorization}}));
+  await account("/manage/maintenance",auth,{},405);
+  await account("/logout",auth,{});
+  await account("/manage/maintenance",auth,undefined,401);
+});
 
 test("GitHub sign-in returns only a temporary site session and the visitor's own account", async (t) => {
   const { account, db, github, mf } = await setup(t, null, loginSettings);

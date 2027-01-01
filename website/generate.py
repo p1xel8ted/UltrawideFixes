@@ -351,7 +351,38 @@ def render_detail(page, kind):
     return page.replace("    <!-- detail page -->\n", template)
 
 
-def build_details(output):
+def build_management(output):
+    # Same admin client, but the site copy accepts only the existing GitHub session.
+    api = os.getenv("REQUESTS_API", "").rstrip("/")
+    if not api or not os.getenv("UW_LOGIN_CLIENT_ID"):
+        return
+    source = HERE / "worker" / "admin"
+    target = output / "manage"
+    target.mkdir(exist_ok=True)
+    for name in ("moderation.js", "maintenance.js", "moderation.css"):
+        shutil.copyfile(source / name, target / name)
+    html = (source / "index.html").read_text(encoding="utf-8")
+    html = html.replace("<body>", f'<body data-api="{api}">')
+    html = re.sub(r'<!-- token only -->.*?<!-- /token only -->', '', html, flags=re.S)
+    policy = f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src {api}; img-src blob:; base-uri 'none'; form-action 'none'"
+    html = html.replace("<head>", f'<head>\n    <meta http-equiv="Content-Security-Policy" content="{policy}" />')
+    (target / "index.html").write_text(html, encoding="utf-8")
+
+
+def issue_targets(registry, mods):
+    targets = {}
+    for key, page in registry["pages"].items():
+        if ("nexus" in page) != mods:
+            continue
+        project = registry["projects"][page["project"]]
+        # The Roots of Pacha extension has no known source repo. Use the other extensions' tracker.
+        repo = project["repository"] or "p1xel8ted/Game-Mods"
+        versions = sorted({p["version"] for p in page.get("packages", []) if p["version"]})
+        targets[key] = [repo, page.get("version") or " / ".join(versions)]
+    return targets
+
+
+def build_details(output, registry=None):
     # Both homepage loaders adopt the page body and load a single classic script.
     # Include the shared code at build time so local previews work over file: too.
     shared = (HERE / "detail.js").read_text(encoding="utf-8")
@@ -362,7 +393,9 @@ def build_details(output):
         if kind == "mods":
             code = (output / "checklist.js").read_text(encoding="utf-8") + "\n" + code
         write_changed(output / html, configure_requests(render_detail(page, kind)))
-        write_changed(output / script, shared + "\n" + code)
+        targets = issue_targets(registry, kind == "mods") if registry else {}
+        routing = "const issueTargets = " + json.dumps(targets, separators=(",", ":")) + ";"
+        write_changed(output / script, shared + "\n" + routing + "\n" + code)
 
 
 def main():
@@ -408,7 +441,6 @@ def main():
         if not (output / "games.js").is_file() or output.resolve() == (HERE / "public").resolve():
             raise ValueError("Use a dedicated empty output directory")
     shutil.copytree(HERE / "public", output, dirs_exist_ok=True)
-    build_details(output)
     write_game_pages(output, games, rows)
     write_badges(output, library)
     index = output / "index.html"
@@ -416,6 +448,8 @@ def main():
     mods = build_mods(output, games, args.descriptions)
     write_changed(index, render_mod_menu(page, mods))
     registry = build_registry(games, library, public_releases(rows), mods)
+    build_details(output, registry)
+    build_management(output)
     payload = json.dumps(registry, ensure_ascii=False, separators=(",", ":"))
     (output / "project-registry.json").write_text(payload + "\n", encoding="utf-8")
     print(f'Indexed {len(registry["projects"])} projects and {len(registry["pages"])} pages')
