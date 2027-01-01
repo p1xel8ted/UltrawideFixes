@@ -15,6 +15,12 @@ boxes pass their current query to `/games/?q=…`. Detail pages link to
 Vortex extensions use their target game's hub while remaining under Modding Tools.
 When adding a new domain or extension, check its mapping in `project-sources.json`.
 
+Mod detail pages and game hubs share `public/checklist.js`. Checks are manual
+and stored locally by Nexus domain and requirement identity. They do not imply
+compatibility or a particular installed version. The original requirements
+triples stay intact. `requirementUrls` supplies external HTTPS links by name.
+“Required by” uses only direct references within the same Nexus game.
+
 Every site build publishes [project-registry.json](https://www.p1xel8ted.dev/UltrawideFixes/project-registry.json).
 Use this file for cross-collection lookups. It covers the collection, public Nexus
 listings and the standalone tools selected in [project-sources.json](project-sources.json).

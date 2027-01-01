@@ -58,6 +58,8 @@ def requirements(mod, pages):
             if key in pages:
                 req["page"] = key
                 req["project"] = pages[key]["project"]
+        elif name in mod.get("requirementUrls", {}):
+            req["url"] = mod["requirementUrls"][name]
         results.append(req)
     return results
 

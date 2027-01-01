@@ -203,21 +203,26 @@ function show(mod, mods) {
     $("meta").append(label);
   }
   showHub(mod.hub || mod.steam);
-  for (const [name, note, id] of mod.requirements) {
-    const item = document.createElement("li");
-    const dependency = mods.find((m) => m.domain === mod.domain && m.id === id);
-    if (dependency) {
+  const requirements = mod.requirements.map(([name, notes, id]) => {
+    const dependency = id && mods.find(m => m.domain === mod.domain && m.id === id);
+    return { name, notes, page: dependency?.page, url: id
+      ? "https://www.nexusmods.com/" + mod.domain + "/mods/" + id
+      : mod.requirementUrls?.[name] };
+  });
+  if (requirements.length) renderChecklist($("dependencies"), mod.domain, requirements);
+  const dependants = mods.filter(m => m.domain === mod.domain && m.requirements.some(r => r[2] === mod.id));
+  if (dependants.length && $("requiredBy")) {
+    const panel = $("requiredBy");
+    panel.querySelector("summary").textContent = "Required by " + dependants.length +
+      (dependants.length === 1 ? " mod" : " mods");
+    for (const other of dependants.sort(compare.name)) {
       const link = document.createElement("a");
-      link.textContent = name;
-      link.href = pageURL({ mod: key(dependency) });
-      item.append(link);
-    } else {
-      item.textContent = name;
+      link.href = pageURL({ mod: key(other) });
+      link.textContent = other.name;
+      panel.querySelector("div").append(link);
     }
-    if (note) item.append(" — " + note);
-    $("dependencies").querySelector("ul").append(item);
+    panel.hidden = false;
   }
-  $("dependencies").hidden = !mod.requirements.length;
   $("files").href = url + "?tab=files";
   $("images").href = url + "?tab=images";
   $("changes").href = url + "?tab=logs";

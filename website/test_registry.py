@@ -25,6 +25,14 @@ def build(games, mods):
 
 
 class RegistryTests(unittest.TestCase):
+    def test_external_link_is_not_a_local_project(self):
+        entry = mod(requirements=[["API", "Optional", None]],
+                    requirementUrls={"API": "https://example.org/API"})
+        page = build([], [entry])["pages"]["mod:example/1"]
+        self.assertEqual(page["requirements"], [
+            dict(name="API", notes="Optional", url="https://example.org/API")
+        ])
+
     def test_shared_release_and_dual_distribution_keep_independent_pages(self):
         data = build([fix(nexusMod="example/1"), fix("Other")],
                      [mod(ultrawidePage="Game", hasDescription=True), mod("other")])

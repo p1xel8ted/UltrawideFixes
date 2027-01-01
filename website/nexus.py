@@ -22,7 +22,7 @@ query Portfolio($offset: Int!) {
       status adultContent gameId modId uid name summary version downloads endorsements updatedAt
       thumbnailLargeUrl pictureUrl
       modRequirements {
-        nexusRequirements { nodes { gameId modId modName notes externalRequirement } }
+        nexusRequirements { nodes { gameId modId modName notes externalRequirement url } }
         dlcRequirements { gameExpansion { name } notes }
       }
     }
@@ -60,9 +60,13 @@ def listing(row):
     nexus = (requirements.get("nexusRequirements") or {}).get("nodes") or []
     dlcs = requirements.get("dlcRequirements") or []
     required = []
+    urls = {}
     for req in nexus:
         same_game = not req["externalRequirement"] and req["gameId"] == str(row["gameId"])
         target = int(req["modId"]) if same_game and req["modId"] else None
+        url = req.get("url") or ""
+        if req["externalRequirement"] and req["modName"] and re.fullmatch(r"https://[a-zA-Z0-9.-]+/[^\s\\]*", url):
+            urls[unescape(req["modName"])] = url
         required.append((req["modName"], req["notes"], target))
     required += [(r["gameExpansion"]["name"], r["notes"], None) for r in dlcs]
     return {
@@ -72,6 +76,7 @@ def listing(row):
         "downloads": row["downloads"], "endorsements": row["endorsements"], "updated": row["updatedAt"],
         "thumbnail": image(row["thumbnailLargeUrl"]), "picture": image(row["pictureUrl"]),
         "requirements": [[unescape(name), unescape(notes or ""), target] for name, notes, target in required if name],
+        **({"requirementUrls": urls} if urls else {}),
     }
 
 

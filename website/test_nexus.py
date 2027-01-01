@@ -48,6 +48,16 @@ class NexusTests(unittest.TestCase):
         self.assertEqual([r[2] for r in row["requirements"]], [1, None, None, None])
         self.assertEqual(row["requirements"][0][:2], ["Pack", "Optional"])
 
+    def test_external_requirements_only_link_to_https(self):
+        def req(name, url):
+            return dict(modName=name, url=url, notes="", externalRequirement=True)
+        listing = nexus.listing(mod(9, modRequirements={"nexusRequirements": {"nodes": [
+            req("A &amp; B", "https://example.org/tools/"),
+            req("Bad", "javascript:bad"), req("No link", None),
+        ]}}))
+        self.assertEqual(listing["requirementUrls"], {"A & B": "https://example.org/tools/"})
+        self.assertEqual(len(listing["requirements"]), 3)
+
     def test_shortcuts_count_by_domain_escape_names_and_use_local_navigation(self):
         mods = [nexus.listing(mod(i)) for i in range(2)]
         menu = nexus.render_mod_menu("<!-- mod shortcuts -->", mods)

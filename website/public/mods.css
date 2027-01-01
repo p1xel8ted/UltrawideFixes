@@ -162,17 +162,24 @@ nav a[aria-current] {
 #nexusLinks a {
   min-height: 40px;
 }
-#dependencies {
+#dependencies, #requiredBy {
   border-top: 1px solid var(--edge);
   margin-top: 16px;
   padding-top: 16px;
 }
-#dependencies h2 {
-  font: 600 16px DM, sans-serif;
-  letter-spacing: normal;
+#requiredBy summary {
+  cursor: pointer;
+  font-weight: 600;
 }
-#dependencies ul {
-  margin: 10px 0 0;
+#requiredBy div {
+  max-height: 260px;
+  overflow: auto;
+  padding: 6px;
+}
+#requiredBy a {
+  display: block;
+  color: var(--sky);
+  padding: 6px 0;
 }
 @media (max-width: 1130px) {
   .links .support {

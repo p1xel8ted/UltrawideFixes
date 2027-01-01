@@ -359,6 +359,8 @@ def build_details(output):
     for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")
+        if kind == "mods":
+            code = (output / "checklist.js").read_text(encoding="utf-8") + "\n" + code
         write_changed(output / html, configure_requests(render_detail(page, kind)))
         write_changed(output / script, shared + "\n" + code)
 

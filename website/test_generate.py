@@ -20,7 +20,7 @@ class DetailPageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder)
             shared = (generate.HERE / "detail.js").read_text(encoding="utf-8")
-            for name in ("index.html", "mods.html", "library.js", "mods.js"):
+            for name in ("index.html", "mods.html", "library.js", "mods.js", "checklist.js"):
                 shutil.copyfile(generate.HERE / "public" / name, output / name)
             generate.build_details(output)
             for html, script in (("index.html", "library.js"), ("mods.html", "mods.js")):
@@ -35,7 +35,7 @@ class DetailPageTests(unittest.TestCase):
                 self.assertTrue({"reactionPanel", "siteTotals"} <= set(ids))
                 for name in ("requestPanel", "githubNotice"):
                     self.assertEqual(name in ids, html == "index.html")
-                for name in ("summary", "dependencies", "files", "nexusEndorsements"):
+                for name in ("summary", "dependencies", "requiredBy", "files", "nexusEndorsements"):
                     self.assertEqual(name in ids, html == "mods.html")
                 if html == "mods.html":
                     self.assertIn('<span id="nexusEndorsements" role="img">', page)
