@@ -36,7 +36,7 @@ LIVE = {
     "Conscript": {"hudaspect"},
     "DawnOfWar4": {"uiaspect"},
     "DrunkenGoddessReflux": WIDTHS | {"handsaspect", "frameratelimit", "vsync"},
-    "FIST": CAMERA,
+    "FIST": CAMERA | {"disablechromaticaberration", "disablevignette"},
     "GranblueFantasyVersusRising": WALK | {"lobbyfps", "enableconsole", "disablevignette"},
     "GuiltyGearStrive": WALK,
     "HyperLightDrifter": WIDTHS,
