@@ -10,23 +10,22 @@ Lion blends perspective and orthographic projections for its fighters. Widening 
 
 Only the scene renderer gets the expanded rectangle. The camera-mounted health bars use a separate projection query to choose their render target. Returning the full window there makes that target too wide and moves the bars down and left.
 
-## Picture effects and console
+## Vignette and console
 
-All three are on by default and apply when the INI is saved or changed in the F5 panel.
+Both are on by default and apply when the INI is saved or changed in the F5 panel.
 
 | Setting | Section | Effect |
 | --- | --- | --- |
-| `DisableChromaticAberration` | `[Post-Processing]` | Removes colour fringes around edges. |
 | `DisableVignette` | `[Post-Processing]` | Removes the darkening at the corners. |
 | `EnableConsole` | `[General]` | Opens the Unreal console with **~** in menus and local fights. Press once for the command line, again for the full console and again to close it. |
 
-At `0` the game controls the effect again, and the console is taken away.
+At `0` the game controls the vignette again, and the console is taken away.
 
-`PostProcessing.h` sets `r.SceneColorFringe.Max` to 0 and clears the vignette bit in the viewport's show flags. 1.3.3 already sets `r.SceneColorFringeQuality` to 0 whenever it applies its graphics settings, so nobody sees colour fringes unless that is raised. The Play menu, Avatar Studio and the lobbies ask for them at full strength.
+`PostProcessing.h` clears the vignette bit in the viewport's show flags. There is no chromatic aberration setting, because 1.3.3 never shows the effect: it sets `r.SceneColorFringeQuality` to 0 whenever it applies its graphics settings. The Play menu, Avatar Studio and the lobbies do ask for it, so check that again for a new game build.
 
 `Console.h` makes the engine's own console through `GameplayStatics.SpawnObject` and gives it to the viewport. It needs disconnected tournament mode with online services off, like the walk area, and is taken away for replays and spectating.
 
-For a new game build, verify the object table address in `Objects.h`, the viewport's console slot (+0x40) and show flags (+0xB8), and the engine and console manager offsets in `Console.h` and `PostProcessing.h`.
+For a new game build, verify the object table address in `Objects.h`, the viewport's console slot (+0x40) and show flags (+0xB8), and the engine offset in `Console.h`.
 
 ## Extended walk area (Experimental)
 
@@ -98,11 +97,17 @@ The primary layout clips every menu to 16:9. `Backdrops.h` follows it to the scr
 | The Climb results and map | Artwork enlarged in proportion, map vignette stretched |
 | The Climb game over | Tint stretched, banner widened |
 | The Climb augment choice and victory | Shade, stretched |
+| The Climb route | Made as tall as the window, same scale and width |
 | The Climb difficulty menu | Map artwork enlarged in proportion through its margins |
 | Champions and Settings tabs | Artwork enlarged in proportion |
+| Epilepsy warning, connection notice and title | Artwork enlarged in proportion |
 | Main menu | Flat panel behind the champion, enlarged in the 3D level |
 
+The opening movie is a finished 16:9 video. It keeps its shape and its bars.
+
 The difficulty menu opens with an animation that writes the scale of its artwork after the fix has run. Its margins and picture size are changed instead, by matching amounts, so the menu still measures 1920x1080 and its cards stay put. The game also stops drawing the 3D view behind some menus. When no view has been drawn for a tenth of a second, the fix updates backgrounds from the layout's own projection query.
+
+The Climb's route draws its lines and a scroll shadow in its own 16:9 rectangle, while its icons show past it. In a taller window the route gets negative margins at the top and bottom, so its lines reach the edges. The list inside gets the same margins back, otherwise the game scrolls the selected marker under the boss panel. Its two scroll shadows are turned off while it shows past its ends.
 
 The main menu has one small level per champion and skin, `MAP_HomeScreen_*`, all with the same camera and panel (`HomeScreen.h`). The camera is turned 1.2 degrees, so the panel gets 2% more than the window needs.
 

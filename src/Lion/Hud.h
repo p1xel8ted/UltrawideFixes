@@ -92,13 +92,15 @@ namespace Lion
         Cover,   // artwork, kept in proportion
         Across,  // a banner from side to side, no taller than it was
         Bottom,  // a gradient along the bottom edge, height units tall
-        Enlarge  // artwork whose scale the game animates
+        Middle,  // like Cover, for artwork placed in the centre
+        Enlarge, // artwork whose scale the game animates
+        Taller   // the Climb's route, lines and icons
     };
 
     inline Backdrop FillWindow(Scale window, Fill fill, double height = 0)
     {
         if (Same(window, {})) return {};
-        if (fill == Fill::Cover) window.x = window.y = window.x > window.y ? window.x : window.y;
+        if (fill == Fill::Cover || fill == Fill::Middle) window.x = window.y = window.x > window.y ? window.x : window.y;
         if (fill == Fill::Across) window.y = 1;
         // It grows from its own centre, so it needs twice the missing distance.
         if (fill == Fill::Bottom) window.y = height > 0 ? 1 + 1080 * (window.y - 1) / height : 1;
@@ -131,6 +133,32 @@ namespace Lion
         if (!cover.clip) return {};
         const float x = float(960 * (cover.scale.x - 1)), y = float(540 * (cover.scale.y - 1));
         return { { -x, -y, -x, -y }, { 1920 + 2 * x, 1080 + 2 * y }, cover.clip };
+    }
+
+    // The Climb's route keeps its width and the 600 the game leaves on its right.
+    inline Enlarged Taller(Scale window)
+    {
+        if (window.y == 1) return { { 0, 0, 600, 0 } };
+        const float y = float(540 * (window.y - 1));
+        return { { 0, -y, 600, -y }, {}, 2 };
+    }
+
+    // The scrolling list inside the route.
+    struct Scroll
+    {
+        Padding margin{};
+        uint8_t clip = 0, top = 0, bottom = 0; // how the two scroll shadows are drawn, 0 for not at all
+    };
+
+    inline bool Same(Scroll a, Scroll b)
+    {
+        return Same(a.margin, b.margin) && a.clip == b.clip && a.top == b.top && a.bottom == b.bottom;
+    }
+
+    // It stays where the game had it, so it scrolls the same, but shows past its ends.
+    inline Scroll KeepScroll(Scroll stock, float room)
+    {
+        return room > 0 ? Scroll{ { 0, room, 0, room } } : stock;
     }
 
     // Scale and clipping have separate setters. One can fail after the other

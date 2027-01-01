@@ -11,9 +11,12 @@ namespace Backdrops
     using State = Lion::Backdrop;
 
     struct Layer { const char* type; const char* name; Fill fill; };
-    struct Screen { const char* type; const char* title; Layer layers[2]; };
+    struct Screen { const char* type; const char* title; Layer layers[3]; };
 
     constexpr Screen screens[] = {
+        { "WBP_EpilepsyWarning_C", "Epilepsy warning", { { "Image", "BGFill", Fill::Cover } } },
+        { "WBP_Disconnected_Splash_C", "Connection notice", { { "Image", "Background", Fill::Cover } } },
+        { "WBP_TitleSplash_C", "Title", { { "Image", "TitleSplash", Fill::Middle } } },
         { "WBP_GameplayMenuSubmenuLayout_C", "Pause menu", {
             { "BackgroundBlur", nullptr, Fill::Stretch }, { "Border", "BG", Fill::Stretch } } },
         { "WBP_GameplayMenuConfirmationMenu_C", "Confirmation prompt", { { "Image", "BackgroundImage", Fill::Stretch } } },
@@ -25,7 +28,8 @@ namespace Backdrops
             { "Image", "BGOverlay", Fill::Stretch }, { "Image", "FractalBanner", Fill::Across } } },
         { "WBP_SurvivalNodeMapScreen_C", "The Climb map", {
             { "WBP_SurvivalScreenBackground_C", "WBP_SurvivalScreenBackground", Fill::Cover },
-            { "WBP_MapVignette_C", "WBP_MapVignette", Fill::Stretch } } },
+            { "WBP_MapVignette_C", "WBP_MapVignette", Fill::Stretch },
+            { "WBP_SurvivalNodeMap_C", "WBP_SurvivalNodeMap", Fill::Taller } } },
         { "WBP_SurvivalChooseAugmentScreen_C", "The Climb augments", { { "Image", "Background", Fill::Stretch } } },
         { "WBP_PlayScreenContent_Survival_C", "The Climb difficulty menu", { { "Image", "BG", Fill::Enlarge } } },
         { "WBP_ChampRosterLanding_C", "Champions", { { "WBP_ChampRosterBackground_C", "WBP_ChampRosterBackground", Fill::Cover } } },
@@ -40,12 +44,12 @@ namespace Backdrops
         "WBP_TrainingModeLayout_C", "WBP_VersusModeLayout_C", "WBP_SurvivalModeLayout_C",
         "WBP_GameplayMenusOverlay_C", "WBP_GameplayMenuNav_C", "WBP_SurvivalGameplayMenuNav_C",
         "WBP_SurvivalResults_C", "WBP_MenuUILayer_C", "WBP_MenusLayer_C", "WBP_SurvivalModeTopLevelPlayMenu_C",
-        "WBP_ChampionsMenu_C", "WBP_New_OptionsMenu_C",
+        "WBP_ChampionsMenu_C", "WBP_New_OptionsMenu_C", "WBP_TitleScreen_C",
     };
 
     // One background on one screen, for as long as the game keeps it. Menus are
     // reused, so a closed one still has to be put back after a resize.
-    struct Seen { int index; DWORD number; State last; bool failed; Lion::Enlarged enlarged; };
+    struct Seen { int index; DWORD number; State last; bool failed; Lion::Enlarged enlarged; Lion::Scroll stock, scroll; };
     static Seen seen[32];
     static int used;
     static bool widened;
@@ -59,7 +63,7 @@ namespace Backdrops
             if (one.index == index && one.number == number) return one;
         }
         auto& one = seen[used++ % _countof(seen)];
-        one = { index, number, {}, false, {} };
+        one = { index, number };
         return one;
     }
 
@@ -81,18 +85,22 @@ namespace Backdrops
         return { Read<Lion::Scale>(layer, 0xA0), Read<BYTE>(layer, 0xDB) };
     }
 
-    // An opening animation writes this layer's scale after the fix has run, so
-    // make the layer itself bigger and leave the scale to the game.
+    // An opening animation writes the artwork's scale after the fix has run, so
+    // make the layer itself bigger and leave the scale to the game. The Climb's
+    // route gets room for its lines the same way.
     static void EnlargeLayer(BYTE* layer, BYTE* slot, const Screen& screen, const Layer& wanted, Lion::Scale window)
     {
         using Lion::Enlarged;
+        const bool art = wanted.fill == Fill::Enlarge;
+        const auto size = art ? Lion::Enlarge : Lion::Taller;
         const auto read = [&] {
-            return Enlarged{ Read<Lion::Padding>(slot, 0x40), Read<Lion::Picture>(layer, 0x198), Read<BYTE>(layer, 0xDB) };
+            return Enlarged{ Read<Lion::Padding>(slot, 0x40), art ? Read<Lion::Picture>(layer, 0x198) : Lion::Picture{},
+                Read<BYTE>(layer, 0xDB) };
         };
         auto& mine = Remember(layer);
-        const Enlarged desired = Lion::Enlarge(window), before = read();
+        const Enlarged desired = size(window), before = read();
         if (mine.failed || Lion::Same(before, desired) ||
-            (!Lion::Same(before, {}) && !Lion::Same(before, mine.enlarged))) return;
+            (!Lion::Same(before, size({})) && !Lion::Same(before, mine.enlarged))) return;
 
         auto type = WidgetClass(layer);
         auto clip = type ? Setter(type, "SetClipping", sizeof(BYTE), 0x31B3370) : nullptr;
@@ -106,7 +114,7 @@ namespace Backdrops
         }
         const auto apply = [&](Enlarged value) {
             auto dispatch = reinterpret_cast<ProcessEvent>(g_base + 0x13C0A50);
-            *reinterpret_cast<Lion::Picture*>(layer + 0x198) = value.picture;
+            if (art) *reinterpret_cast<Lion::Picture*>(layer + 0x198) = value.picture;
             dispatch(slot, margin, &value.margin);
             dispatch(layer, clip, &value.clip);
             return Lion::Same(read(), value);
@@ -118,8 +126,62 @@ namespace Backdrops
             return;
         }
         mine.enlarged = desired;
-        Log("%s: %s size %.0fx%.0f to %.0fx%.0f, clipping %u to %u.", screen.title, wanted.name, before.picture.width,
-            before.picture.height, desired.picture.width, desired.picture.height, unsigned(before.clip), unsigned(desired.clip));
+        Log("%s: %s side margins %.0f to %.0f, top and bottom %.0f to %.0f, clipping %u to %u.", screen.title, wanted.name,
+            before.margin.left, desired.margin.left, before.margin.top, desired.margin.top,
+            unsigned(before.clip), unsigned(desired.clip));
+    }
+
+    // The list inside the route would take its edges, its shadows and the rows it
+    // scrolls to along with the extra room. Hold it in place and only let it show.
+    static void HoldScroll(BYTE* route, BYTE* outer, const Screen& screen)
+    {
+        using Lion::Scroll;
+        constexpr DWORD Top = 0x1B1, Bottom = 0x281; // FSlateBrush::DrawAs in the list's style
+        auto list = Selection::Child(Root(route), "ScrollBox", "OverlaySlot", "ScrollBox");
+        auto slot = Slot(list, "ScrollBox", "OverlaySlot");
+        if (!slot || Read<WORD>(slot, 0x50) != 0) return;
+        const auto read = [&] {
+            return Scroll{ Read<Lion::Padding>(slot, 0x40), Read<BYTE>(list, 0xDB), Read<BYTE>(list, Top), Read<BYTE>(list, Bottom) };
+        };
+        auto& mine = Remember(list);
+        if (mine.failed) return;
+        const Scroll before = read();
+        if (!mine.stock.top)
+        {
+            if (!Lion::Same(before.margin, {}) || before.clip > 1 || before.top - 1u > 3 || before.bottom - 1u > 3) return;
+            mine.stock = mine.scroll = before;
+        }
+        const Scroll desired = Lion::KeepScroll(mine.stock, -Read<Lion::Padding>(outer, 0x40).top);
+        if (Lion::Same(before, desired) || !Lion::Same(before, mine.scroll)) return;
+
+        auto type = WidgetClass(list);
+        auto clip = type ? Setter(type, "SetClipping", sizeof(BYTE), 0x31B3370) : nullptr;
+        auto margin = Ref(Ref(slot, 0), 0x268) == g_base + 0x13C0A50 ?
+            Setter(Ref(slot, 0x10), "SetPadding", sizeof(Lion::Padding), 0x31B8A00) : nullptr;
+        if (!clip || !margin)
+        {
+            mine.failed = true;
+            Log("%s: the list was left alone because its setters did not match.", screen.title);
+            return;
+        }
+        const auto apply = [&](Scroll value) {
+            auto dispatch = reinterpret_cast<ProcessEvent>(g_base + 0x13C0A50);
+            list[Top] = value.top;
+            list[Bottom] = value.bottom;
+            dispatch(slot, margin, &value.margin);
+            dispatch(list, clip, &value.clip);
+            return Lion::Same(read(), value);
+        };
+        if (!apply(desired))
+        {
+            mine.failed = true;
+            Log("%s: the list was rejected. Putting it back %s.", screen.title, apply(before) ? "succeeded" : "failed");
+            return;
+        }
+        mine.scroll = desired;
+        Log("%s: list margins %.0f to %.0f, clipping %u to %u, scroll shadows %u and %u to %u and %u.", screen.title,
+            before.margin.top, desired.margin.top, unsigned(before.clip), unsigned(desired.clip), unsigned(before.top),
+            unsigned(before.bottom), unsigned(desired.top), unsigned(desired.bottom));
     }
 
     static void FitLayer(BYTE* root, const Screen& screen, const Layer& wanted, Lion::Scale window)
@@ -127,10 +189,16 @@ namespace Backdrops
         if (!wanted.type || !Is(root, "Overlay")) return;
         auto layer = Selection::Child(root, wanted.type, "OverlaySlot", wanted.name);
         auto slot = Slot(layer, wanted.type, "OverlaySlot");
-        // Every layer fills across. Up and down it fills, sits in the middle or at the bottom.
-        const WORD place = wanted.fill == Fill::Bottom ? 0x300 : wanted.fill == Fill::Across ? 0x200 : 0;
+        // Down in the high byte, across in the low one: 0 fills, 2 is the middle, 3 the bottom.
+        const WORD place = wanted.fill == Fill::Bottom ? 0x300 : wanted.fill == Fill::Across ? 0x200 :
+            wanted.fill == Fill::Middle ? 0x202 : 0;
         if (!slot || Read<WORD>(slot, 0x50) != place) return;
-        if (wanted.fill == Fill::Enlarge) return EnlargeLayer(layer, slot, screen, wanted, window);
+        if (wanted.fill == Fill::Enlarge || wanted.fill == Fill::Taller)
+        {
+            EnlargeLayer(layer, slot, screen, wanted, window);
+            if (wanted.fill == Fill::Taller) HoldScroll(layer, slot, screen);
+            return;
+        }
         if (!Lion::Same(Read<Lion::Padding>(slot, 0x40), {})) return;
         auto& mine = Remember(layer);
         if (mine.failed) return;
@@ -194,7 +262,7 @@ namespace Backdrops
             for (int i = 0; i < children.count; ++i) Visit(Ref(children.data[i], 0x30), window, depth + 1);
             return;
         }
-        if (Is(widget, "WidgetSwitcher"))
+        if (Is(widget, "WidgetSwitcher") || Is(widget, "CommonActivatableWidgetSwitcher"))
         {
             const auto pages = Read<Selection::List>(widget, 0x178);
             const int page = Read<int>(widget, 0x190);
