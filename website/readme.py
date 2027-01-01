@@ -18,7 +18,7 @@ def _entry(game):
     title = re.sub(r"([\\|\[\]*_~`])", r"\\\1", title)
     tag = quote(game["tag"], safe="")
     url = f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
-    badge = f"https://p1xel8ted.github.io/UltrawideFixes/downloads/{tag}.svg"
+    badge = f"https://www.p1xel8ted.dev/UltrawideFixes/downloads/{tag}.svg"
     status = " (retired)" if game.get("retired") else ""
     return f"| [{title}]({url}){status} | ![Downloads]({badge}) |"
 
