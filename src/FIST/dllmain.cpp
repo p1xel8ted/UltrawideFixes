@@ -15,9 +15,9 @@ static DWORD WINAPI Start(void* module)
     if (!name || _wcsicmp(name + 1, L"ZingangGame-Win64-Shipping.exe")) return 0;
     if (!StartLog((HMODULE)module)) return 0;
 #ifdef PROBE
-    Log("F.I.S.T. Ultrawide 0.1.0 Debug " __DATE__ " " __TIME__);
+    Log("F.I.S.T. Ultrawide 0.1.1 Debug " __DATE__ " " __TIME__);
 #else
-    Log("F.I.S.T. Ultrawide 0.1.0 Release " __DATE__ " " __TIME__);
+    Log("F.I.S.T. Ultrawide 0.1.1 Release " __DATE__ " " __TIME__);
 #endif
     g_base = (BYTE*)GetModuleHandleA(nullptr);
     LogGameAndSystem();
