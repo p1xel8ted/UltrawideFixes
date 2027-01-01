@@ -9,7 +9,7 @@
 
 static NativeDisplay::MonitorTimer monitor;
 
-#define FIX_VERSION "0.1.0"
+#define FIX_VERSION "0.1.1"
 
 // UMochiGameInstance::AddToUIViewport passes the widget, border request and Z order here.
 // The viewport registers the new slot in WantsBlackBordersSlots only when the request is true.
