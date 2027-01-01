@@ -430,6 +430,10 @@ Review the resulting changes before committing. The normal deployment writes onl
 
 ## Published catalogue audit
 
+The [GitHub source inventory](github-sources.md) lists projects without a matching
+public Nexus entry. The [tools library](https://www.p1xel8ted.dev/tools/) groups
+standalone utilities and published Vortex extensions.
+
 [Open the latest checks](https://github.com/p1xel8ted/UltrawideFixes/actions/workflows/catalog-audit.yml).
 The weekly job reads the live public registry, release details and mod descriptions.
 It compares current packages with GitHub and checks download headers, cover images,
