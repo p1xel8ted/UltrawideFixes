@@ -63,6 +63,14 @@ requirement lists with the original Nexus notes. The original requirements
 triples stay intact. `requirementUrls` supplies external HTTPS links by name.
 “Required by” uses only direct references within the same Nexus game.
 
+[Community collections](https://www.p1xel8ted.dev/mods/?community=1) are reviewed
+in **Management → Collections**. A signed-in player can draft a list from
+Saved or Game Mods, then submit 2–24 mods from one game. Only owner approval
+replaces the public snapshot. Followers see approved updates in My updates.
+Saving bookmarks the listed mods individually. A heart and a follow are separate
+account actions. Version warnings compare registry pages and tracked dependencies
+against the approved snapshot. External files and local installations are not checked.
+
 The [starter collections](https://www.p1xel8ted.dev/mods/#starters) use ordered
 Nexus IDs in `generate.py` under `starter_collections`. Each game has a shareable
 `/mods/?starter=<domain>` page linked from its hub. A missing or retired pick

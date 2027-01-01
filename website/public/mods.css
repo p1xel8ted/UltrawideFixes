@@ -341,3 +341,49 @@ nav a[aria-current] {
   #starterActions .control { flex:1 1 126px }
   .starterView .toolbar { flex-direction:row; align-items:center }
 }
+
+#communityLinks,.ccHeading,.ccButtons,.ccMine,#ccOptions button {
+  display:flex; align-items:center; flex-wrap:wrap; gap:12px 20px;
+}
+#communityLinks { margin-top:22px; font-weight:500 }
+#communityLinks a,.ccBack,.ccMine a,.ccButtons a { color:var(--sky) }
+.ccBack { width:fit-content }
+.ccBack::before { content:"←" }
+#communityLinks + .toolbar { padding-top:22px }
+.starterView #communityLinks { display:none }
+#community { max-width:1050px; padding-block:36px; overflow-wrap:anywhere }
+.ccHeading { justify-content:space-between; margin:20px 0 }
+.ccHeading h1 { font-size:clamp(1.7rem,4vw,2.75rem); letter-spacing:-.04em; line-height:1.15 }
+#community h2 { font-size:1.25rem; margin:28px 0 10px }
+#community :is(p,small),.ccMine span,#collectionInfo p { color:var(--muted); line-height:1.55 }
+#community .ccPrimary { color:var(--bg); background:var(--sky); font-weight:600 }
+#community :is(button,a).control { white-space:normal; height:auto; min-height:42px; padding-block:8px }
+.ccMine,.ccEntry { border-top:1px solid var(--edge); padding:16px 0 }
+.ccMine { justify-content:space-between }
+.ccMine p { width:100% }
+.ccEntry { display:flex; justify-content:start; align-items:center; gap:24px; text-align:left; white-space:normal }
+.ccEntry img { width:28%; aspect-ratio:2; object-fit:cover; border-radius:8px }
+.ccEntry h3 { font-size:1.25rem; margin:6px 0 }
+.ccEntry strong { display:block; color:var(--sky) }
+.ccEntry p:not(.guideWarning) { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+#collectionEditor fieldset { min-width:0; border:0; padding:0; margin:0 }
+#collectionEditor label { display:grid; gap:8px; margin-top:16px; font-weight:500 }
+#collectionEditor :is(textarea,input,select) { width:100%; min-width:0; font:inherit; padding:10px 12px; height:auto; resize:vertical; color:var(--fg); background:var(--raised); border:1px solid var(--edge); border-radius:8px }
+#ccOptions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr)); gap:8px; margin:16px 0 22px }
+#ccOptions button { padding:10px 12px; justify-content:start; text-align:left; border:1px solid var(--edge); border-radius:8px; gap:8px }
+#ccOptions button::before { content:"+"; color:var(--muted) }
+#ccOptions button[aria-pressed=true],#collectionInfo button[aria-pressed=true] { border-color:var(--sky); background:var(--raised); color:var(--sky) }
+#ccOptions button[aria-pressed=true]::before { content:"✓"; color:var(--sky) }
+#ccOptions small { margin-left:auto }
+#ccError:not(:empty) { margin:12px 0; color:var(--sky) }
+.ccButtons { margin:16px 0 }
+.ccButtons a { margin-right:auto }
+#collectionInfo { margin-bottom:22px; overflow-wrap:anywhere }
+#collectionInfo p,#community .ccMine p { white-space:pre-wrap }
+.starterView #heading,.starterView #stats { overflow-wrap:anywhere; min-width:0 }
+@media(max-width:700px) {
+  .ccEntry { flex-direction:column; align-items:start; gap:12px }
+  .ccEntry img { width:100%; aspect-ratio:3 }
+  #community { padding-block:22px }
+  .ccButtons { gap:10px }
+}

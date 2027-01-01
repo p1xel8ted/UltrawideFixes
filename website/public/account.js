@@ -267,6 +267,10 @@ export async function initialize(games, params) {
   }).catch(report);
 }
 
+export function collections(data) {
+  return data ? trackWrite(call("/collections",data)) : call("/collections");
+}
+
 export async function save(page, active) {
   await trackWrite(call("/save", { page, active }));
   account.saved = account.saved.filter(id => id !== page);

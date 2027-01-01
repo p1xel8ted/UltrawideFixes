@@ -17,7 +17,7 @@ function context(page, feed) {
 }
 
 let snapshot;
-async function catalog(env) {
+export async function catalog(env) {
   if (!snapshot || snapshot.origin !== env.SITE_ORIGIN || snapshot.until <= Date.now()) {
     const [registry, history] = await Promise.all([
       read(env, "project-registry"), read(env, "steam-history")
@@ -119,9 +119,17 @@ export async function updateFeed(env, voter) {
         UNION SELECT value FROM json_each(?2))
       GROUP BY page,version,build,status`).bind(voter,pages)
   ]);
-  if (!projects.results.length) return Response.json({items:[]});
+  const collections = await env.DB.prepare(`SELECT 'collection:' || c.id AS page,c.live,c.published,m.followed,r.seen
+    FROM collection_members m JOIN collections c ON c.id=m.collection
+    LEFT JOIN feed_reads r ON r.voter=m.voter AND r.page='collection:' || c.id
+    WHERE m.voter=? AND m.followed IS NOT NULL AND c.live IS NOT NULL`).bind(voter).all();
+  const items = collections.results.map(row => {
+    const {title,game} = JSON.parse(row.live);
+    return {page:row.page,name:title,game,following:true,at:row.published,updated:new Date(row.published).toISOString(),
+      unread:row.published > Math.max(row.followed,row.seen || 0)};
+  });
+  if (!projects.results.length) return Response.json({items});
   const {registry,history} = await catalog(env);
-  const items = [];
   for (const row of projects.results) {
     const listing = registry.pages[row.page];
     if (!listing) continue;

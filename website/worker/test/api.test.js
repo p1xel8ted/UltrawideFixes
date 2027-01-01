@@ -40,7 +40,7 @@ async function setup(t, discordStatus, bindings = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
     modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js",
-      "src/account.js", "src/github-reactions.js", "src/maintenance.js"]
+      "src/account.js", "src/github-reactions.js", "src/maintenance.js", "src/collections.js"]
       .map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
@@ -85,8 +85,10 @@ async function setup(t, discordStatus, bindings = {}) {
       if (request.url === site + "/UltrawideFixes/project-registry.json") {
         assert.equal(request.headers.has("Authorization"), false);
         return Response.json({ schemaVersion: 1, projects: {
+          ...pages.projects,
           "fix:Game": {name:"Game", steam:"123", kind:"fix", status:"listed", pages:["Game", "mod:game/1"]},
         }, pages: {
+          ...pages.listings,
           Game: {project:"fix:Game",name:"Game",updated:"2026-01-01T10:00:00Z",url:site, packages:[{id:pages.asset || 42, version:"1.0", name:"test.zip"}]},
           "mod:game/1": {project:"fix:Game",name:"Fix",updated:"2026-02-01T10:00:00Z",nexus:"https://www.nexusmods.com/game/mods/1", url:site, version:"1.0"},
         }});
@@ -1223,4 +1225,57 @@ test("invalid store links, invalid challenges and the hourly submission limit", 
   await submit();
   for (let index = 0; index < 4; index++) await submit({}, 409);
   await submit({}, 429);
+});
+
+test("collection revisions keep drafts private and notify only after owner approval", async t => {
+  const {account,github,pages,call} = await setup(t,null,loginSettings);
+  const ids = ["mod:demo/1","mod:demo/2"];
+  pages.projects = {demo:{kind:"mod",status:"listed",steam:12}};
+  pages.listings = Object.fromEntries(ids.map(key=>[key,{listed:true,project:"demo",game:"Demo",version:"1"}]));
+  const author = bearer(await account("/login",{},grant));
+  github.id = 10510767;
+  github.login = "manager";
+  const owner = bearer(await account("/login",{},grant));
+  const edit = (data,status) => account("/collections",author,data,status);
+  const review = (data,status) => account("/manage/collections",owner,data,status);
+  const publicList = async () => (await call("/collections")).published;
+  const draft = {title:"Demo pack",description:"My picks",configuration:"F1",pages:ids,action:"save"};
+  await account("/collections",{},draft,401);
+  await edit({...draft,pages:[ids[0],ids[0]]},400);
+  await edit({...draft,pages:[ids[0],"mod:another/2"]},400);
+  await edit({...draft,pages:["mod:demo/3"]},409);
+  const {id} = await edit(draft);
+  assert.equal((await review()).mine.length,0);
+  await account("/collections",owner,{...draft,id,revision:1},409);
+  const submit = {...draft,id,revision:1,action:"submit"};
+  await edit(submit);
+  await account("/manage/collections",author,undefined,403);
+  await call("/admin/collections",{headers:{authorization}},403);
+  assert.deepEqual(await publicList(),[]);
+  await review({id,revision:2,action:"changes",feedback:"Clarify"});
+  assert.equal((await edit()).mine[0].feedback,"Clarify");
+  await edit({...submit,revision:3});
+  await review({id,revision:2,action:"approve"},409);
+  await review({id,revision:4,action:"approve"});
+  await review({id,revision:5,action:"feature"});
+  await edit({id,action:"like",active:true});
+  await edit({id,action:"follow",active:true});
+  assert.equal((await publicList())[0].likes,1);
+  assert.equal((await publicList())[0].featured,1);
+  await edit({...draft,id,revision:6,title:"Secret edit"});
+  assert(!JSON.stringify(await review()).includes("Secret edit"));
+  await edit({...submit,revision:7,title:"New name"});
+  assert.equal((await publicList())[0].title,"Demo pack");
+  await review({id,revision:8,action:"approve"});
+  const [item] = (await account("/feed",author)).items;
+  assert.equal(item.name,"New name");
+  assert(item.unread);
+  await account("/feed/read",author,{items:[item]});
+  assert(!(await account("/feed",author)).items[0].unread);
+  await review({id,revision:9,action:"unpublish"});
+  assert.deepEqual(await publicList(),[]);
+  assert.deepEqual((await account("/feed",author)).items,[]);
+  await edit({...submit,revision:10});
+  await review({id,revision:11,action:"reject"});
+  assert.equal((await edit()).mine[0].state,"rejected");
 });

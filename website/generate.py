@@ -440,6 +440,7 @@ def build_details(output, registry=None):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")
         if kind == "mods":
+            code = (HERE / "community.js").read_text(encoding="utf-8") + "\n" + code
             code = "const starterPicks = " + json.dumps(starters) + ";\n" + code
             plan = (HERE / "install.js").read_text(encoding="utf-8")
             code = (output / "checklist.js").read_text(encoding="utf-8") + "\n" + plan + "\n" + code

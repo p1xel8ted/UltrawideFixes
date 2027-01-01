@@ -45,6 +45,9 @@ function signOut() {
   $("count").textContent = "";
   if (siteApi) $("title").textContent = "Project management";
   $("roadmap-toggle").hidden = true;
+  $("collections-toggle").hidden = true;
+  $("collection-review").close();
+  $("collection-list").replaceChildren();
   $("maintenance-toggle").hidden = true;
   clearLibrary();
   showLibrary(false);
@@ -59,6 +62,7 @@ function signOut() {
 
 function busy(value) {
   $("roadmap-toggle").inert = $("roadmap").inert = value;
+  $("collections-toggle").inert = $("collection-list").inert = value;
   $("maintenance-toggle").inert = $("maintenance").inert = value;
   $("login").inert = $("requests").inert = $("filters").inert = value;
   $("library-toggle").inert = $("library").inert = $("library-filters").inert = value;
@@ -72,9 +76,12 @@ async function run(task) {
   message("Loading…");
   try {
     await task();
+    $("collections-toggle").hidden = !siteApi || $("logout").hidden;
   } catch (error) {
     if (controller.signal.aborted) return;
-    if ((!$("maintenance").hidden || !$("roadmap").hidden) && error.status !== 401 && error.status !== 403) {
+    if ($("collection-review").open && error.status !== 401 && error.status !== 403) {
+      $("collection-message").textContent = error.message;
+    } else if ((!$("maintenance").hidden || !$("roadmap").hidden) && error.status !== 401 && error.status !== 403) {
       message(error.message, true);
     } else if (!$("library").hidden && error.status !== 401 && error.status !== 403) {
       message("Could not load your games. Select Refresh to try again.", true);
@@ -466,3 +473,79 @@ $("image").onerror = () => {
   $("viewer").close();
   message("Could not display the screenshot.", true);
 };
+
+$("collection-close").onclick = () => $("collection-review").close();
+$("collections-toggle").onclick = () => run(loadCollections);
+
+async function loadCollections() {
+  const list = $("collection-list");
+  const status = $("collection-message");
+  list.replaceChildren();
+  status.textContent = "Loading…";
+  if (!$("collection-review").open) $("collection-review").showModal();
+  const {mine} = await api("/collections");
+  message("");
+  status.textContent = mine.filter(row=>row.state==="submitted").length + " awaiting review · " +
+    mine.filter(row=>row.live).length + " published";
+  function add(parent,tag,text="") {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  }
+  for (const row of mine) {
+    const entry = add(list,"details");
+    const submitted = row.state === "submitted";
+    const item = submitted ? row.draft : row.live;
+    const label = submitted ? "Review" : row.featured ? "Featured" : "Published";
+    add(entry,"summary",label+" · "+item.game+" · "+item.title+" · @"+item.login);
+    function preview(data,issues) {
+      add(entry,"p",data.description);
+      if (data.configuration) add(entry,"p","Recommended settings\n"+data.configuration);
+      const picks = add(entry,"ul");
+      for (const key of new Set([...data.pages,...Object.keys(row.names)])) {
+        const li = add(picks,"li");
+        const link = add(li,"a",row.names[key] || key);
+        if (!data.pages.includes(key)) add(li,"span"," · dependency");
+        link.href = "/mods/?mod="+encodeURIComponent(key.slice(4));
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      if (issues.length) add(entry,"strong","Check changed or unavailable listings · "+
+        issues.map(key=>row.names[key] || key).join(", "));
+    }
+    preview(item,submitted ? row.issues : row.liveIssues);
+    if (row.live) {
+      const live = add(entry,"a","View published collection ↗");
+      live.href = "/mods/?collection="+row.id;
+      live.target = "_blank";
+      live.rel = "noopener noreferrer";
+      if (submitted && row.liveIssues.length) add(entry,"p","The published version needs a dependency check.");
+    }
+    const note = add(entry,"textarea");
+    note.placeholder = "Feedback for the creator";
+    note.setAttribute("aria-label",note.placeholder);
+    note.maxLength = 600;
+    const actions = add(entry,"div");
+    function action(key,text) {
+      const button = add(actions,"button",text);
+      button.onclick = () => {
+        if (key==="changes" && !note.value.trim()) { note.focus(); status.textContent="Enter the changes you want first."; return; }
+        if (["approve","unpublish","reject"].includes(key) && !window.confirm(text+" “"+(key==="unpublish" ? row.live.title : item.title)+"”?")) return;
+        run(async()=>{
+          await api("/collections","POST",{id:row.id,revision:row.revision,action:key,feedback:note.value});
+          await loadCollections();
+        });
+      };
+    }
+    if (submitted) {
+      action("approve","Approve and publish");
+      action("changes","Request changes");
+      action("reject","Reject");
+    }
+    if (row.live) {
+      action("feature",row.featured ? "Remove feature" : "Feature");
+      action("unpublish","Unpublish");
+    }
+  }
+}

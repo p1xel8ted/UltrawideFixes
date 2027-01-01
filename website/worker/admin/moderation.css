@@ -213,3 +213,17 @@ dialog::backdrop { background: #05080ed9; }
   .project-row .impact { font-size:12px; }
   #review { padding:16px; }
 }
+
+#collection-review { width:min(840px,94vw); max-height:90dvh; padding:22px; overflow:auto; overflow-wrap:anywhere }
+#collection-review .heading { margin:0 0 16px; display:flex; justify-content:space-between; gap:12px }
+#collection-list details { border-top:1px solid var(--edge); margin:12px 0 }
+#collection-list summary { padding:14px 0; cursor:pointer; font-weight:600 }
+#collection-list p { white-space:pre-wrap; margin:8px 0 }
+#collection-list a { color:var(--sky) }
+#collection-list textarea {
+  display:block; width:100%; margin:12px 0; min-height:84px; padding:10px 12px;
+  color:var(--fg); background:var(--raised); border:1px solid var(--edge);
+  border-radius:8px; font:inherit; resize:vertical;
+}
+#collection-list textarea::placeholder { color:var(--muted) }
+#collection-list details > div { display:flex; flex-wrap:wrap; gap:8px }

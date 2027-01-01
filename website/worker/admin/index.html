@@ -30,6 +30,7 @@
           <button id="maintenance-toggle" hidden>Maintenance</button>
           <button id="library-toggle" hidden>My Games</button>
           <button id="roadmap-toggle" hidden>Roadmap</button>
+          <button id="collections-toggle" hidden>Collections</button>
         </div>
       </div>
       <form id="login" autocomplete="off">
@@ -142,6 +143,13 @@
         </div>
       </details>
     </template>
+    <dialog id="collection-review" aria-labelledby="collection-title">
+      <div class="heading"><h2 id="collection-title">Community collections</h2>
+        <button id="collection-close">Close</button>
+      </div>
+      <p id="collection-message" role="status"></p>
+      <div id="collection-list"></div>
+    </dialog>
     <dialog id="confirm" aria-labelledby="prompt">
       <h2 id="prompt"></h2>
       <p id="warning"></p>

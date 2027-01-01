@@ -2,6 +2,7 @@ import { AccountError, accountData, authenticate, changeGame, hash, signIn, site
 import { maintenance, verifyListing, compatibility, updateFeed, followHub, hubPages } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
+import { collectionList, changeCollection, reviewCollection } from "./collections.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
 import { deleteScreenshot, getScreenshot, ScreenshotError } from "./screenshots.js";
 
@@ -305,6 +306,12 @@ async function moderate(request, env, url, owner = false) {
   }
 
   if (!owner) authorize(request, env.ADMIN_TOKEN);
+  if (url.pathname === "/admin/collections") {
+    if (!owner) throw new HttpError(403,"Owner access required.");
+    if (request.method === "GET") return collectionList(env,null,true);
+    if (request.method === "POST") return reviewCollection(env,await body(request));
+    throw new HttpError(405,"Unsupported method.");
+  }
   if (url.pathname === "/admin/roadmap") {
     if (!owner) throw new HttpError(403,"Owner access required.");
     if (request.method === "GET") {
@@ -472,6 +479,13 @@ async function accountRoute(request, env, path) {
     return Response.json({ remembered: !!remembered && await isOwner(remembered.voter) });
   }
   const session = remembered && !request.headers.has("Authorization") ? remembered : await authenticate(request, env);
+  if (path === "/account/collections") {
+    if (request.method === "GET") return collectionList(env,session);
+    if (request.method === "POST") {
+      await limitChanges(request,env,"account",session.voter);
+      return changeCollection(env,session,await body(request,false,16384));
+    }
+  }
   if (path === "/account/game" && request.method === "POST") {
     await limitChanges(request,env,"account",session.voter);
     return followHub(env,session.voter,await body(request));
@@ -481,13 +495,14 @@ async function accountRoute(request, env, path) {
     await limitChanges(request,env,"account",session.voter);
     const {items} = await body(request,false,65536);
     if (!Array.isArray(items) || !items.length || items.length > 500 ||
-        items.some(item => !validPage(item?.page) || !Number.isSafeInteger(item.at) || item.at < 0 ||
+        items.some(item => !(validPage(item?.page) || /^collection:[a-f0-9-]{36}$/.test(item?.page)) || !Number.isSafeInteger(item.at) || item.at < 0 ||
           item.at > Date.now()+60000)) throw new HttpError(400,"Invalid update.");
     const watched = await hubPages(env,session.voter);
     await env.DB.prepare(`INSERT INTO feed_reads(voter,page,seen)
       SELECT ?1, json_extract(value,'$.page'), json_extract(value,'$.at') FROM json_each(?2)
       WHERE json_extract(value,'$.page') IN (
         SELECT page FROM account_saves WHERE voter=?1 UNION SELECT page FROM account_follows WHERE voter=?1
+        UNION SELECT 'collection:' || collection FROM collection_members WHERE voter=?1 AND followed IS NOT NULL
         UNION SELECT value FROM json_each(?3))
       ON CONFLICT(voter,page) DO UPDATE SET seen=max(feed_reads.seen,excluded.seen)`)
       .bind(session.voter,JSON.stringify(items),JSON.stringify([...watched.keys()])).run();
@@ -539,6 +554,7 @@ async function accountRoute(request, env, path) {
 }
 
 async function route(request, env, url, ctx) {
+  if (url.pathname === "/collections" && request.method === "GET") return collectionList(env);
   if (url.pathname === "/discord/interactions" && request.method === "POST") {
     return handleInteraction(request, env, await readBody(request, 65_536));
   }

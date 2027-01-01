@@ -97,16 +97,16 @@ function starterLinks(listings) {
   };
 }
 
-function showStarter(domain, picks, listings) {
+function showStarter(domain, picks, listings, community = null) {
   const first = picks[0];
-  const filters = {starter:domain};
+  const filters = community ? {collection:community.id} : {starter:domain};
   document.title = first.game + " · Starter collection | p1xel8ted";
   $("browse").hidden = false;
   $("browse").classList.add("starterView");
   const title = $("browse").querySelector("h1");
   title.translate = false;
   title.textContent = first.game;
-  $("stats").textContent = starterPicks[domain].summary;
+  $("stats").textContent = community ? community.description : starterPicks[domain].summary;
   $("banner").onerror = () => { $("banner").onerror = null; $("banner").src = "assets/landscape.svg"; };
   $("banner").src = gameArt(first.steam);
   $("allGames").textContent = "Starter collections";
@@ -115,6 +115,7 @@ function showStarter(domain, picks, listings) {
   $("count").textContent = picks.length;
   $("starterActions").hidden = false;
   $("moreMods").href = pageURL({game:domain});
+  if (community) communityHeader(community);
   const cards = new Map();
   for (const mod of picks) {
     const article = card(mod);
@@ -210,6 +211,7 @@ function browse(listings) {
   function draw() {
     updateGameSearch(query.value);
     const term = normalize(query.value);
+    $("buildCollection").href = pageURL({create:"1",game:game.value,from:onlySaved ? "saved" : ""});
     filterStarters?.(game.value,term);
     const filters = { saved: onlySaved && "1", game: game.value, q: query.value.trim(), sort: order.value === "downloads" ? "" : order.value };
     const pool = onlySaved ? [...saved] : mods;
@@ -404,7 +406,7 @@ function renderInstallPlan(content, groups, filters, listing) {
         if (included) bundledNote(last,included.name);
         continue;
       }
-      add(last,"strong",filters.starter ? "Starter collection" : "Saved mods");
+      add(last,"strong",filters.collection ? "Community collections" : filters.starter ? "Starter collection" : "Saved mods");
       for (const mod of group.final) {
         const link = add(last,"a",mod.name);
         link.href = href(mod);
@@ -430,6 +432,10 @@ function show(mod, mods) {
   if (!onlySaved && starterMods(params.get("starter"),mods).length) {
     $("return").href = pageURL({starter:params.get("starter")});
     $("return").querySelector("span").textContent = "Starter collection";
+  }
+  if (params.has("collection")) {
+    $("return").href = pageURL({collection:params.get("collection")});
+    $("return").querySelector("span").textContent = "Community collections";
   }
   $("title").textContent = mod.name;
   $("summary").textContent = mod.summary;
@@ -508,6 +514,7 @@ async function start() {
   const mod = mods.find((m) => key(m) === params.get("mod"));
   $("libraryNotice").hidden = true;
   if (mod) show(mod, mods);
+  else if (["create","community","collection","edit"].some(k=>params.has(k))) await openCommunity(mods);
   else {
     browse(mods);
     if (params.has("mod")) {

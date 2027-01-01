@@ -43,6 +43,34 @@
     <p class="wrap" id="accountError" role="alert" hidden></p>
     <main id="modLibrary">
       <p id="libraryNotice" class="wrap" role="status">Loading mods…</p>
+      <section class="wrap" id="community" hidden>
+        <a href="/mods/" class="ccBack">Back to mods</a>
+        <div class="ccHeading">
+          <h1>Community collections</h1>
+          <button class="control ccPrimary" id="createCollection">Create collection</button>
+        </div>
+        <p id="communityStatus" role="status"></p>
+        <div id="myCollections"></div>
+        <div id="publicCollections"></div>
+        <form id="collectionEditor" hidden>
+          <fieldset>
+            <label><span>Game</span><select class="control" id="ccGame" required></select></label>
+            <label><span>Title</span><input class="control" id="ccTitle" maxlength="80" required></label>
+            <label><span>Description</span><textarea class="control" id="ccDescription" rows="3" maxlength="800"></textarea></label>
+            <label><span>Recommended settings</span><textarea class="control" id="ccConfig" rows="3" maxlength="1500"></textarea></label>
+            <h2><span>Choose mods</span> <bdi id="ccTotal"></bdi></h2>
+            <p>Choose 2–24 mods from one game. Requirements are added automatically.</p>
+            <div id="ccOptions"></div>
+            <p id="ccConsent">After approval, your GitHub username and collection will be public.</p>
+            <p id="ccError" role="alert"></p>
+            <div class="ccButtons">
+              <a href="/mods/?community=1">Cancel</a>
+              <button type="submit" value="save" class="control">Save draft</button>
+              <button type="submit" value="submit" class="control ccPrimary">Submit for review</button>
+            </div>
+          </fieldset>
+        </form>
+      </section>
       <div id="browse" hidden>
         <section class="hero">
           <img id="banner" class="back" alt="" fetchpriority="high" />
@@ -67,6 +95,10 @@
             <h2 id="starterTitle">Starter collections</h2>
             <div></div>
           </section>
+          <div id="communityLinks">
+            <a href="/mods/?community=1">Community collections</a>
+            <a id="buildCollection" href="/mods/?create=1">Create collection</a>
+          </div>
           <div class="toolbar">
             <h2 id="heading">Mod library</h2>
             <span id="count" role="status"></span>
@@ -84,6 +116,7 @@
               </select>
             </div>
           </div>
+          <div id="collectionInfo" hidden></div>
           <p id="starterStatus" role="status" hidden></p>
           <details id="savedRequirements" hidden>
             <summary><span>Combined requirements</span> <bdi></bdi></summary>

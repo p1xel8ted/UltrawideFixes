@@ -53,7 +53,9 @@ export function updateFeed(call, trackWrite, badge) {
   }
   function row(item) {
     const mod = item.page.startsWith("mod:");
-    const url = mod ? "/mods/?mod=" + encodeURIComponent(item.page.slice(4)) : "/#game/" + item.page;
+    const collection = item.page.startsWith("collection:");
+    const url = collection ? "/mods/?collection=" + item.page.slice(11) :
+      mod ? "/mods/?mod=" + encodeURIComponent(item.page.slice(4)) : "/#game/" + item.page;
     const entry = make("article", "", "feedRow");
     entry.dataset.page = item.page;
     const line = make("div","","feedLine");
@@ -66,7 +68,7 @@ export function updateFeed(call, trackWrite, badge) {
     name.target = "_self";
     name.append(make("bdi",item.game && !item.name.includes(item.game) ? item.game + " · " + item.name : item.name));
     const meta = make("div","","feedMeta");
-    meta.append(make("span",mod ? "Nexus Mods" : "GitHub"));
+    meta.append(make("span",collection ? "Community collections" : mod ? "Nexus Mods" : "GitHub"));
     if (item.version && item.version !== item.updated.slice(0,10)) meta.append(make("bdi",item.version));
     if (item.at !== Date.parse(item.updated)) meta.append(make("span","Updated"),make("bdi",date(Date.parse(item.updated))));
     entry.append(line,name,meta);
@@ -96,7 +98,7 @@ export function updateFeed(call, trackWrite, badge) {
       if (item.unread) mark([item]);
       if (link.target === "_self" && !event.metaKey && !event.ctrlKey) dialog.close();
     };
-    actions.append(log);
+    if (!collection) actions.append(log);
     if (item.unread) {
       const read = make("button","Mark as read");
       read.onclick = () => mark([item],read);
