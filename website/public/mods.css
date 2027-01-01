@@ -201,11 +201,17 @@ nav a[aria-current] {
 #savedRequirements details div { border-left:2px solid var(--edge); padding:4px 12px; }
 #savedRequirements details a { color:var(--fg); }
 #savedRequirements details p { margin:2px 0 0; }
-#dependencies, #requiredBy {
+#dependencies {
+  margin-top: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+#requiredBy {
   border-top: 1px solid var(--edge);
   margin-top: 16px;
   padding-top: 16px;
 }
+#dependencies:not([hidden]) + #requiredBy { border-top: 0; margin-top: 0; padding-top: 0; }
 #dependencies h2 {
   font: 600 1rem DM, sans-serif;
   letter-spacing: normal;
