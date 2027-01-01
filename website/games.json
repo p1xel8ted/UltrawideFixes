@@ -47,7 +47,7 @@
   {"name": "Gift", "tag": "gift", "engine": "Unity", "loader": "BepInEx 6", "steam": 2322900, "packages": [167828538, 877730891, 877731283]},
   {"name": "Granblue Fantasy Versus: Rising", "tag": "GranblueFantasyVersusRising", "engine": "Unreal Engine", "loader": "ASI", "steam": 2157560, "hero": true, "packages": [971268318]},
   {"name": "Graveyard Keeper", "tag": "GraveyardKeeper", "engine": "Unity", "loader": "BepInEx", "steam": 599140, "hero": true, "external": "https://www.nexusmods.com/graveyardkeeper/mods/81", "packages": []},
-  {"name": "GUILTY GEAR -STRIVE-", "tag": "GuiltyGearStrive", "engine": "Unreal Engine", "loader": "ASI", "steam": 1384160, "packages": [888521764]},
+  {"name": "GUILTY GEAR -STRIVE-", "tag": "GuiltyGearStrive", "engine": "Unreal Engine", "loader": "ASI", "steam": 1384160, "packages": [981568801]},
   {"name": "HASTE", "tag": "Haste", "engine": "Unity", "loader": "BepInEx 6", "steam": 1796470, "hero": true, "packages": [826635050, 877728814, 877728970]},
   {"name": "Heaven Dust", "tag": "HeavenDust1", "engine": "Unity", "loader": "BepInEx 5", "steam": 1032590, "packages": [167311574, 877739468, 877739631]},
   {"name": "Heaven Dust 2", "tag": "HeavenDust2", "engine": "Unity", "loader": "BepInEx 5", "steam": 1515900, "packages": [167311590, 877739206, 877739361]},
