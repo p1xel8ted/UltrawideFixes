@@ -296,6 +296,9 @@ function rememberFilters() {
   rememberView(view,query.value,$("order").value,catalog.classList.contains("rows") ? "list" : "grid");
 }
 query.oninput = () => { rememberFilters(); draw(); };
+query.addEventListener("input", () => {
+  if (view === "all") window.countCatalogueSearch?.(query,()=>catalog.childElementCount > 0);
+});
 query.onkeydown = (event) => {
   if (event.key === "Enter") {
     event.preventDefault();

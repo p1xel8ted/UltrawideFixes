@@ -470,3 +470,15 @@ Run these after changing navigation, dialogs or project layouts. Check at 320 an
 - In UIScales, verify the game link is underlined and the installation path
   wraps. In Nine Sols, check the inline 7-Zip link in the guide. In Neon Inferno,
   open Older versions by keyboard and tab to the archive download.
+
+### Optional catalogue search counts
+
+Language and accessibility settings include a browser-specific opt-in, off by
+default. Global Privacy Control and Do Not Track disable it. After 1.5 seconds
+without further input in the main fix or mod catalogue, an opted-in browser sends
+the interface language and a boolean for zero matches. It omits credentials and
+the referrer. No search text, Steam library, account or visitor identifiers are
+included in this event. The endpoint stores daily totals by language, pruned by
+the daily job after 30 days. The owner digest shows the last 7 or 30 UTC days
+including today. These are approximate counts of searches, not unique people.
+Saved views, requests, Steam matching and game hub searches are excluded.

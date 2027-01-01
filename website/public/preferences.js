@@ -64,8 +64,23 @@
     '</div></fieldset>' +
     [["contrast","High contrast"],["motion","Reduce motion"],["underline","Underline links"]].map(([id,text]) =>
       '<label class="prefRow">'+text+'<input type="checkbox" id="pref-'+id+'"></label>').join("") +
+    '<label class="prefRow" id="countChoice"><span>Share search counts from this browser. Include only the language and whether results were found.</span><input type="checkbox" id="countConsent"></label>' +
     '<div class="prefActions"><button id="prefsReset">Reset</button><button id="prefsSave">Save changes</button></div>';
   document.body.append(dialog);
+  const consent = "uwf-anonymous-counts";
+  const blocked = !api || navigator.globalPrivacyControl || navigator.doNotTrack === "1";
+  get("countChoice").hidden = !!blocked;
+  let pendingCount;
+  window.countCatalogueSearch = (field,hasResults) => {
+    clearTimeout(pendingCount);
+    if (blocked || !field.value.trim() || cached(consent) !== true) return;
+    pendingCount = setTimeout(() => {
+      if (!field.getClientRects().length || !field.value.trim() || cached(consent) !== true) return;
+      fetch(api+"/search-count",{method:"POST",credentials:"omit",referrerPolicy:"no-referrer",
+        redirect:"error",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({language:selected(),empty:!hasResults()})}).catch(()=>{});
+    },1500);
+  };
   for (const [code, name] of Object.entries(languages)) {
     const option = new Option(name, code);
     option.lang = locale(code);
@@ -78,6 +93,7 @@
     for (const id of ["motion","contrast","underline"]) root.classList.toggle("pref-"+id, !!values[id]);
   }
   function fill(values) {
+    get("countConsent").checked = values !== defaults && cached(consent) === true;
     get("siteLanguage").value = values.language;
     dialog.querySelector('input[value="'+values.size+'"]').checked = true;
     for (const id of ["motion","contrast","underline"]) get("pref-"+id).checked = values[id];
@@ -93,6 +109,7 @@
   get("prefsClose").onclick = () => dialog.close();
   get("prefsReset").onclick = () => fill(defaults);
   get("prefsSave").onclick = () => {
+    store(consent,!blocked && get("countConsent").checked);
     settings = values();
     edited = !login;
     store(key, settings);

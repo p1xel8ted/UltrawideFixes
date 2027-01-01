@@ -271,6 +271,8 @@ function browse(listings) {
     changed();
   };
   order.onchange = query.oninput = changed;
+  if (!onlySaved) query.addEventListener("input", () =>
+    window.countCatalogueSearch?.(query,()=>$("cards").childElementCount > 0));
   $("reset").onclick = () => {
     if (onlySaved && !saved.size) return location.assign("/mods/");
     query.value = game.value = "";

@@ -69,9 +69,17 @@ export async function trends(env) {
        (SELECT min(day) FROM daily_metrics)) ORDER BY day DESC`).bind(date,date-7,date-30).all();
   const history = results.map(row => ({day:row.day, ...JSON.parse(row.snapshot)}));
   const [latest] = history;
+  const counts = await env.DB.prepare("SELECT * FROM search_counts WHERE day>?").bind(date-30).all();
   return Response.json([7,30].map(days => {
     const start = history.find(row => row.day <= latest.day-days) || history.at(-1);
-    return compareMetrics(latest,start === latest ? undefined : start);
+    const searches = {};
+    for (const row of counts.results) {
+      if (row.day <= date-days) continue;
+      const total = searches[row.language] ??= {searches:0,empty:0};
+      total.searches += row.searches;
+      total.empty += row.empty;
+    }
+    return {...compareMetrics(latest,start === latest ? undefined : start),searches,days};
   }));
 }
 

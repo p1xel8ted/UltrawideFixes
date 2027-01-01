@@ -271,7 +271,17 @@ test("compatibility is per account, listing, version and build, with private not
   const owner = bearer(await account("/login", {}, grant));
   assert.equal((await account(path, owner)).mine, undefined);
   await account("/manage/trends",first,undefined,403);
+  const search = (data,status=200,extra={})=>call("/search-count",{method:"POST",
+    headers:{origin:site,"content-type":"application/json",...extra},body:JSON.stringify(data)},status);
+  await search({language:"en",empty:true,query:"private"},400);
+  await search({language:"xx",empty:true},400);
+  await search({language:"en",empty:true},403,{cookie:"session=value"});
+  await search({language:"en",empty:true});
+  await search({language:"en",empty:false});
+  await db.prepare("INSERT INTO search_counts VALUES(unixepoch()/86400-10,'en',1,1)").run();
   const digest = await account("/manage/trends",owner);
+  assert.deepEqual(digest[0].searches,{en:{searches:2,empty:1}});
+  assert.deepEqual(digest[1].searches,{en:{searches:3,empty:2}});
   assert.equal(digest.length,2);
   assert.equal(digest[0].pages.find(item=>item.page==="mod:game/1").reports,1);
   assert.equal(digest[0].start,undefined);

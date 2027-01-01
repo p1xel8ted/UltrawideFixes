@@ -565,6 +565,19 @@ async function accountRoute(request, env, path) {
 }
 
 async function route(request, env, url, ctx) {
+  if (url.pathname === "/search-count" && request.method === "POST") {
+    if (request.headers.get("Origin") !== env.SITE_ORIGIN || url.search ||
+        request.headers.has("Authorization") || request.headers.has("Cookie"))
+      throw new HttpError(403,"Anonymous site counts only.");
+    const data = await body(request,false,80);
+    if (Object.keys(data).length !== 2 || typeof data.empty !== "boolean" ||
+        !["en","de","es","fr","pt","ru","zh","ja","ko","pl"].includes(data.language))
+      throw new HttpError(400,"Invalid search count.");
+    await env.DB.prepare(`INSERT INTO search_counts VALUES(unixepoch()/86400,?,1,?)
+      ON CONFLICT(day,language) DO UPDATE SET searches=searches+1,empty=empty+excluded.empty`)
+      .bind(data.language,Number(data.empty)).run();
+    return Response.json({ok:true});
+  }
   if (url.pathname === "/compatibility" && request.method === "GET") return compatibilityIndex(env);
   if (url.pathname === "/shared" && request.method === "POST") return sharedCollection(env,await body(request));
   if (url.pathname === "/collections" && request.method === "GET") return collectionList(env);
@@ -603,6 +616,7 @@ export default {
     await env.DB.prepare("DELETE FROM site_sessions WHERE expires <= unixepoch()").run();
     await env.DB.prepare("DELETE FROM owner_sessions WHERE expires <= unixepoch()").run();
     await env.DB.prepare("DELETE FROM account_sessions WHERE expires <= unixepoch()").run();
+    await env.DB.prepare("DELETE FROM search_counts WHERE day <= unixepoch()/86400-30").run();
     const config = steamConfig(env);
     const [steam, metrics] = await Promise.allSettled([config && syncSteam(env.DB, config), captureMetrics(env,true)]);
     if (metrics.status === "rejected") throw metrics.reason;

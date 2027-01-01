@@ -87,6 +87,12 @@ export function maintenance({ api, run, message }) {
     if (data.closed != null) summary.push(data.opened+" new",data.reopened+" reopened",data.closed+" closed");
     if (data.start) summary.push(count(data.checks,"listing")+" verified");
     body.append(element("p",summary.join(" · ") || "Issue history unavailable."));
+    const counts = Object.entries(data.searches || {}).sort((a,b)=>b[1].searches-a[1].searches);
+    if (counts.length) {
+      const totals = counts.reduce((sum,[,row])=>[sum[0]+row.searches,sum[1]+row.empty],[0,0]);
+      body.append(element("p",totals[0]+" opt-in catalogue searches in "+data.days+" days · "+totals[1]+" without results"));
+      body.append(element("p",counts.map(([lang,row])=>lang.toUpperCase()+" "+row.searches+" ("+row.empty+" empty)").join(" · ")));
+    }
     if (data.synced && data.at-data.synced > 10800) body.append(element("p","Issue data was over three hours old at capture."));
     if (!data.start) body.append(element("p","Daily tracking has started. Comparisons appear after the next snapshot."));
     else body.append(element("p","Issue counts compare the two snapshots. Changes between them may not appear. Player report changes compare matching versions and builds only."));
