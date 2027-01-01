@@ -378,7 +378,8 @@ static void AddWidget(BYTE* viewport, BYTE* widget, bool borders, int z)
     if (Is(widget, L"WBP_FullscreenVideo_C")) { movie = marker; }
     if (Is(widget, L"WBP_IntroCinematicPlayer_C")) { intro = marker; }
     if (Is(widget, L"WBP_LoadingScreen_C")) { loading = marker; }
-    if (Is(widget, L"WBP_PromptBar_PhotoMode_C")) { photo = marker; }
+    // The photo pawn adds this root to the viewport. Its prompt bar is a child.
+    if (Is(widget, L"UI_PM_Root_C")) { photo = marker; }
     // These panels have full-size backgrounds and a fixed-width centre column.
     bool panel = Is(widget, L"WBP_LoadMenu_C") || Is(widget, L"WBP_ManualSave_C") ||
         Is(widget, L"WBP_ChooseDifficulty_C") || Is(widget, L"WBP_MochiMessageBox_C");
@@ -464,7 +465,8 @@ static void Camera(BYTE* view, BYTE* data, const RECT& full, bool resized)
         scene = pc[0x6cc] || *reinterpret_cast<int*>(pc + 0x6d8) > 0 ||
             (scene && (!pawn || Link(manager, 0xea0) != pawn));
     }
-    bool play = false, blocked = Attached(movie) || Attached(intro) || Attached(loading) || Attached(photo);
+    const bool photoMode = Attached(photo);
+    bool play = false, blocked = Attached(movie) || Attached(intro) || Attached(loading);
     for (const Widget& widget : tracked)
     {
         if (!Attached(widget)) { continue; }
@@ -480,7 +482,36 @@ static void Camera(BYTE* view, BYTE* data, const RECT& full, bool resized)
     const int w = rect.right - rect.left, h = rect.bottom - rect.top;
     const bool constrained = (view[0x30] & 1) != 0;
     const char* mode = "native";
-    if (!blocked && scene && constrained && w > 0 && h > 0 &&
+    static float photoZoom, photoScale;
+    static bool resizingPhoto;
+    if (!photoMode || blocked || constrained)
+    {
+        photoZoom = photoScale = 0;
+        resizingPhoto = false;
+    }
+    if (photoMode)
+    {
+        // The photo pawn keeps horizontal FOV fixed. Use its current zoom at
+        // 16:9 as the vertical reference, even when gameplay FOV is customised.
+        mode = "photo";
+        if (!blocked && !constrained && w == width && h == height && h > 0 &&
+            fabsf(y / x - float(w) / h) <= 2.0f / h)
+        {
+            // During a resize Kena can reuse the old vertical scale for several
+            // projections. Keep the previous zoom until the camera catches up.
+            resizingPhoto = (resized || resizingPhoto) && photoZoom > 0 &&
+                fabsf(y - photoScale) < 0.00001f && fabsf(x - photoZoom) > 0.00001f;
+            if (!resizingPhoto) { photoZoom = x; }
+            photoScale = y;
+            if (w * 9 > h * 16 || resizingPhoto)
+            {
+                y = photoZoom * min(float(w) / h, 16.0f / 9.0f);
+                x = y * h / w;
+                mode = resizingPhoto ? "photo resize" : "photo expanded";
+            }
+        }
+    }
+    else if (!blocked && scene && constrained && w > 0 && h > 0 &&
         w < width && h == height && rect.top == full.top &&
         abs((rect.left - full.left) - (full.right - rect.right)) <= 1 &&
         fabsf(y / x - float(w) / h) <= 2.0f / h)
