@@ -270,6 +270,14 @@ test("compatibility is per account, listing, version and build, with private not
   github.id = 10510767;
   const owner = bearer(await account("/login", {}, grant));
   assert.equal((await account(path, owner)).mine, undefined);
+  await account("/manage/trends",first,undefined,403);
+  const digest = await account("/manage/trends",owner);
+  assert.equal(digest.length,2);
+  assert.equal(digest[0].pages.find(item=>item.page==="mod:game/1").reports,1);
+  assert.equal(digest[0].start,undefined);
+  assert.doesNotMatch(JSON.stringify(digest),/private text|note|voter/);
+  await account("/manage/trends",owner);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM daily_metrics").first("n"),1);
   assert.equal((await account("/manage/feedback/mod:game/1",owner))[0].note, data.note);
   await account(path, owner, {...data,status:"working"});
   assert.deepEqual((await call(path)).totals,{partial:1,working:1});
@@ -279,6 +287,11 @@ test("compatibility is per account, listing, version and build, with private not
   await call("/account/compatibility/mod:game/1",{headers:{origin:"https://reader.example"}},403);
   await account(path,first,{...data,status:"broken"});
   assert.deepEqual((await call(path)).totals,{broken:1,working:1});
+  const brokenCount = async () => (await account("/manage/maintenance",owner))
+    .find(row=>row.page==="mod:game/1").feedback.find(item=>item.status==="broken").recent;
+  assert.equal(await brokenCount(),1);
+  await db.prepare("UPDATE compatibility SET updated=unixepoch()-604801 WHERE status='broken'").run();
+  assert.equal(await brokenCount(),0);
   await account(path,first,{...data,status:"remove"});
   assert.deepEqual(await account("/manage/feedback/mod:game/1",owner),[]);
   await db.prepare("UPDATE compatibility SET build='1'").run();

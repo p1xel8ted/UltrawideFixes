@@ -64,6 +64,18 @@
         <div id="roadmap-list"></div>
       </section>
       <div id="maintenance" hidden>
+        <div id="breakage" aria-live="polite"></div>
+        <details id="digest">
+          <summary>Weekly maintenance digest</summary>
+          <div class="tools">
+            <select id="digest-period" aria-label="Comparison period">
+              <option value="0">7 days</option>
+              <option value="1">30 days</option>
+            </select>
+            <span id="digest-dates"></span>
+          </div>
+          <div id="digest-body" aria-live="polite"></div>
+        </details>
         <p id="criteria">Review first includes scores of 24 or more, or at least 90 days and four update posts or observed builds since release or verification.</p>
         <div id="queues"></div>
         <div class="tools">

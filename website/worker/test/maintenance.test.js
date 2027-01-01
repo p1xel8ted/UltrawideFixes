@@ -1,9 +1,31 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {report} from "../src/maintenance.js";
+import {report, snapshotMetrics, compareMetrics} from "../src/maintenance.js";
 
 const now = 1800000000;
 const day = 86400;
+
+test("digest excludes private details and distinguishes closures from disappearing reports", () => {
+  const rows = [{page:"x",downloads:100,current:{version:"1",build:"22"},
+    feedback:[{current:true,status:"broken",total:4,note:"secret"}]}];
+  const issues = {checked:now,items:JSON.stringify([
+    {id:"a",state:"closed",status:"new",title:"private"},
+    {id:"b",status:"investigating"}, {id:"c",state:"open"}
+  ])};
+  const latest = snapshotMetrics(rows,issues,now);
+  assert.doesNotMatch(JSON.stringify(latest),/private|secret/);
+  assert.equal(compareMetrics(latest).closed,undefined);
+  const old = {at:now-day,states:{a:true,b:false,missing:true},
+    pages:{x:{downloads:75,version:"1",build:"22",partial:1,broken:1,working:0}}};
+  const result = compareMetrics(latest,old);
+  assert.deepEqual([result.open,result.opened,result.reopened,result.closed],[2,1,1,1]);
+  assert.equal(result.pages[0].delta,2);
+  assert.equal(result.pages[0].downloads,25);
+  old.pages.x.downloads=200;
+  old.pages.x.build="23";
+  assert.equal(compareMetrics(latest,old).pages[0].delta,undefined);
+  assert.equal(compareMetrics(latest,old).pages[0].downloads,undefined);
+});
 
 test("impact follows chains once, prefers direct edges and stops at cycles", () => {
   const nodes = {pack:["tail"], bridge:["pack"], second:["pack","bridge"], tail:["bridge","bridge","missing"]};

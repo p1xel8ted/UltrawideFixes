@@ -3,6 +3,78 @@ import { dependencyPaths } from "./dependencies.js";
 
 const day = 86400;
 
+export function snapshotMetrics(rows, issues, at) {
+  const pages = Object.create(null);
+  for (const row of rows) {
+    const totals = {working:0, partial:0, broken:0};
+    for (const entry of row.feedback || []) {
+      if (entry.current && Object.hasOwn(totals,entry.status)) totals[entry.status] += entry.total;
+    }
+    pages[row.page] = {downloads:row.downloads, approximate:row.approximate, ...totals,
+      version:row.current?.version, build:row.current?.build, checked:row.verified?.checked};
+  }
+  const active = ["new","investigating","needs_more_info","known_issue"];
+  const states = issues && Object.fromEntries(JSON.parse(issues.items).map(item =>
+    [item.id, item.state ? item.state === "open" : active.includes(item.status)]));
+  return {at, pages, states, synced:issues?.checked};
+}
+
+export async function captureMetrics(env, refresh = false) {
+  const at = Math.floor(Date.now()/1000), date = Math.floor(at/day);
+  if (!refresh && await env.DB.prepare("SELECT day FROM daily_metrics WHERE day=?").bind(date).first()) return;
+  const [response, issues] = await Promise.all([maintenance(env,"GET"),
+    env.DB.prepare("SELECT checked,items FROM issue_inbox WHERE id=1").first()]);
+  const snapshot = snapshotMetrics(await response.json(),issues,at);
+  if (!Object.keys(snapshot.pages).length) throw new AccountError(502,"Empty catalogue.");
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR REPLACE INTO daily_metrics(day,snapshot) VALUES(?,?)").bind(date,JSON.stringify(snapshot)),
+    env.DB.prepare("DELETE FROM daily_metrics WHERE day < ?").bind(date-92),
+  ]);
+}
+
+export function compareMetrics(now, before) {
+  const result = {at:now.at, start:before?.at, synced:now.synced, pages:[], checks:0};
+  if (now.states) {
+    result.open = Object.values(now.states).filter(Boolean).length;
+    if (before?.states) {
+      result.opened = result.reopened = result.closed = 0;
+      for (const [id,open] of Object.entries(now.states)) {
+        const previous = before.states[id];
+        if (open && previous === undefined) result.opened++;
+        if (open && previous === false) result.reopened++;
+        if (!open && previous === true) result.closed++;
+      }
+    }
+  }
+  for (const [page,item] of Object.entries(now.pages)) {
+    const old = before?.pages[page];
+    const comparable = old && item.version === old.version && item.build === old.build;
+    if (before && item.checked > before.at && item.checked <= now.at) result.checks++;
+    const downloads = Number.isFinite(item.downloads) && Number.isFinite(old?.downloads) &&
+      item.downloads >= old.downloads ? item.downloads-old.downloads : undefined;
+    const reports = item.partial + item.broken;
+    result.pages.push({page,downloads,approximate:item.approximate || old?.approximate,
+      reports, working:item.working, delta:comparable ? reports-old.partial-old.broken : undefined,
+      positive:comparable ? item.working-old.working : undefined});
+  }
+  return result;
+}
+
+export async function trends(env) {
+  await captureMetrics(env);
+  const date = Math.floor(Date.now()/1000/day);
+  const {results} = await env.DB.prepare(`SELECT day,snapshot FROM daily_metrics WHERE day IN
+    (?,(SELECT max(day) FROM daily_metrics WHERE day<=?),
+       (SELECT max(day) FROM daily_metrics WHERE day<=?),
+       (SELECT min(day) FROM daily_metrics)) ORDER BY day DESC`).bind(date,date-7,date-30).all();
+  const history = results.map(row => ({day:row.day, ...JSON.parse(row.snapshot)}));
+  const [latest] = history;
+  return Response.json([7,30].map(days => {
+    const start = history.find(row => row.day <= latest.day-days) || history.at(-1);
+    return compareMetrics(latest,start === latest ? undefined : start);
+  }));
+}
+
 async function read(env, name) {
   const url = new URL("/UltrawideFixes/" + name + ".json", env.SITE_ORIGIN);
   const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10000) });
@@ -255,8 +327,11 @@ export async function maintenance(env, method) {
   const [registry, history, downloads, feedback, checks] = await Promise.all([
     read(env, "project-registry"), read(env, "steam-history").catch(() => ({})),
     read(env, "download-counts").catch(() => ({})),
-    env.DB.prepare(`SELECT page,version,build,status,count(*) AS total,max(updated) AS updated FROM compatibility
-      GROUP BY page,version,build,status`).all(),
+    env.DB.prepare(`SELECT c.page,c.version,c.build,c.status,count(*) AS total,max(c.updated) AS updated,
+      sum(c.updated >= unixepoch()-604800 AND c.updated > coalesce(m.checked,0)) AS recent
+      FROM compatibility c LEFT JOIN maintenance_checks m ON m.page=c.page
+        AND m.version=c.version AND m.build=c.build
+      GROUP BY c.page,c.version,c.build,c.status`).all(),
     env.DB.prepare("SELECT * FROM maintenance_checks").all(),
   ]);
   if (registry.schemaVersion !== 1) throw new AccountError(502, "Invalid project registry.");

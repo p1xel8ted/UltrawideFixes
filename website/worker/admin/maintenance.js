@@ -57,6 +57,81 @@ export function maintenance({ api, run, message }) {
   const criteria = $("criteria").textContent;
   const sort = $("priority-sort");
   let coverage = "";
+  let periods, revision = 0;
+  const digest = $("digest"), period = $("digest-period");
+  function renderAlerts() {
+    const alerts = $("breakage");
+    alerts.replaceChildren();
+    for (const row of rows) {
+      const broken = feedback(row).find(item => item.status === "broken");
+      if (!(broken?.recent >= 2) || row.queue === "Inactive") continue;
+      if (!alerts.childElementCount) alerts.append(element("strong","Possible breakage · last 7 days"));
+      const link = element("button",title(row)+" · "+row.source+" · "+broken.recent+" players reported this build broken");
+      link.onclick = () => inspect(row);
+      alerts.append(link);
+    }
+  }
+  function renderDigest() {
+    const data = periods?.[period.value];
+    const body = $("digest-body");
+    body.replaceChildren();
+    $("digest-dates").textContent = "";
+    if (!data) {
+      body.textContent = "Daily snapshots are unavailable.";
+      return;
+    }
+    const stamp = time => new Date(time*1000).toISOString().slice(0,10);
+    $("digest-dates").textContent = (data.start ? stamp(data.start)+" → " : "Baseline · ") + stamp(data.at)+" UTC";
+    const summary = [];
+    if (data.open != null) summary.push(data.open+" open");
+    if (data.closed != null) summary.push(data.opened+" new",data.reopened+" reopened",data.closed+" closed");
+    if (data.start) summary.push(count(data.checks,"listing")+" verified");
+    body.append(element("p",summary.join(" · ") || "Issue history unavailable."));
+    if (data.synced && data.at-data.synced > 10800) body.append(element("p","Issue data was over three hours old at capture."));
+    if (!data.start) body.append(element("p","Daily tracking has started. Comparisons appear after the next snapshot."));
+    else body.append(element("p","Issue counts compare the two snapshots. Changes between them may not appear. Player report changes compare matching versions and builds only."));
+    const indexed = new Map(rows.map(row => [row.page,row]));
+    const change = n => n == null ? "—" : (n>0 ? "+" : "") + n.toLocaleString();
+    const items = data.pages.filter(item => indexed.has(item.page));
+    const list = element("div","","digest-list");
+    const labels = ["Downloads Δ","Working Δ","Problems Δ","Problems now"];
+    const add = (name,values) => {
+      const row = element("div","","digest-row");
+      row.append(name,...values.map((v,i)=>{
+        const cell = element("span",v);
+        if (list.childElementCount) cell.prepend(element("small",labels[i]+" "));
+        return cell;
+      }));
+      list.append(row);
+    };
+    add(element("strong","Listing"),labels);
+    const visible = items.filter(r => r.downloads || r.positive || r.delta || r.reports)
+      .sort((a,b) => (b.delta||0)-(a.delta||0) || b.reports-a.reports || (b.downloads||0)-(a.downloads||0));
+    for (const entry of visible) {
+      const row = indexed.get(entry.page);
+      const button = element("button",title(row)+" · "+row.source);
+      button.onclick = () => inspect(row);
+      add(button,[(entry.approximate && entry.downloads != null ? "≈" : "") + change(entry.downloads),
+        change(entry.positive),change(entry.delta),String(entry.reports)]);
+    }
+    if (visible.length) {
+      body.append(list,element("p","Problems include partial and broken reports. A dash means no comparable data. Download totals that fell are excluded."));
+    } else if (data.start) body.append(element("p","No changes or current problems to show."));
+  }
+  async function loadDigest() {
+    const id = ++revision;
+    $("digest-body").textContent = "Loading trends…";
+    const data = await api("/trends").catch(error => {
+      if ([401,403].includes(error.status)) throw error;
+      return null;
+    });
+    if (id !== revision) return;
+    periods = data;
+    renderDigest();
+    message("");
+  }
+  digest.ontoggle = () => { if (digest.open && !periods) run(loadDigest); };
+  period.onchange = renderDigest;
 
   function render() {
     const unified = queue === "Issues";
@@ -282,11 +357,20 @@ export function maintenance({ api, run, message }) {
     if (!rows.some(row => row.downloads != null)) coverage += " · Download counts unavailable";
     for (const row of rows) Object.assign(row,priority(row,reports));
     rows.sort(comparePriority);
+    renderAlerts();
+    periods = null;
+    if (digest.open) await loadDigest();
     render();
     message("");
   }
 
   function clear() {
+    revision++;
+    periods = null;
+    digest.open = false;
+    $("breakage").replaceChildren();
+    $("digest-body").replaceChildren();
+    $("digest-dates").textContent = "";
     inbox.clear();
     review.close();
     rows = [];

@@ -1,5 +1,6 @@
 import { AccountError, accountData, authenticate, changeGame, hash, signIn, siteSession, validPage, isOwner } from "./account.js";
-import { maintenance, verifyListing, compatibility, compatibilityIndex, updateFeed, followHub, hubPages } from "./maintenance.js";
+import { maintenance, verifyListing, compatibility, compatibilityIndex, updateFeed, followHub, hubPages,
+  captureMetrics, trends } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { collectionList, changeCollection, reviewCollection, sharedCollection } from "./collections.js";
@@ -349,6 +350,7 @@ async function moderate(request, env, url, owner = false) {
   if (url.pathname === "/admin/maintenance/verify" && request.method === "POST") {
     return verifyListing(env, await body(request));
   }
+  if (url.pathname === "/admin/trends" && request.method === "GET") return trends(env);
   if (url.pathname === "/admin/maintenance") {
     return maintenance(env, request.method);
   }
@@ -602,7 +604,9 @@ export default {
     await env.DB.prepare("DELETE FROM owner_sessions WHERE expires <= unixepoch()").run();
     await env.DB.prepare("DELETE FROM account_sessions WHERE expires <= unixepoch()").run();
     const config = steamConfig(env);
-    if (!config || !await syncSteam(env.DB, config)) throw new Error("Steam library sync failed.");
+    const [steam, metrics] = await Promise.allSettled([config && syncSteam(env.DB, config), captureMetrics(env,true)]);
+    if (metrics.status === "rejected") throw metrics.reason;
+    if (steam.status === "rejected" || !steam.value) throw new Error("Steam library sync failed.");
   },
 
   async fetch(request, env, ctx) {
