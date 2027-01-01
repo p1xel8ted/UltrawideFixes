@@ -176,6 +176,7 @@
               <i data-i="sort"></i>
               <select id="order" aria-label="Sort games">
                 <option value="popular">Most popular</option>
+                <option value="reactions">Most reactions</option>
                 <option value="newest">Recently updated</option>
                 <option value="name">Name (A–Z)</option>
               </select>
@@ -293,6 +294,7 @@
             </select>
           </label>
         </div>
+        <div id="requestMatches" aria-live="polite" hidden></div>
         <label id="customField" hidden>Custom resolution
           <input id="customResolution" disabled required pattern=".*\S.*" maxlength="64" placeholder="Width × height" />
         </label>

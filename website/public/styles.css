@@ -963,6 +963,14 @@ body:has(dialog[open]) {
   color: var(--sky);
   border-color: var(--sky);
 }
+#requestMatches {
+  border-left: 2px solid var(--sky);
+  padding-left: 14px;
+  overflow-wrap: anywhere;
+}
+#requestMatches strong, #requestMatches a { display:block; padding:4px 0 }
+#requestMatches a { color:var(--sky) }
+#requestMatches a:hover { text-decoration:underline }
 #proposal {
   scroll-padding-top: 76px;
 }

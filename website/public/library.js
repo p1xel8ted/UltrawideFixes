@@ -89,6 +89,7 @@ function card(game) {
 const cards = new Map(games.map((game) => [game, card(game)]));
 
 const orderBy = {
+  reactions: (a,b) => reactionScore(b)-reactionScore(a),
   name: (a, b) => a.name.localeCompare(b.name, "en", { numeric: true }),
   popular: (a, b) => Number(!!a.retired) - Number(!!b.retired) || b.downloads - a.downloads,
   newest: (a, b) => b.updated.localeCompare(a.updated),
@@ -180,7 +181,7 @@ function draw() {
       (!onlySaved || saved.has(game)) &&
       (!term || normalize(game.name).includes(term) || normalize(game.tag).includes(term)),
   );
-  const compare = orderBy[$("order").value];
+  const compare = orderBy[$("order").value] || orderBy.popular;
   matches.sort((a, b) => compare(a, b) || orderBy.name(a, b));
   $("total").textContent = saved.size || "";
   $("clear").hidden = !query.value;
@@ -248,14 +249,15 @@ function mode() {
   detail.hidden = true;
   notes.replaceChildren();
   document.title = homeTitle;
-  view = location.hash === "#requests" ? "requests" : location.hash === "#saved" ? "saved" : "all";
+  const requestRoute = /^#requests(?:\/(.*))?$/.exec(location.hash);
+  view = requestRoute ? "requests" : location.hash === "#saved" ? "saved" : "all";
   for (const id of ["all", "saved", "requests"]) pressed($(id), view === id);
   query.placeholder = view === "requests" ? "Search requested games" : "Search for a game";
   query.setAttribute("aria-label", query.placeholder);
   if (!restore) {
     const prefs = viewSettings(view);
-    query.value = prefs.query || "";
-    $("order").value = prefs.sort || "popular";
+    query.value = requestRoute?.[1] ? decodeSection(requestRoute[1]) : prefs.query || "";
+    $("order").value = Object.hasOwn(orderBy,prefs.sort) ? prefs.sort : "popular";
     catalog.classList.toggle("rows", prefs.layout === "list");
     pressed($("list"),prefs.layout === "list");
     pressed($("grid"),prefs.layout !== "list");
@@ -270,7 +272,12 @@ function mode() {
   }
 }
 
+document.addEventListener("reaction-counts", () => {
+  if ($("order").value === "reactions") draw();
+});
 function rememberFilters() {
+  if (view === "requests" && location.hash.startsWith("#requests/"))
+    history.replaceState(null, "", "#requests");
   rememberView(view,query.value,$("order").value,catalog.classList.contains("rows") ? "list" : "grid");
 }
 query.oninput = () => { rememberFilters(); draw(); };

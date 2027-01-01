@@ -31,6 +31,13 @@ function cardReactions(article, github = {}, local = {}) {
 let requestedCardCounts = false;
 let cardCounts = {};
 const refreshedCards = new Set();
+const reactionTotals = new WeakMap();
+function reactionScore(game) {
+  return reactionTotals.get(game) ?? totalReactions(game.reactions, cardCounts[game.page]);
+}
+function totalReactions(github = {}, local = {}) {
+  return Object.keys(emoji).reduce((sum,k) => sum+(github[k] || 0)+(local[k] || 0),0);
+}
 
 async function loadCardReactions(cards) {
   const api = $("accountButton").dataset.api;
@@ -48,6 +55,7 @@ async function loadCardReactions(cards) {
         cardReactions(article, game.reactions, counts[game.page]);
       }
     }
+    document.dispatchEvent(new Event("reaction-counts"));
   } catch {
     // Keep the catalog usable with just the counts from the build.
   }
@@ -190,6 +198,7 @@ async function showReactions(game, github = {}, article) {
     return button;
   });
   function update(totals) {
+    reactionTotals.set(game, totalReactions(github, totals));
     if (article) {
       refreshedCards.add(game);
       cardReactions(article, github, totals);

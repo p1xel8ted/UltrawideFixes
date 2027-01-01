@@ -11,6 +11,7 @@ const date = new Intl.DateTimeFormat(window.siteLocale === "en" ? "en-GB" : wind
 const normalize = (text) => text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const key = (mod) => mod.domain + "/" + mod.id;
 const compare = {
+  reactions: (a,b) => reactionScore(b)-reactionScore(a) || compare.name(a,b),
   downloads: (a, b) => b.downloads - a.downloads,
   endorsements: (a, b) => b.endorsements - a.endorsements,
   updated: (a, b) => Date.parse(b.updated) - Date.parse(a.updated),
@@ -246,6 +247,9 @@ function browse(listings) {
     }));
     if (matches.length) loadCardReactions(cards);
   }
+  document.addEventListener("reaction-counts", () => {
+    if (order.value === "reactions") draw();
+  });
   redrawSaved = (mod) => {
     if (!onlySaved) return;
     const article = cards.get(mod);

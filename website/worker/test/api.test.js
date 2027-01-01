@@ -1291,11 +1291,12 @@ test("library imports, filters, recent views and reactions stay scoped to the ac
   await library({action:"import",pages:["LiveALive",page,page]});
   await library({action:"import",pages:[page]});
   await library({action:"collection",ref:"starter:sunhaven",active:true});
-  await library({action:"view",section:"mods",query:"Keeper",game:"graveyardkeeper",sort:"name",layout:"list"});
+  await library({action:"view",section:"mods",query:"Keeper",game:"graveyardkeeper",sort:"reactions",layout:"list"});
   await library({action:"recent",page});
   await library({action:"recent",page});
   const profile=(await account("",auth)).account;
   assert.equal(profile.views.mods.query,"Keeper");
+  assert.equal(profile.views.mods.sort,"reactions");
   assert.equal(profile.saved.length,2);
   assert.deepEqual(profile.collections,["starter:sunhaven"]);
   await account("/reactions/"+page,auth,{reaction:"heart",active:true});

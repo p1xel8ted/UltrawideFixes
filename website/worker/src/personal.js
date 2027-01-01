@@ -30,7 +30,7 @@ export async function changeLibrary(env,voter,data,checkPage) {
     case "view": {
       const {section,query,sort,layout,game} = data;
       if (!["all","saved","requests","mods","savedMods","library"].includes(section) ||
-          !["popular","newest","name","downloads","updated","endorsements","recent"].includes(sort) ||
+          !["popular","newest","name","downloads","updated","endorsements","recent","reactions"].includes(sort) ||
           !["list","grid"].includes(layout) || typeof query!=="string" || query.length>180 ||
           typeof game!=="string" || !/^[a-z0-9_-]{0,80}$/.test(game)) invalid();
       await db.prepare("INSERT OR REPLACE INTO library_views(voter,section,settings) VALUES(?,?,?)")

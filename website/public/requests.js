@@ -139,11 +139,44 @@ export async function connect(games, normalize, all, redraw) {
   resolution.onchange = updateResolution;
   $("issues").onchange = details.oninput = () => details.setCustomValidity("");
   const submit = $("sendRequest");
+  const matches = $("requestMatches");
+  const store = form.elements.namedItem("store");
+  function suggest() {
+    const term = normalize(name.value);
+    const app = /^https:\/\/store\.steampowered\.com\/app\/(\d+)(?:[/?#]|$)/i.exec(store.value.trim())?.[1];
+    matches.replaceChildren();
+    function group(label, items, href) {
+      if (!items.length) return;
+      const heading = document.createElement("strong");
+      heading.textContent = label;
+      matches.append(heading);
+      for (const item of items.slice(0,4)) {
+        const link = document.createElement("a");
+        link.href = new URL(href(item),location.href).href;
+        link.target = "_self";
+        link.textContent = item.name;
+        link.onclick = event => {
+          if (!event.ctrlKey && !event.metaKey && !event.shiftKey) proposal.close();
+        };
+        matches.append(link);
+      }
+    }
+    const rank = item => app && item.hub === app ? 0 :
+      term && [item.name,item.tag || ""].some(s => normalize(s) === term) ? 1 :
+      term.length >= 3 && normalize(item.name).includes(term) ? 2 : 3;
+    const closest = items => items.filter(item => rank(item)<3).sort((a,b)=>rank(a)-rank(b));
+    group("Ultrawide fixes",closest(games), g => "#game/"+g.page);
+    group("Matching requests",closest(all() || []), r => "#requests/"+encodeURIComponent(r.name));
+    matches.hidden = !matches.childElementCount;
+  }
+  name.addEventListener("input",suggest);
+  store.addEventListener("input",suggest);
   function open(url, title) {
     form.reset();
     updateResolution();
     details.setCustomValidity("");
     name.value = title.slice(0, name.maxLength);
+    suggest();
     $("githubFallback").href = url;
     $("githubFallback").hidden = true;
     $("submitted").hidden = true;
