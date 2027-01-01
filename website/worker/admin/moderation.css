@@ -196,6 +196,7 @@ dialog::backdrop { background: #05080ed9; }
 #review-release, #evidence small { color:var(--muted); }
 #evidence p { overflow-wrap:anywhere; white-space:pre-wrap; }
 #evidence a { display:block; margin:8px 0; }
+#evidence a small { display:block; margin-top:2px; overflow-wrap:anywhere; }
 #evidence h3 { font-size:16px; margin:20px 0 6px; }
 #dismiss { display:block; margin:24px 0 0 auto; }
 @media(max-width:780px){

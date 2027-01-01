@@ -477,7 +477,16 @@ function show(mod, mods) {
     renderInstallPlan(panel,plan,{},mod);
     panel.hidden = false;
   }
-  const dependants = mods.filter(m => m.domain === mod.domain && m.requirements.some(r => r[2] === mod.id));
+  const sameGame = new Map(mods.filter(m => m.domain === mod.domain).map(m => [m.id,m]));
+  const used = new Map();
+  for (const m of sameGame.values()) for (const [, ,id] of m.requirements) {
+    if (!sameGame.has(id)) continue;
+    if (!used.has(id)) used.set(id,[]);
+    used.get(id).push(m.id);
+  }
+  const dependants = dependencyPaths(used,mod.id).map(path => ({
+    ...sameGame.get(path.at(-1)), via:path.slice(1,-1).map(id => sameGame.get(id).name)
+  }));
   if (dependants.length && $("requiredBy")) {
     const panel = $("requiredBy");
     panel.querySelector("summary").textContent = "Required by " + dependants.length +
@@ -486,6 +495,7 @@ function show(mod, mods) {
       const link = document.createElement("a");
       link.href = pageURL({ mod: key(other) });
       link.textContent = other.name;
+      if (other.via.length) link.append(" ← " + other.via.reverse().join(" ← "));
       panel.querySelector("div").append(link);
     }
     panel.hidden = false;

@@ -126,7 +126,7 @@ export function maintenance({ api, run, message }) {
       const age = element("span", row.age === null ? "No date" : count(row.age, "day") + " ago", "impact");
       if (row.verified) age.textContent = "Verified " + date(row.verified.checked);
       if (row.downloads != null) age.append(element("small", downloads(row)));
-      if (row.usedBy.length) age.append(element("small", "Required by " + row.usedBy.length));
+      if (row.usedBy.length) age.append(element("small", "Required by " + count(row.impact ?? row.usedBy.length,"project")));
       const rank = element("span",row.queue,row.queue);
       if (row.queue !== "Inactive") {
         const score = element("strong",String(row.score),"priorityScore");
@@ -253,7 +253,16 @@ export function maintenance({ api, run, message }) {
     for (const [label, items] of [[row.verified ? "Dependencies updated since verification" : "Dependencies updated since release", row.changed], ["Required by", row.usedBy]]) {
       if (!items.length) continue;
       body.append(element("h3", label + " (" + items.length + ")"));
-      for (const item of items) body.append(link(item.name, rows.find(other => other.page === item.page).url));
+      for (const item of items) {
+        const other = rows.find(candidate => candidate.page === item.page);
+        if (!other) continue;
+        const path = item.via?.length ? "via " + item.via.join(" → ") : "Direct";
+        const signals = [path, other.queue, other.open?.length && count(other.open.length,"open issue"),
+          issues(other) && count(issues(other),"player report")].filter(Boolean);
+        const entry = link(item.name,other.url);
+        entry.append(element("small",signals.join(" · ")));
+        body.append(entry);
+      }
     }
     review.showModal();
     review.scrollTop = 0;

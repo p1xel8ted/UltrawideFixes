@@ -1,4 +1,5 @@
 import { AccountError } from "./account.js";
+import { dependencyPaths } from "./dependencies.js";
 
 const day = 86400;
 
@@ -177,13 +178,20 @@ export async function verifyListing(env, data) {
 
 export function report({ projects, pages }, history, now, checks = new Map()) {
   const used = new Map();
+  const requires = new Map();
   for (const [key, page] of Object.entries(pages)) {
+    requires.set(key, []);
     for (const req of page.requirements || []) {
-      if (!req.page) continue;
+      if (!req.page || !Object.hasOwn(pages,req.page)) continue;
       if (!used.has(req.page)) used.set(req.page, []);
-      used.get(req.page).push({ name: page.name, page: key });
+      used.get(req.page).push(key);
+      requires.get(key).push(req.page);
     }
   }
+  const related = (edges,key) => dependencyPaths(edges,key).map(path => ({
+    page:path.at(-1), name:pages[path.at(-1)].name || path.at(-1),
+    via:path.slice(1,-1).map(id => pages[id].name || id)
+  }));
   const rows = [];
   for (const [id, project] of Object.entries(projects)) {
     for (const key of project.pages.length ? project.pages : [id]) {
@@ -200,7 +208,8 @@ export function report({ projects, pages }, history, now, checks = new Map()) {
       const builds = (feed.builds || []).filter(item => after(item) && String(item[1]) !== verified?.build);
       // A patch can have both a build and a post. Never add these counts together.
       const count = Math.max(posts.length, builds.length);
-      const changed = (page?.requirements || []).filter(req => req.page &&
+      const usedBy = related(used,key);
+      const changed = related(requires,key).filter(req =>
         Date.parse(pages[req.page]?.updated) / 1000 > baseline);
       const stale = !feed.newsAt || !feed.buildAt || now - Math.min(feed.newsAt, feed.buildAt) > 2 * day;
       const partial = stale || feed.cutoff > baseline || !project.steam || age === null;
@@ -213,7 +222,8 @@ export function report({ projects, pages }, history, now, checks = new Map()) {
         page: key, project: id, name: page?.name || project.name, game: project.game, kind: project.kind,
         source: page?.nexus ? "Nexus" : "GitHub", status: project.status, engine: project.engine,
         loader: project.loader, steam: project.steam, updated: page?.updated, release: page?.version || versions.join(" / "),
-        url: page?.url || "https://github.com/" + project.repository, usedBy: used.get(key) || [],
+        url: page?.url || "https://github.com/" + project.repository, usedBy,
+        impact: new Set(usedBy.map(item => pages[item.page].project || item.page)).size,
         current, verified, queue, age, posts: posts.length, builds: builds.length, latest: posts.slice(0, 5),
         build: builds[0], partial, changed, newsAt: feed.newsAt, buildAt: feed.buildAt,
       });

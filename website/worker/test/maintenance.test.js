@@ -4,6 +4,21 @@ import {report} from "../src/maintenance.js";
 
 const now = 1800000000;
 const day = 86400;
+
+test("impact follows chains once, prefers direct edges and stops at cycles", () => {
+  const nodes = {pack:["tail"], bridge:["pack"], second:["pack","bridge"], tail:["bridge","bridge","missing"]};
+  const projects = {}, pages = {};
+  for (const [id, deps] of Object.entries(nodes)) {
+    projects[id] = {name:id, pages:[id]};
+    pages[id] = {name:id,project:id,updated:date(id === "pack" ? 1 : 7),requirements:deps.map(page=>({page}))};
+  }
+  const rows = report({projects,pages},{},now);
+  assert.equal(rows[0].impact,3);
+  assert.deepEqual(rows[0].usedBy.map(item=>[item.page,item.via]),[
+    ["bridge",[]],["second",[]],["tail",["bridge"]]
+  ]);
+  assert.deepEqual(rows[3].changed,[{page:"pack",name:"pack",via:["bridge"]}]);
+});
 const date = n => new Date((now - n * day) * 1000).toISOString();
 const registry = {
   projects: {a: {name:"Game", steam:123, pages:["game","mod:g/1"]}, b:{name:"Pack", pages:["pack"]}},

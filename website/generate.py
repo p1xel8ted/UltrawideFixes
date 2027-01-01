@@ -445,6 +445,8 @@ def build_details(output, registry=None):
             code = (HERE / "community.js").read_text(encoding="utf-8") + "\n" + code
             code = "const starterPicks = " + json.dumps(starters) + ";\n" + code
             plan = (HERE / "install.js").read_text(encoding="utf-8")
+            paths = (HERE / "worker/src/dependencies.js").read_text(encoding="utf-8")
+            plan = paths.replace("export function dependencyPaths", "function dependencyPaths") + "\n" + plan
             code = (output / "checklist.js").read_text(encoding="utf-8") + "\n" + plan + "\n" + code
         write_changed(output / html, configure_requests(render_detail(page, kind)))
         targets = issue_targets(registry, kind == "mods") if registry else {}

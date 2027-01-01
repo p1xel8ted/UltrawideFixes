@@ -40,7 +40,8 @@ async function setup(t, discordStatus, bindings = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     name: "test-requests",
     modules: ["src/worker.js", "src/screenshots.js", "src/discord.js", "src/library.js",
-      "src/account.js", "src/github-reactions.js", "src/maintenance.js", "src/collections.js", "src/personal.js"]
+      "src/account.js", "src/github-reactions.js", "src/maintenance.js", "src/dependencies.js",
+      "src/collections.js", "src/personal.js"]
       .map(path => ({ type: "ESModule", path })),
     compatibilityDate: "2026-11-01",
     d1Databases: ["DB"],
