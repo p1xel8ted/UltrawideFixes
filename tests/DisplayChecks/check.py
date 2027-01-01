@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 TESTS = Path(__file__).resolve().parents[1]
-SUPPORTED = {"glow", "stockGlow", "fixedClient", "stockClient", "frames"}
+SUPPORTED = {"glow", "stockGlow", "fixedClient", "stockClient", "frames", "moviePicture"}
 PIXELS = runpy.run_path(str(TESTS / "DisplayChecks/pixels.py"))["compare"]
 GAMES = {
     "CrowCountry": ("menus", "CrowCountry", "Test-CrowCountry.ps1"),
@@ -57,6 +57,10 @@ def execute(plan, fix, shell, trial, out, *, frame_check=None):
 
     ps = [shell, "-NoProfile", "-NonInteractive", "-File"]
     video = ps + [TESTS / "VideoPlayback/Test-VideoPlayback.ps1", "-Game", project]
+    if plan.get("playback") == "picture":
+        video.append("-PictureOnly")
+    elif type(plan.get("playback", False)) is not bool:
+        raise ValueError("Use a boolean playback setting or 'picture' for a custom movie layout.")
     discovery = check("discovery", video + ["-Discover"])
     if results["discovery"]:
         raise ValueError(f"Cannot inspect {project} playback hooks. See {out / 'discovery.txt'}.")
@@ -71,13 +75,15 @@ def execute(plan, fix, shell, trial, out, *, frame_check=None):
         cases[case] = [sys.executable, "-I", "-B", TESTS / folder / "compare.py"]
     if info["applicable"]:
         # An unclassified hook must be exercised together with its owner evidence.
-        if info["status"] != "unclassified":
+        if info["status"] not in ("unclassified", "picture"):
             report = check("playback-callback", video)
             failures = [line for line in report.splitlines() if line.startswith("FAIL ")]
             isolated_height = len(failures) == 1 and failures[0].startswith("FAIL height ")
-        if info["status"] in ("ready", "unclassified"):
+        if info["status"] in ("ready", "unclassified", "picture"):
             cases["playback"] = video + ["-Evidence"]
-    if plan.get("playback") is True and "playback" not in cases:
+    if plan.get("playback") is True and info["status"] == "picture":
+        raise ValueError("Playback buffer check required. A picture alone cannot verify the sizing callback.")
+    if plan.get("playback") and "playback" not in cases:
         raise ValueError("Playback affected but unsupported. Add this project's hook and controls.")
     reuse = plan.get("reuse", {})
     if not isinstance(reuse, dict) or reuse.keys() - cases.keys():
@@ -103,7 +109,7 @@ def execute(plan, fix, shell, trial, out, *, frame_check=None):
     for case, command in cases.items():
         build = plan["build"]
         if case in reuse:
-            if case == "playback" and info["status"] != "ready":
+            if case == "playback" and info["status"] not in ("ready", "picture"):
                 raise ValueError("Cannot reuse observations for an unclassified playback owner.")
             record = reuse[case]
             if not all(isinstance(record[k], str) and record[k].strip() for k in ("reason", "evidence")):
@@ -118,7 +124,9 @@ def execute(plan, fix, shell, trial, out, *, frame_check=None):
             carried.append(case)
             print(f"{case} carried forward for review: {record['reason']} ({manifest})", flush=True)
         else:
-            details = {"sourceSha256": info["sourceSha256"]} if case == "playback" else {}
+            details = {}
+            if case == "playback":
+                details = dict(sourceSha256=info["sourceSha256"], picture=True, pictureOnly=info["status"] == "picture")
             _, manifest = trial(case, details)
         check(case, command + [manifest, "--build" if case != "playback" else "-Build", build])
         if case == "playback":
