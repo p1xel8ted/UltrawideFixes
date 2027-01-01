@@ -916,6 +916,12 @@ footer span {
   width: fit-content;
   margin-top: 16px;
 }
+#requestViews {
+  display:flex; flex-wrap:wrap; gap:6px 22px;
+  margin:0 0 18px; border-bottom:1px solid var(--edge);
+}
+#requestViews a { padding:10px 0; color:var(--muted); border-bottom:2px solid transparent; }
+#requestViews a:is(:hover,[aria-current]) { color:var(--sky); border-bottom-color:currentColor; }
 #requestMessage,
 #requestList small {
   color: var(--muted);
@@ -1839,7 +1845,9 @@ body:has(#detail:not([hidden])) :is(.hero, .library-layout) {
     right: 0;
   }
   .stage {
-    height: 292px;
+    height: auto;
+    min-height: 292px;
+    padding-top: 76px;
     align-items: end;
     padding-bottom: 20px;
   }

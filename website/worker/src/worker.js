@@ -1,5 +1,5 @@
 import { AccountError, accountData, authenticate, changeGame, hash, signIn, siteSession, validPage, isOwner } from "./account.js";
-import { maintenance, verifyListing, compatibility, updateFeed, followHub, hubPages } from "./maintenance.js";
+import { maintenance, verifyListing, compatibility, compatibilityIndex, updateFeed, followHub, hubPages } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { collectionList, changeCollection, reviewCollection, sharedCollection } from "./collections.js";
@@ -563,6 +563,7 @@ async function accountRoute(request, env, path) {
 }
 
 async function route(request, env, url, ctx) {
+  if (url.pathname === "/compatibility" && request.method === "GET") return compatibilityIndex(env);
   if (url.pathname === "/shared" && request.method === "POST") return sharedCollection(env,await body(request));
   if (url.pathname === "/collections" && request.method === "GET") return collectionList(env);
   if (url.pathname === "/discord/interactions" && request.method === "POST") {
@@ -608,7 +609,8 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
     const publicSite = !url.pathname.startsWith("/admin/") && origin === env.SITE_ORIGIN;
-    if (origin && origin !== url.origin && !publicSite) {
+    const publicIndex = url.pathname === "/compatibility" && ["GET","OPTIONS"].includes(request.method);
+    if (origin && origin !== url.origin && !publicSite && !publicIndex) {
       return Response.json({ error: "Origin not allowed." }, { status: 403 });
     }
     let response;
@@ -625,7 +627,11 @@ export default {
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set("Vary", "Origin");
-    if (publicSite) {
+    if (publicIndex) {
+      response.headers.set("Access-Control-Allow-Origin","*");
+      response.headers.set("Access-Control-Allow-Methods","GET, OPTIONS");
+      if (response.status === 200) response.headers.set("Cache-Control","public, max-age=60");
+    } else if (publicSite) {
       response.headers.set("Access-Control-Allow-Origin", origin);
       response.headers.set("Access-Control-Allow-Methods", url.pathname.startsWith("/account/manage/")
         ? "GET, POST, PATCH, DELETE, OPTIONS" : "GET, POST, OPTIONS");

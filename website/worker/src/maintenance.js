@@ -29,6 +29,24 @@ export async function catalog(env) {
   return snapshot;
 }
 
+// Public counts only. Older builds and private report details stay off the public feed.
+export async function compatibilityIndex(env) {
+  const {registry,history} = await catalog(env);
+  const pages = Object.create(null);
+  for (const [id,page] of Object.entries(registry.pages)) {
+    const project = registry.projects[page.project];
+    pages[id] = {...context(page,history[project.steam]), totals:{working:0,partial:0,broken:0}};
+  }
+  const rows = await env.DB.prepare(`SELECT page,version,build,status,count(*) AS total
+    FROM compatibility GROUP BY page,version,build,status`).all();
+  for (const row of rows.results) {
+    const page = pages[row.page];
+    if (page && page.version === row.version && page.build === row.build &&
+        Object.hasOwn(page.totals,row.status)) page.totals[row.status] = row.total;
+  }
+  return Response.json({schemaVersion:1,pages});
+}
+
 export async function compatibility(env, id, voter, data) {
   const { registry, history } = await catalog(env);
   if (!Object.hasOwn(registry.pages, id)) throw new AccountError(404, "Unknown listing.");

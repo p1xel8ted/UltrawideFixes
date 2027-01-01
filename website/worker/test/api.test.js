@@ -273,11 +273,16 @@ test("compatibility is per account, listing, version and build, with private not
   assert.equal((await account("/manage/feedback/mod:game/1",owner))[0].note, data.note);
   await account(path, owner, {...data,status:"working"});
   assert.deepEqual((await call(path)).totals,{partial:1,working:1});
+  const index = await call("/compatibility",{headers:{origin:"https://reader.example"}});
+  assert.deepEqual(index.pages["mod:game/1"],{version:"1.0",build:"765",totals:{working:1,partial:1,broken:0}});
+  assert.doesNotMatch(JSON.stringify(index),/private text|voter|note|login/);
+  await call("/account/compatibility/mod:game/1",{headers:{origin:"https://reader.example"}},403);
   await account(path,first,{...data,status:"broken"});
   assert.deepEqual((await call(path)).totals,{broken:1,working:1});
   await account(path,first,{...data,status:"remove"});
   assert.deepEqual(await account("/manage/feedback/mod:game/1",owner),[]);
   await db.prepare("UPDATE compatibility SET build='1'").run();
+  assert.deepEqual((await call("/compatibility")).pages["mod:game/1"].totals,{working:0,partial:0,broken:0});
   assert.deepEqual((await call(path)).totals,{});
   const row = (await account("/manage/maintenance",owner)).find(r => r.page==="mod:game/1");
   assert.equal(row.feedback[0].current,false);

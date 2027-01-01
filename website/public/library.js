@@ -148,13 +148,23 @@ function requestURL(term) {
 }
 
 function drawRequests(term, matches) {
+  const roadmap = location.hash === "#roadmap";
+  if (roadmap) {
+    matches = matches.filter(item => ["Planned","In progress"].includes(item.status));
+    matches.sort((a,b) => Number(b.status === "In progress") - Number(a.status === "In progress") || b.votes-a.votes);
+  }
+  for (const link of $("requestViews").children) {
+    if (link.hash === (roadmap ? "#roadmap" : "#requests")) link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+  $("requestList").setAttribute("aria-label",roadmap ? "Fix roadmap" : "Game requests by votes");
   const existing = term && games.find((game) => normalize(game.name) === term || normalize(game.tag) === term);
   const duplicate = matches.some((request) => normalize(request.name) === term);
-  $("heading").textContent = view === "requests" ? "Requested games" : "Matching requests";
+  $("heading").textContent = roadmap ? "Fix roadmap" : view === "requests" ? "Requested games" : "Matching requests";
   $("count").textContent = requests ? matches.length : "";
   $("requestPanel").hidden = false;
   $("requestGame").href = requestURL(term);
-  $("requestGame").hidden = !!existing || duplicate;
+  $("requestGame").hidden = roadmap || !!existing || duplicate;
   $("existingGame").hidden = !existing;
   if (existing) linkGame($("existingGame"), existing);
   $("openRequests").hidden = requests !== null;
@@ -166,6 +176,8 @@ function drawRequests(term, matches) {
   if (existing) message = "This game is already in the library.";
   else if (requests === undefined) message = "Loading requests…";
   else if (requests === null) message = "The request list is unavailable.";
+  else if (roadmap && !matches.length) message = term ? "No matching requests." : "No fixes are currently planned or in progress.";
+  else if (roadmap) message = "Approved requests, with fixes in progress first.";
   else if (!matches.length) message = term
     ? "No matching requests."
     : board ? "No open requests yet. Request a game to get started."
@@ -252,13 +264,13 @@ function mode() {
   notes.replaceChildren();
   document.title = homeTitle;
   const requestRoute = /^#requests(?:\/(.*))?$/.exec(location.hash);
-  view = requestRoute ? "requests" : location.hash === "#saved" ? "saved" : "all";
+  view = requestRoute || location.hash === "#roadmap" ? "requests" : location.hash === "#saved" ? "saved" : "all";
   for (const id of ["all", "saved", "requests"]) pressed($(id), view === id);
   query.placeholder = view === "requests" ? "Search requested games" : "Search for a game";
   query.setAttribute("aria-label", query.placeholder);
   if (!restore) {
     const prefs = viewSettings(view);
-    query.value = requestRoute?.[1] ? decodeSection(requestRoute[1]) : prefs.query || "";
+    query.value = location.hash === "#roadmap" ? "" : requestRoute?.[1] ? decodeSection(requestRoute[1]) : prefs.query || "";
     $("order").value = Object.hasOwn(orderBy,prefs.sort) ? prefs.sort : "popular";
     catalog.classList.toggle("rows", prefs.layout === "list");
     pressed($("list"),prefs.layout === "list");
@@ -278,6 +290,7 @@ document.addEventListener("reaction-counts", () => {
   if ($("order").value === "reactions") draw();
 });
 function rememberFilters() {
+  if (location.hash === "#roadmap") return;
   if (view === "requests" && location.hash.startsWith("#requests/"))
     history.replaceState(null, "", "#requests");
   rememberView(view,query.value,$("order").value,catalog.classList.contains("rows") ? "list" : "grid");
@@ -306,6 +319,10 @@ $("restore").onclick = () => {
 for (const id of ["all", "saved", "requests"]) {
   $(id).onclick = () => {
     if (projectPage) return location.assign(id === "all" ? "/" : "/#"+id);
+    if (id === "requests" && location.hash === "#roadmap") {
+      location.hash = "requests";
+      return;
+    }
     if (view === id && detail.hidden) mode();
     else location.hash = id === "all" ? "" : id;
   };
