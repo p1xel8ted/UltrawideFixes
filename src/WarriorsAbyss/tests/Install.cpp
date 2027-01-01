@@ -12,7 +12,8 @@
 static Target* const entries[] = {
     &Logos, &SlotWidth, &SlotHeight, &IsUltrawide, &Place, &PictureFade, &StartFade,
     &OtherPlaces[0].target, &OtherPlaces[1].target, &OtherPlaces[2].target,
-    &OtherPlaces[3].target, &OtherPlaces[4].target, &EdgeOffset, &TextRoom
+    &OtherPlaces[3].target, &OtherPlaces[4].target, &EdgeOffset, &TextRoom,
+    &ReadSettings, &ChangeMode
 };
 static int Index(const Target& target)
 {
@@ -21,6 +22,7 @@ static int Index(const Target& target)
     abort();
 }
 static const int firstLayout = Index(Place);
+static const int firstMode = Index(ReadSettings);
 alignas(IMAGE_NT_HEADERS) static BYTE image[4096];
 static int HookIndex(void* at)
 {
@@ -68,9 +70,9 @@ MH_STATUS WINAPI MH_EnableHook(void* at)
     }
     int i = HookIndex(at);
     assert(hooks[i].original && !hooks[i].enabled);
-    assert(!g_layoutReady && g_resolutionReady == (i >= firstLayout));
+    if (i < firstMode) assert(!g_layoutReady && g_resolutionReady == (i >= firstLayout));
     // Width must not touch the sheet while layout is being installed.
-    if (i >= firstLayout) assert(SlotWidthHook(NativeSlot) == 3440);
+    if (i >= firstLayout && i < firstMode) assert(SlotWidthHook(NativeSlot) == 3440);
     if (i == failEnable) return MH_ERROR_MEMORY_PROTECT;
     hooks[i].enabled = true;
     return MH_OK;
@@ -124,9 +126,9 @@ static void Check(int failure = -1, int retained = -1)
     assert(g_resolutionReady == resolution && g_nativeOn == resolution);
     assert(g_layoutReady == (failure < 0));
     if (resolution) assert(g_sheetSiteCount == int(failure < 0));
-    assert(creates == (failure < 0 ? _countof(entries) : failure + 1));
+    assert(creates == (failure < 0 ? firstMode : failure + 1));
     assert(removes == (failure < 0 ? 0 : resolution ? failure - firstLayout + 1 : failure));
-    for (int i = 0; i < _countof(entries); ++i)
+    for (int i = 0; i < firstMode; ++i)
     {
         bool keep = i == 0 || failure < 0 || (resolution && i < firstLayout);
         assert(hooks[i].enabled == (keep || (i == retained && i != failure)));
@@ -220,7 +222,7 @@ static void CheckLayoutTargets(LayoutSample& sample, bool redirected)
         assert(Found(Settings) && Settings.at == sample.settings);
     }
     InstallLayout(valid);
-    assert(g_layoutReady == valid && creates == (valid ? _countof(entries) : firstLayout));
+    assert(g_layoutReady == valid && creates == (valid ? firstMode : firstLayout));
     assert(g_resolutionReady && g_nativeOn);
     // Only call the width hook if layout is off. FitSheet would run the sample code.
     if (!valid) assert(SlotWidthHook(NativeSlot) == 3440 && SlotHeightHook(NativeSlot) == 1440);
@@ -245,6 +247,97 @@ static void CheckAnchorCall()
     PointTo(moved->piece + 47, moved->settings);
     CheckLayoutTargets(*moved, true);
     puts("Unique matches with wrong anchor call, no layout hooks, resolution preserved: PASS");
+}
+
+// A made-up mode change: its opening, then the fallback and the settings call it makes.
+struct ModeSample
+{
+    BYTE change[49] = {
+        0x48, 0x89, 0x5C, 0x24, 0x20, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x60,
+        0x48, 0x8B, 5, 0, 0, 0, 0, 0x48, 0x33, 0xC4, 0x48, 0x89, 0x44, 0x24, 0x58, 0x48, 0x8B, 5, 0, 0, 0, 0,
+        0x33, 0xFF, 0x83, 0xB9, 0xC0, 8, 0, 0, 2, 0x8B
+    };
+    BYTE saveMode = 0xF2;
+    BYTE fallback[23] = { 0x41, 0xC7, 0x87, 0xC0, 8, 0, 0, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC7, 0x40, 0x18, 1, 0, 0, 0 };
+    BYTE settings[29] = {
+        0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 5, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x0F, 0x85, 0, 0, 0, 0, 0x65, 0x48, 0x8B, 4, 0x25, 0x58, 0, 0, 0
+    };
+};
+
+static int storedSettings[16], savedMode, appliedMode, storedAtApply;
+static void* StoredSettings() { return storedSettings; }
+static __int64 OriginalRead(BYTE* settings)
+{
+    *(int*)(settings + ScreenModeOffset) = savedMode;
+    return 77;
+}
+static __int64 OriginalChange(void* window, int mode)
+{
+    assert(window == image);
+    appliedMode = mode;
+    storedAtApply = storedSettings[ScreenModeOffset / 4];
+    return 88;
+}
+
+static void CheckScreenMode()
+{
+    memset(image + 1024, 0, sizeof(image) - 1024);
+    auto* sample = new (image + 1024) ModeSample;
+    PointTo(sample->fallback + 12, sample->settings);
+    auto* sections = IMAGE_FIRST_SECTION((IMAGE_NT_HEADERS*)(image + 0x80));
+    sections[0].VirtualAddress = 1024;
+    sections[0].Misc.VirtualSize = sizeof(*sample);
+    sections[1].Misc.VirtualSize = 0;
+    Target* targets[] = { &ChangeMode, &ModeFallback };
+    auto find = [&] { Reset(); FindTargets(targets, _countof(targets)); return ScreenModeFields(); };
+    assert(find() && ScreenModeOffset == 24 && ModeSettings.at == sample->settings);
+
+    // Each broken link leaves the feature out and the intro hook in.
+    auto refuse = [&](BYTE* at, BYTE value) {
+        BYTE before = *at;
+        *at = value;
+        bool valid = find();
+        assert(!valid && !InstallBorderless(valid) && creates == 1 && hooks[0].enabled);
+        *at = before;
+    };
+    refuse(sample->fallback + 18, 25);
+    refuse(sample->fallback + 18, 68);
+    refuse(sample->fallback + 3, 0xC4);
+    refuse(sample->settings, 0);
+    refuse(sample->fallback, 0);
+    refuse(sample->change, 0);
+
+    assert(find());
+    ReadSettings.matches = 2;
+    assert(!InstallBorderless(true) && creates == 1);
+    for (int i = firstMode; i < _countof(entries); ++i)
+    {
+        assert(find());
+        failEnable = i;
+        assert(!InstallBorderless(true) && !hooks[i].enabled && !hooks[firstMode].enabled && hooks[0].enabled);
+    }
+
+    assert(find() && InstallBorderless(true) && creates == 3 && !removes);
+    g_readSettings = OriginalRead;
+    g_changeMode = OriginalChange;
+    ModeSettings.at = (BYTE*)StoredSettings;
+    Settings.at = nullptr; // Simulate a failed layout lookup.
+    for (int mode = 0; mode < 4; ++mode)
+    {
+        const int expected = mode == 2 ? 0 : mode;
+        for (int& value : storedSettings) value = 1234;
+        savedMode = mode;
+        assert(ReadSettingsHook((BYTE*)storedSettings) == 77 && storedSettings[6] == expected);
+        storedSettings[6] = mode;
+        assert(ChangeModeHook(image, mode) == 88 && appliedMode == expected && storedAtApply == expected);
+        for (int i = 0; i < 16; ++i) assert(i == 6 ? storedSettings[i] == expected : storedSettings[i] == 1234);
+    }
+    std::ifstream file(g_logPath);
+    std::string log((std::istreambuf_iterator<char>(file)), {});
+    assert(log.find("Saved settings: screen mode exclusive fullscreen changed to borderless") != std::string::npos);
+    assert(log.find("Mode change: screen mode exclusive fullscreen changed to borderless") != std::string::npos);
+    assert(log.find("Mode change: screen mode 1 (window) left alone") != std::string::npos);
+    puts("Exclusive fullscreen becomes borderless at start and from Options, other modes kept, broken links and failed hooks left out: PASS");
 }
 
 // Use the same layout code as the real hooks, with a private sheet width
@@ -574,7 +667,7 @@ int main()
     g_base = image;
     strcpy_s(g_logPath, "warriors-install.log");
     Check();
-    for (int i = 1; i < _countof(entries); ++i) Check(i);
+    for (int i = 1; i < firstMode; ++i) Check(i);
     Check(Index(IsUltrawide), Index(SlotWidth));
     Check(Index(TextRoom), Index(EdgeOffset));
     Check(Index(TextRoom), Index(TextRoom));
@@ -597,6 +690,7 @@ int main()
     assert(!g_layoutReady && !g_sheetSiteCount && creates == firstLayout);
     puts("Invalid fields, missing anchor tables, ambiguous resolution and missing layout target: PASS");
     CheckAnchorCall();
+    CheckScreenMode();
     CheckDisplay();
     CheckGraphics(false);
     CheckGraphics(true);

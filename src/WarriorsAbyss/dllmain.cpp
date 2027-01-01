@@ -34,6 +34,9 @@ static Target TextStorage = { "text storage", "4C 8D 04 7F 48 89 4B ? 49 C1 E0 0
 static Target PenPosition = { "pen position", "49 8B 40 ? 48 8B CE F3 41 0F 10 40 20 F3 41 0F 58 40 ? 49 89 00" };
 static Target PieceLayout = { "piece layout", "8B 47 ? C1 E8 1C 0F 28 C3 0F 28 CA F3 0F 58 06 F3 0F 58 4E 04 48 8B B4 24 80 00 00 00 F3 0F 11 5F ?" };
 static Target DisplayNames = { "display names", "48 69 CF ? ? ? ? 4C 8D 44 24 20 66 89 74 24 44 48 81 C1 ? ? ? ? BA FE FF FF FF" };
+static Target ReadSettings = { "read settings", "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8D 6C 24 A0 48 81 EC 60 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 50 48 8B F9 E8" };
+static Target ChangeMode = { "change screen mode", "48 89 5C 24 20 56 57 41 54 41 55 41 57 48 83 EC 60 48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 58 48 8B 05 ? ? ? ? 33 FF 83 B9 ? ? ? ? 02 8B F2" };
+static Target ModeFallback = { "screen mode fallback", "41 C7 87 ? ? ? ? 01 00 00 00 E8 ? ? ? ? C7 40 ? 01 00 00 00" };
 
 // The anchor argument varies by placement routine. -1 means the current anchor.
 struct PlaceTarget
@@ -54,12 +57,14 @@ static Target* const Targets[] = {
     &SlotWidth, &SlotHeight, &IsUltrawide, &DisplayNames, &OptionText, &ListEntry, &OrderLookup, &WriteText,
     &Place, &TopAnchor, &TextRoom, &TextStorage, &PenPosition, &PieceLayout, &SheetChoice, &PictureFade, &StartFade,
     &OtherPlaces[0].target, &OtherPlaces[1].target, &OtherPlaces[2].target, &OtherPlaces[3].target, &OtherPlaces[4].target,
-    &Logos, &ShowLogo, &LogoAdvance
+    &Logos, &ShowLogo, &LogoAdvance, &ReadSettings, &ChangeMode, &ModeFallback
 };
 
 // Several routines start with the same resolution test. Follow the unique placement caller.
 static Target EdgeOffset = { "edge offset", "48 89 7C 24 18 55 48 8B EC 48 83 EC 30 48 63 F9 E8 ? ? ? ? 48 C7 45 F0 00 00 00 00 C7 45 F8 00 01 01 01 48 63 50 ? 83 FA 0C" };
 static Target Settings = { "settings", "48 83 EC 28 48 8B 05 ? ? ? ? 48 85 C0 0F 85 ? ? ? ? 65 48 8B 04 25 58 00 00 00" };
+// Layout discovery can fail after the screen mode hooks are active.
+static Target ModeSettings = Settings;
 static unsigned int* g_order;
 static float* g_wideSheet;
 static float* g_narrowSheet;
@@ -106,6 +111,12 @@ static int PenStart;
 static const float SheetHeight = 1080.0f;
 static int ResolutionOffset;
 
+// The game's Screen Mode choices, and where its settings keep the one in use.
+static const int Borderless = 0;
+static const int Windowed = 1;
+static const int Exclusive = 2;
+static int ScreenModeOffset;
+
 // In the game's window data: how many monitors it found, and each one's device name.
 static int DisplayCountOffset;
 static int DisplayNamesOffset;
@@ -114,6 +125,8 @@ static int DisplayNameSize;
 typedef unsigned int (*SlotSizeFn)(unsigned int slot);
 typedef bool (*IsUltrawideFn)(void* windows, int display);
 typedef void* (*SettingsFn)();
+typedef __int64 (*ReadSettingsFn)(BYTE* settings);
+typedef __int64 (*ChangeModeFn)(void* window, int mode);
 typedef float* (*PlaceFn)(float* corners, float* position, float* size, char flag, unsigned int anchor);
 typedef __int64 (*PlaceAnyFn)(void* piece, void* a, void* b, void* c, void* d, void* e, void* f);
 typedef unsigned int (*TopAnchorFn)(void* stack);
@@ -138,6 +151,8 @@ static PictureFadeFn g_pictureFade;
 static StartFadeFn g_startFade;
 static OptionTextFn g_optionText;
 static LogosFn g_logos;
+static ReadSettingsFn g_readSettings;
+static ChangeModeFn g_changeMode;
 static char g_iniPath[MAX_PATH];
 
 // The monitor's size, and whether it takes the place of a resolution.
@@ -1142,6 +1157,62 @@ static bool FollowCall(const Target& caller, int displacement, Target& callee)
     return Found(callee);
 }
 
+static const char* ModeName(int mode)
+{
+    return mode == Borderless ? "borderless" : mode == Windowed ? "window" : mode == Exclusive ? "exclusive fullscreen" : "unknown";
+}
+
+// The game minimises in exclusive fullscreen as soon as another window has the keyboard,
+// and the F5 settings are another window. Borderless covers the same screen without that.
+static int AllowedMode(int mode, const char* when)
+{
+    int allowed = mode == Exclusive ? Borderless : mode;
+    if (allowed != mode) Log("%s: screen mode %s changed to %s", when, ModeName(mode), ModeName(allowed));
+    else Log("%s: screen mode %d (%s) left alone", when, mode, ModeName(mode));
+    return allowed;
+}
+
+// Runs before the game makes its window.
+static __int64 ReadSettingsHook(BYTE* settings)
+{
+    __int64 result = g_readSettings(settings);
+    if (!settings) return result;
+    int* mode = (int*)(settings + ScreenModeOffset);
+    *mode = AllowedMode(*mode, "Saved settings");
+    return result;
+}
+
+// The Options menu has already stored its choice, so correct that as well.
+static __int64 ChangeModeHook(void* window, int mode)
+{
+    int allowed = AllowedMode(mode, "Mode change");
+    if (allowed != mode)
+    {
+        BYTE* settings = (BYTE*)((SettingsFn)ModeSettings.at)();
+        if (settings) *(int*)(settings + ScreenModeOffset) = allowed;
+    }
+    return g_changeMode(window, allowed);
+}
+
+static bool ScreenModeFields()
+{
+    // The fallback is part of the mode change and writes the same window field.
+    if (!Found(ChangeMode) || !Found(ModeFallback) || ModeFallback.at < ChangeMode.at || ModeFallback.at > ChangeMode.at + 4096
+        || *(int*)(ChangeMode.at + 43) != *(int*)(ModeFallback.at + 3) || !FollowCall(ModeFallback, 12, ModeSettings)) return false;
+    ScreenModeOffset = ModeFallback.at[18];
+    Log("Screen mode in the settings: +%d", ScreenModeOffset);
+    return ScreenModeOffset >= 4 && ScreenModeOffset <= 64 && ScreenModeOffset % 4 == 0;
+}
+
+static bool InstallBorderless(bool modeFields)
+{
+    return InstallFeature("Borderless in place of exclusive fullscreen", {
+        Require("screen mode fields", modeFields),
+        Detour(ReadSettings, &ReadSettingsHook, &g_readSettings),
+        Detour(ChangeMode, &ChangeModeHook, &g_changeMode)
+    });
+}
+
 static bool DisplayFields()
 {
     if (!Found(IsUltrawide) || !Found(DisplayNames) || DisplayNames.at < IsUltrawide.at + 48 || DisplayNames.at > IsUltrawide.at + 128) return false;
@@ -1262,6 +1333,7 @@ static bool FindGameCode()
 
     bool skip = LogoFields() && Hook(Logos, &LogosHook, &g_logos);
     Log("Intro skip: %s", skip ? "on" : "off, logo code or fields could not be verified");
+    InstallBorderless(ScreenModeFields());
     WatchForGlow();
     if (!InstallResolution(DisplayFields(), GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)))
     {
