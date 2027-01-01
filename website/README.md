@@ -63,6 +63,12 @@ requirement lists with the original Nexus notes. The original requirements
 triples stay intact. `requirementUrls` supplies external HTTPS links by name.
 “Required by” uses only direct references within the same Nexus game.
 
+The [starter collections](https://www.p1xel8ted.dev/mods/#starters) use ordered
+Nexus IDs in `generate.py` under `starter_collections`. Each game has a shareable
+`/mods/?starter=<domain>` page linked from its hub. A missing or retired pick
+hides the collection. Save collection bookmarks the featured mods only. Their
+dependencies appear in the same installation planner used by Saved mods.
+
 On [Saved mods](https://www.p1xel8ted.dev/mods/?saved=1), Combined requirements
 uses the visible bookmarks after game and search filters. It follows nested
 requirements once per listing and groups them by Nexus domain. Each dependency

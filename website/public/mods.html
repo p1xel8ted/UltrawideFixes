@@ -63,9 +63,17 @@
           </div>
         </section>
         <div class="wrap">
+          <section id="starters" hidden aria-labelledby="starterTitle">
+            <h2 id="starterTitle">Starter collections</h2>
+            <div></div>
+          </section>
           <div class="toolbar">
             <h2 id="heading">Mod library</h2>
             <span id="count" role="status"></span>
+            <div id="starterActions" hidden>
+              <a class="control" id="moreMods">All mods for this game</a>
+              <button class="control" id="saveStarter"><i data-i="bookmark"></i><span>Save collection</span></button>
+            </div>
             <div class="options">
               <select id="game" class="control" aria-label="Filter by game"><option value="">All games</option></select>
               <select id="order" class="control" aria-label="Sort mods">
@@ -76,6 +84,7 @@
               </select>
             </div>
           </div>
+          <p id="starterStatus" role="status" hidden></p>
           <details id="savedRequirements" hidden>
             <summary><span>Combined requirements</span> <bdi></bdi></summary>
             <h2>Installation order</h2>

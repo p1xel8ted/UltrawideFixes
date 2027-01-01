@@ -400,11 +400,34 @@ def issue_targets(registry, mods):
     return targets
 
 
+def starter_collections(registry):
+    # Explicit picks in reading order. Dependency packs come from the planner.
+    picks = {
+        "graveyardkeeper": ([41, 52, 43], "Save anywhere, get daily reminders and move New Game below your saves."),
+        "sunhaven": ([7, 199], "Resize the interface and switch tools automatically as you aim."),
+        "cultofthelamb": ([15, 64], "Give followers new names and open menus with keyboard shortcuts."),
+        "moonlighter": ([27, 28], "Carry larger stacks and track the loot you need for quests."),
+    }
+    result = {}
+    for domain, (ids, summary) in picks.items():
+        pages = [registry["pages"].get(f"mod:{domain}/{i}") for i in ids]
+        if not all(page and page.get("listed") for page in pages):
+            continue
+        projects = [registry["projects"][page["project"]] for page in pages]
+        if not all(p["kind"] == "mod" and p["status"] == "listed" for p in projects):
+            continue
+        result[domain] = dict(ids=ids, summary=summary, steam=projects[0]["steam"])
+    return result
+
+
 def build_details(output, registry=None):
     # Both homepage loaders adopt the page body and load a single classic script.
     # Include the shared code at build time so local previews work over file: too.
     shared = (HERE / "detail.js").read_text(encoding="utf-8")
     preferences = (HERE / "public" / "preferences.js").read_text(encoding="utf-8")
+    starters = starter_collections(registry) if registry else {}
+    hubs = {v["steam"]: domain for domain, v in starters.items() if v["steam"]}
+    preferences = preferences.replace('"__STARTER_HUBS__"', json.dumps(hubs))
     # Standalone game hubs have no account button to carry the public API origin.
     api = os.getenv("REQUESTS_API", "").rstrip("/")
     preferences = preferences.replace('"__ACCOUNT_API__"', json.dumps(api))
@@ -417,6 +440,7 @@ def build_details(output, registry=None):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")
         if kind == "mods":
+            code = "const starterPicks = " + json.dumps(starters) + ";\n" + code
             plan = (HERE / "install.js").read_text(encoding="utf-8")
             code = (output / "checklist.js").read_text(encoding="utf-8") + "\n" + plan + "\n" + code
         write_changed(output / html, configure_requests(render_detail(page, kind)))

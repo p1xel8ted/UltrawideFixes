@@ -218,6 +218,14 @@
       link.href = "/UltrawideFixes/whats-new/";
       link.textContent = "What’s new";
       mast.append(link,status);
+      const starter = "__STARTER_HUBS__"[hub];
+      if (starter) {
+        const collection = document.createElement("a");
+        collection.className = "newsLink";
+        collection.href = "/mods/?starter=" + encodeURIComponent(starter);
+        collection.textContent = "Starter collection";
+        link.before(collection);
+      }
     }
     if (mast && hub && hub !== "tools" && api && client) {
       followButton = document.createElement("button");

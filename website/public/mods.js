@@ -60,8 +60,118 @@ function card(mod) {
   return article;
 }
 
+function starterMods(domain, listings) {
+  if (!Object.hasOwn(starterPicks,domain)) return [];
+  const picks = starterPicks[domain].ids.map(id => listings.find(m =>
+    m.domain === domain && m.id === id && !m.ultrawidePage));
+  return picks.every(Boolean) ? picks : [];
+}
+
+function gameArt(steam) {
+  return "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + steam + "/library_hero.jpg";
+}
+
+function starterLinks(listings) {
+  const row = $("starters").querySelector("div");
+  for (const domain of Object.keys(starterPicks)) {
+    const [first] = starterMods(domain,listings);
+    if (!first) continue;
+    const link = document.createElement("a");
+    link.href = pageURL({starter:domain});
+    link.dataset.domain = domain;
+    const image = document.createElement("img");
+    image.alt = "";
+    image.onerror = () => artwork(image,first);
+    image.src = gameArt(first.steam);
+    const name = document.createElement("bdi");
+    name.textContent = first.game;
+    const arrow = document.createElement("span");
+    arrow.textContent = "→";
+    arrow.setAttribute("aria-hidden","true");
+    link.append(image,name,arrow);
+    row.append(link);
+  }
+  return (domain, term) => {
+    for (const link of row.children) link.hidden = !!domain && domain !== link.dataset.domain;
+    $("starters").hidden = !!term || !row.querySelector("a:not([hidden])");
+  };
+}
+
+function showStarter(domain, picks, listings) {
+  const first = picks[0];
+  const filters = {starter:domain};
+  document.title = first.game + " · Starter collection | p1xel8ted";
+  $("browse").hidden = false;
+  $("browse").classList.add("starterView");
+  const title = $("browse").querySelector("h1");
+  title.translate = false;
+  title.textContent = first.game;
+  $("stats").textContent = starterPicks[domain].summary;
+  $("banner").onerror = () => { $("banner").onerror = null; $("banner").src = "assets/landscape.svg"; };
+  $("banner").src = gameArt(first.steam);
+  $("allGames").textContent = "Starter collections";
+  $("allGames").href = pageURL({}) + "#starters";
+  $("heading").textContent = "Starter collection";
+  $("count").textContent = picks.length;
+  $("starterActions").hidden = false;
+  $("moreMods").href = pageURL({game:domain});
+  const cards = new Map();
+  for (const mod of picks) {
+    const article = card(mod);
+    article.querySelector(".game").href = pageURL({...filters,mod:key(mod)});
+    cards.set(mod,article);
+    $("cards").append(article);
+  }
+  loadCardReactions(cards);
+  const save = $("saveStarter"), status = $("starterStatus");
+  let busy = false;
+  function update() {
+    const complete = picks.every(mod => saved.has(mod));
+    save.disabled = busy || complete;
+    save.querySelector("span").textContent = complete ? "Collection saved" : "Save collection";
+    status.hidden = true;
+    showSavedRequirements(picks,listings,filters);
+  }
+  save.onclick = async () => {
+    busy = save.disabled = true;
+    const marks = $("cards").querySelectorAll(".mark");
+    marks.forEach(mark => mark.disabled = true);
+    let failed = false;
+    try {
+      if (profile?.account) {
+        for (const mod of picks) {
+          if (saved.has(mod)) continue;
+          await profile.save(mod.page,true);
+          saved.add(mod);
+        }
+      } else {
+        const keys = guestKeys();
+        for (const mod of picks) keys.add(guestId(mod));
+        localStorage.setItem(bookmarkKey,JSON.stringify([...keys]));
+        for (const mod of picks) saved.add(mod);
+      }
+    } catch {
+      failed = true;
+    } finally {
+      busy = false;
+      marks.forEach(mark => mark.disabled = false);
+      refreshBookmarks();
+      update();
+      status.hidden = false;
+      status.textContent = failed ? "Couldn’t save the entire collection. Try again." :
+        profile?.account ? "Saved to your account." : "Saved in this browser.";
+    }
+  };
+  redrawSaved = update;
+  update();
+}
+
 function browse(listings) {
   const mods = listings.filter((mod) => !mod.ultrawidePage);
+  const starter = params.get("starter");
+  const picks = starterMods(starter,mods);
+  if (!onlySaved && picks.length) return showStarter(starter,picks,listings);
+  const filterStarters = onlySaved ? null : starterLinks(mods);
   // Old game links can point to a category whose only mod moved to the collection.
   if (!onlySaved && requestedGame && !mods.some(m => m.domain === requestedGame) && !params.has("mod")) {
     const fix = listings.find((mod) => mod.domain === requestedGame && mod.ultrawidePage);
@@ -95,11 +205,12 @@ function browse(listings) {
       $("banner").onerror = null;
       $("banner").src = "assets/landscape.svg";
     };
-    $("banner").src = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + app + "/library_hero.jpg";
+    $("banner").src = gameArt(app);
   }
   function draw() {
     updateGameSearch(query.value);
     const term = normalize(query.value);
+    filterStarters?.(game.value,term);
     const filters = { saved: onlySaved && "1", game: game.value, q: query.value.trim(), sort: order.value === "downloads" ? "" : order.value };
     const pool = onlySaved ? [...saved] : mods;
     const matches = pool.filter((mod) =>
@@ -156,6 +267,7 @@ function browse(listings) {
   });
   banner();
   draw();
+  if (location.hash === "#starters" && !$("starters").hidden) $("starters").scrollIntoView();
 }
 
 async function loadDescription(mod) {
@@ -292,7 +404,7 @@ function renderInstallPlan(content, groups, filters, listing) {
         if (included) bundledNote(last,included.name);
         continue;
       }
-      add(last,"strong","Saved mods");
+      add(last,"strong",filters.starter ? "Starter collection" : "Saved mods");
       for (const mod of group.final) {
         const link = add(last,"a",mod.name);
         link.href = href(mod);
@@ -315,6 +427,10 @@ function show(mod, mods) {
   $("return").querySelector("span").textContent = onlySaved ? "Saved mods" : "Back to mods";
   const hasFilter = mods.some((m) => m.domain === requestedGame && (onlySaved || !m.ultrawidePage));
   $("return").href = pageURL({ saved: onlySaved && "1", game: hasFilter && requestedGame, sort: params.get("sort"), q: params.get("q") });
+  if (!onlySaved && starterMods(params.get("starter"),mods).length) {
+    $("return").href = pageURL({starter:params.get("starter")});
+    $("return").querySelector("span").textContent = "Starter collection";
+  }
   $("title").textContent = mod.name;
   $("summary").textContent = mod.summary;
   const gameLabel = document.createElement("span");

@@ -305,3 +305,39 @@ nav a[aria-current] {
     font-size: 0.875rem;
   }
 }
+
+#starters { padding-top:28px; scroll-margin-top:20px }
+#starters h2 { font-size:1.125rem; letter-spacing:-.02em; margin-bottom:12px }
+#starters > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+#starters a {
+  position:relative; isolation:isolate; min-height:78px; overflow:hidden;
+  border-radius:8px; padding:14px 16px; background:var(--raised);
+  color:white; justify-content:space-between; font-weight:600; gap:6px;
+}
+#starters img, #starters a::before { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:-2 }
+#starters a::before { content:""; background:linear-gradient(90deg,#080c13ef,#080c1377); z-index:-1 }
+#starters span { color:var(--sky); font-size:1.3rem }
+#starters a:hover { color:var(--sky); box-shadow:inset 0 0 0 1px var(--sky) }
+.pref-contrast #starters img { opacity:.18 }
+.starterView :is(.find,.newsLink,.options) { display:none }
+.starterView .intro h1 { font-size:clamp(42px,5vw,80px); max-width:94% }
+.starterView .toolbar, #starterActions { flex-wrap:wrap }
+#starterActions { display:flex; gap:10px; margin-left:auto }
+#starterActions .control { min-height:42px; height:auto; padding-block:8px; text-align:center; white-space:normal }
+#saveStarter { color:var(--bg); background:var(--sky) }
+#saveStarter:disabled { background:var(--raised); color:var(--fg); cursor:default }
+#starterStatus { margin-bottom:16px; color:var(--muted) }
+#browse.starterView .wrap { max-width:1120px }
+#browse.starterView:has(#cards article:nth-child(2):last-child) .wrap { max-width:940px }
+#browse.starterView #cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)) }
+@media(max-width:1000px) {
+  #starters > div { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #starterActions { width:100%; margin-left:0 }
+}
+@media(max-width:580px) {
+  #starters > div { gap:8px }
+  #starters a { min-height:66px; padding:10px; font-size:.925rem; overflow-wrap:anywhere }
+  #starters span { display:none }
+  #starterActions .control { flex:1 1 126px }
+  .starterView .toolbar { flex-direction:row; align-items:center }
+}

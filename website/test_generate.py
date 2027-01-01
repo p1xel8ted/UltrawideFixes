@@ -14,6 +14,19 @@ from readme import END, START
 
 
 class DetailPageTests(unittest.TestCase):
+    def test_collections_require_all_picks_to_be_public_active_mods(self):
+        pages = {f"mod:sunhaven/{i}": {"project": str(i), "listed": True} for i in (7, 199)}
+        projects = {str(i): dict(kind="mod", status="listed", steam=1432860) for i in (7, 199)}
+        registry = dict(pages=pages, projects=projects)
+        self.assertEqual(generate.starter_collections(registry)["sunhaven"]["ids"], [7, 199])
+        for key, value in (("status", "deprecated"), ("kind", "fix")):
+            with patch.dict(projects["7"], {key: value}):
+                self.assertEqual(generate.starter_collections(registry), {})
+        pages["mod:sunhaven/199"]["listed"] = False
+        self.assertEqual(generate.starter_collections(registry), {})
+        del pages["mod:sunhaven/199"]
+        self.assertEqual(generate.starter_collections(registry), {})
+
     def test_latest_changes(self):
         notes = '<h2 id="release-changes">Changes</h2><p>1.1</p><ul><li>Fix <b>A &amp; B</b></li></ul>'
         self.assertEqual(generate.latest_changes(notes + "<ul><li>Old</li></ul>"), ["Fix A & B"])
