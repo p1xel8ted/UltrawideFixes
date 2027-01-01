@@ -1,6 +1,6 @@
 # Kena: Bridge of Spirits
 
-Local Windows build 0.1.0 for Steam 10345375 (game 2.08, Unreal 4.27.2).
+Local Windows build 0.1.1 for Steam 10345375 (game 2.08, Unreal 4.27.2).
 
 Kena already widens its gameplay camera. The fix keeps that view at the default setting, expands the pause background and lets you position the gameplay HUD separately from the title and pause controls. It also routes exclusive requests made through the game's fullscreen setter to borderless.
 
