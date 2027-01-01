@@ -43,10 +43,9 @@ for five minutes. New games become eligible automatically after publication.
 
 ## GitHub sign-in
 
-Register a GitHub App with both site roots as callback URLs
-(`https://www.p1xel8ted.dev/` and `https://p1xel8ted.github.io/` in production).
-It needs no webhook, repository
-installation or private email permission. Set the public client ID in the
+Register a GitHub App with `https://www.p1xel8ted.dev/` as its only production
+callback URL. Leave wildcard matching off. The app needs no webhook,
+repository installation or private email permission. Set the public client ID in the
 repository variable `UW_LOGIN_CLIENT_ID`. Without it the Pages build omits
 sign-in. Set the Worker secret `GITHUB_LOGIN` with Wrangler using a JSON
 object containing `clientId`, `clientSecret` and `encryptionKey` (32 random
@@ -159,15 +158,14 @@ check its count after reloading. Test keys are restricted to loopback on both en
 The tracked Wrangler configuration is for local development. Use the ignored
 `wrangler.live.json` for production. To reconstruct it, copy `wrangler.json`,
 set `database_id` from `npx wrangler d1 list` for `ultrawide-requests`, set
-`SITE_ORIGIN` to `https://www.p1xel8ted.dev`, and set `SITE_ORIGINS` to
-`https://www.p1xel8ted.dev,https://p1xel8ted.github.io`. The first origin is
-used for internal Pages fetches; both are accepted from browsers. Keep the existing Worker name.
+`SITE_ORIGIN` to `https://www.p1xel8ted.dev` and keep the existing Worker name.
+The Worker uses this origin for Pages fetches and browser requests.
 
 Run `npx wrangler d1 migrations apply DB --remote -c wrangler.live.json` before
 `npx wrangler deploy -c wrangler.live.json`. Worker deployment is separate
 from Pages. For a new Worker, set `TURNSTILE_SECRET` and a randomly generated
 `ADMIN_TOKEN` as Worker secrets. Use a managed Turnstile widget restricted to
-`www.p1xel8ted.dev` and `p1xel8ted.github.io`. Never publish either secret in Pages, logs or Git.
+`www.p1xel8ted.dev`. Never publish either secret in Pages, logs or Git.
 
 The Pages workflow reads three public GitHub repository variables,
 `REQUESTS_API` (the HTTPS Worker origin), `TURNSTILE_SITE_KEY` and
