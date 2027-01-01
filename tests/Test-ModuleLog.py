@@ -73,7 +73,11 @@ class Program {
     log = result.stdout.decode("utf-8", errors="replace")
     assert log.count("=== Detected tools and mods ===") == 1 and "=== New modules ===" in log, log
     assert log.count("=== File details and SHA-256 ===") >= 2, log
-    for info, digest in zip(log.splitlines(), log.splitlines()[1:]):
+    lines = log.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("=== "):
+            assert i >= 2 and not lines[i - 1] and lines[i - 2].strip(), log
+    for info, digest in zip(lines, lines[1:]):
         if info.startswith("File: "):
             assert digest.startswith("SHA-256 " + info[6:].split(" | ")[0] + ": "), log
     for text in ("Module match (DXVK): Renamed.dll", "ReShade loaded: wrapper.dll", "RenoDX loaded (filename): RenoDX-test.addon64",

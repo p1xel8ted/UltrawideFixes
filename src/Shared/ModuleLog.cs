@@ -76,13 +76,19 @@ internal sealed class UltrawideModuleLog
                 long wait = time - clock.ElapsedMilliseconds;
                 if (wait > 0) Thread.Sleep((int)wait);
                 Snapshot();
+                if (files.Count == 0) continue;
+
+                // Give the loader prefix a caption and keep each scan in one log entry.
+                var details = new StringBuilder(time == 0 ? "Startup module scan" :
+                    "Module scan after " + time / 1000 + " seconds");
                 if (matches.Length != 0)
                 {
-                    Log((time == 0 ? "=== Detected tools and mods ===" : "=== New modules ===") + matches);
+                    details.AppendLine().AppendLine()
+                        .Append(time == 0 ? "=== Detected tools and mods ===" : "=== New modules ===")
+                        .Append(matches);
                     matches.Length = 0;
                 }
-                if (files.Count == 0) continue;
-                var details = new StringBuilder("=== File details and SHA-256 ===");
+                details.AppendLine().AppendLine().Append("=== File details and SHA-256 ===");
                 foreach (var file in files)
                 {
                     details.AppendLine().Append(file.Value);
