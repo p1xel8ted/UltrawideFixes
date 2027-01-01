@@ -7,6 +7,7 @@
 #include <cstring>
 #include <share.h>
 #include <bcrypt.h>
+#include <psapi.h>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -68,7 +69,22 @@ static FILE* OpenSecondLog(const wchar_t* path)
     return _wfsopen(path, L"wN", _SH_DENYWR);
 }
 
-// Even one loaded graphics library cannot identify the active renderer.
+// Hold a reference until the worker releases it with FreeLibraryAndExitThread.
+static bool StartLogWorker(LPTHREAD_START_ROUTINE work)
+{
+    HMODULE owner;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(work), &owner))
+        return false;
+    HANDLE thread = CreateThread(nullptr, 0, work, owner, 0, nullptr);
+    if (!thread)
+    {
+        FreeLibrary(owner);
+        return false;
+    }
+    CloseHandle(thread);
+    return true;
+}
+
 namespace NativeFileHashes
 {
     static bool Compute(const wchar_t* path, char (&hex)[65])
@@ -143,7 +159,6 @@ namespace NativeFileHashes
     static void Queue(const wchar_t* path)
     {
         if (!g_sessionLog) return;
-        HMODULE owner = nullptr;
         {
             std::lock_guard<std::mutex> lock(mutex);
             for (const auto& seen : paths)
@@ -153,17 +168,7 @@ namespace NativeFileHashes
             running = true;
         }
 
-        // Keep the fix loaded until the last queued read finishes.
-        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&Run), &owner))
-        {
-            HANDLE thread = CreateThread(nullptr, 0, Run, owner, 0, nullptr);
-            if (thread)
-            {
-                CloseHandle(thread);
-                return;
-            }
-            FreeLibrary(owner);
-        }
+        if (StartLogWorker(Run)) return;
         std::lock_guard<std::mutex> lock(mutex);
         while (next < paths.size()) Report(paths[next++].c_str(), "unavailable");
         running = false;
@@ -177,6 +182,70 @@ namespace NativeFileHashes
     }
 }
 
+namespace NativeReShade
+{
+    // ReShade's SDK checks both exports because the proxy can have any name.
+    static const char* Identify(HMODULE module, const wchar_t* name)
+    {
+        if (GetProcAddress(module, "ReShadeRegisterAddon") && GetProcAddress(module, "ReShadeUnregisterAddon"))
+            return "ReShade loaded";
+        const wchar_t* ext = wcsrchr(name, L'.');
+        if (!ext) return nullptr;
+        bool addon = !_wcsicmp(ext, L".addon") || !_wcsicmp(ext, L".addon32") || !_wcsicmp(ext, L".addon64");
+        if (!addon && _wcsicmp(ext, L".dll") && _wcsicmp(ext, L".asi")) return nullptr;
+        if (!_wcsnicmp(name, L"renodx", 6) && wcschr(L".-_ ", name[6]))
+            return "RenoDX loaded (filename)";
+        if (addon) return "ReShade add-on loaded (extension)";
+        if (!_wcsicmp(name, L"ReShade.dll") || !_wcsicmp(name, L"ReShade32.dll") || !_wcsicmp(name, L"ReShade64.dll"))
+            return "Possible ReShade (filename)";
+        return nullptr;
+    }
+
+    static void Snapshot(std::deque<std::wstring>& reported)
+    {
+        HMODULE modules[1024];
+        DWORD bytes;
+        if (!EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules), &bytes)) return;
+        for (size_t i = 0; i < _countof(modules) && i < bytes / sizeof(HMODULE); ++i)
+        {
+            // A library can unload between enumeration and the export checks.
+            HMODULE module;
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                    reinterpret_cast<LPCWSTR>(modules[i]), &module)) continue;
+            wchar_t path[MAX_PATH];
+            DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
+            const wchar_t* slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
+            const char* label = slash ? Identify(module, slash + 1) : nullptr;
+            FreeLibrary(module);
+            if (!label) continue;
+            bool seen = false;
+            for (const auto& previous : reported)
+                if (!_wcsicmp(previous.c_str(), path)) seen = true;
+            if (seen) continue;
+            reported.emplace_back(path);
+            char name[MAX_PATH * 4];
+            if (WideCharToMultiByte(CP_UTF8, 0, slash + 1, -1, name, sizeof(name), nullptr, nullptr))
+                Log("%s: %s", label, name);
+            NativeFileHashes::Queue(path);
+        }
+    }
+
+    static volatile LONG snapshots;
+    static DWORD WINAPI Run(void* owner)
+    {
+        {
+            std::deque<std::wstring> reported;
+            Snapshot(reported);
+            InterlockedIncrement(&snapshots);
+            Sleep(2000); // Graphics initialization can load add-ons after ASI startup.
+            Snapshot(reported);
+            InterlockedIncrement(&snapshots);
+        }
+        FreeLibraryAndExitThread(static_cast<HMODULE>(owner), 0);
+    }
+}
+
+// Even one loaded graphics library cannot identify the active renderer.
 static void LogGraphicsLibraries()
 {
     static LONG logged;
@@ -262,6 +331,7 @@ static bool StartLog(HMODULE module, bool startSettings = true)
         LogLocalLoaders();
         NativeFileHashes::Module(module);
         NativeFileHashes::Module(nullptr); // Game executable
+        StartLogWorker(NativeReShade::Run);
     }
 #ifdef NATIVE_CONFIG_MANAGER
     if (startSettings) NativeConfig::Start(module, Log);

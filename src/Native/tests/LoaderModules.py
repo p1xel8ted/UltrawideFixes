@@ -19,10 +19,15 @@ def build(root, bits):
                                   "-property", "installationPath"], text=True).strip()
     setup = Path(vs) / f"VC/Auxiliary/Build/vcvars{bits}.bat"
     (root / "Empty.cpp").write_text('extern "C" __declspec(dllexport) void Empty() {}')
+    (root / "Proxy.cpp").write_text("""
+extern "C" __declspec(dllexport) void ReShadeRegisterAddon() {}
+extern "C" __declspec(dllexport) void ReShadeUnregisterAddon() {}
+""")
     host = Path(__file__).with_name("LoaderHost.cpp")
     compiler = ["cl", "/nologo", "/O2", "/MT", "/EHsc"]
     subprocess.run(["cmd.exe", "/d", "/c", "call", setup, ">nul", "&&",
                     *compiler, "/LD", "Empty.cpp", "&&",
+                    *compiler, "/LD", "Proxy.cpp", "&&",
                     *compiler, f"/DEXPECT_BITS={bits}", host, "user32.lib", "version.lib"],
                    cwd=root, check=True, env={**os.environ, "PATH": str(installer) + os.pathsep + os.environ["PATH"]})
 
@@ -56,6 +61,24 @@ def check(root, bits):
         if [line for line in lines if not line.startswith("SHA-256 ")] != expected:
             raise AssertionError(f"{bits}-bit unexpected snapshot: {snapshot}")
         print(f"{bits}-bit hashes verified for {names}")
+
+    reno = f"ReNoDX-test.ADDON{bits}"
+    for name in (reno, "Late.addon", "Unused.addon", "ReShade64.dll", "Unrelated.dll"):
+        shutil.copyfile(root / "Empty.dll", root / name)
+    shutil.copyfile(root / "Proxy.dll", root / "dxgi.dll")
+    subprocess.run([root / "LoaderHost.exe", "dxgi.dll", "reshade", reno, "ReShade64.dll", "Unrelated.dll"],
+                   cwd=root, check=True, timeout=15)
+    snapshot = (root / "Empty.log").read_text(encoding="utf-8")
+    lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
+    for label, name in (("ReShade loaded", "dxgi.dll"), ("RenoDX loaded (filename)", reno),
+                        ("Possible ReShade (filename)", "ReShade64.dll"),
+                        ("ReShade add-on loaded (extension)", "Late.addon")):
+        digest = hashlib.sha256((root / name).read_bytes()).hexdigest()
+        if lines.count(f"{label}: {name}") != 1 or lines.count(f"SHA-256 {name}: {digest}") != 1:
+            raise AssertionError(snapshot)
+    if any(value in snapshot for value in ("Unused.addon", "Unrelated.dll", "\\", "/")):
+        raise AssertionError(snapshot)
+    print(f"{bits}-bit renamed proxy, RenoDX, add-on and late load checks passed")
 
     for name in ADDED:
         for mode in ("unloaded", "other", "system", "adjacent"):
