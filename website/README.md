@@ -63,6 +63,12 @@ requirement lists with the original Nexus notes. The original requirements
 triples stay intact. `requirementUrls` supplies external HTTPS links by name.
 “Required by” uses only direct references within the same Nexus game.
 
+On [Saved mods](https://www.p1xel8ted.dev/mods/?saved=1), Combined requirements
+uses the visible bookmarks after game and search filters. It follows nested
+requirements once per listing and groups them by Nexus domain. Each dependency
+links back to its direct users with their individual notes. Saved indicates a
+bookmark only. The panel uses the existing account or guest bookmark set.
+
 Every site build publishes [project-registry.json](https://www.p1xel8ted.dev/UltrawideFixes/project-registry.json).
 Use this file for cross-collection lookups. It covers the collection, public Nexus
 listings and the standalone tools selected in [project-sources.json](project-sources.json).

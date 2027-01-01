@@ -162,6 +162,30 @@ nav a[aria-current] {
 #nexusLinks a {
   min-height: 40px;
 }
+#savedRequirements {
+  border-block:1px solid var(--edge);
+  margin-bottom:28px;
+  overflow-wrap:anywhere;
+}
+#savedRequirements summary { cursor:pointer; padding:12px 0; font-weight:600; }
+#savedRequirements summary:hover, #savedRequirements summary::marker { color:var(--sky); }
+#savedRequirements bdi, #savedRequirements small { margin-left:8px; font-weight:400; color:var(--muted); }
+#savedRequirements > div {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));
+  gap:24px 36px;
+  padding:8px 0 24px;
+}
+#savedRequirements h3 { font-size:1.2rem; margin:0 0 12px; }
+#savedRequirements ul { margin:0; padding:0; list-style:none; }
+#savedRequirements li + li { margin-top:12px; }
+#savedRequirements a { display:inline; color:var(--sky); font-weight:500; }
+#savedRequirements a:hover { text-decoration:underline; }
+#savedRequirements details { font-size:.92rem; color:var(--muted); }
+#savedRequirements details summary { padding:5px 0; font-weight:400; width:fit-content; }
+#savedRequirements details div { border-left:2px solid var(--edge); padding:4px 12px; }
+#savedRequirements details a { color:var(--fg); }
+#savedRequirements details p { margin:2px 0 0; }
 #dependencies, #requiredBy {
   border-top: 1px solid var(--edge);
   margin-top: 16px;

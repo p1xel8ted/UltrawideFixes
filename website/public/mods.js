@@ -106,6 +106,7 @@ function browse(listings) {
       (!game.value || mod.domain === game.value) && normalize(mod.name + " " + mod.game).includes(term)
     );
     matches.sort(compare[order.value]);
+    if (onlySaved) showSavedRequirements(matches, listings, filters);
     history.replaceState(null, "", pageURL(filters));
     $("count").textContent = matches.length === pool.length ? pool.length : matches.length + " of " + pool.length;
     $("empty").hidden = matches.length > 0;
@@ -173,6 +174,73 @@ function endorsementLabel(mod) {
   return number.format(mod.endorsements) + (mod.endorsements === 1 ? " endorsement" : " endorsements") + " on Nexus Mods";
 }
 
+function modRequirements(mod, mods) {
+  return mod.requirements.map(([name, notes, id]) => {
+    const dependency = id && mods.find(m => m.domain === mod.domain && m.id === id);
+    return { name, notes, dependency, page: dependency?.page, url: id
+      ? "https://www.nexusmods.com/" + mod.domain + "/mods/" + id
+      : mod.requirementUrls?.[name] };
+  });
+}
+
+function combinedRequirements(matches, listings) {
+  const groups = new Map();
+  const visited = new Set();
+  function visit(mod) {
+    if (visited.has(mod.page)) return;
+    visited.add(mod.page);
+    for (const req of modRequirements(mod, listings)) {
+      if (req.dependency) visit(req.dependency);
+      if (!groups.has(mod.domain)) groups.set(mod.domain, {game: mod.game, items: new Map()});
+      const items = groups.get(mod.domain).items;
+      const id = req.page || req.url || req.name.trim().toLowerCase();
+      if (!items.has(id)) items.set(id, {...req, parents: new Map()});
+      const {parents} = items.get(id);
+      if (!parents.has(mod)) parents.set(mod, new Set());
+      if (req.notes) parents.get(mod).add(req.notes);
+    }
+  }
+  for (const mod of matches) visit(mod);
+  return [...groups.values()].sort((a,b) => a.game.localeCompare(b.game));
+}
+
+function showSavedRequirements(matches, listings, filters) {
+  const panel = $("savedRequirements");
+  const groups = combinedRequirements(matches, listings);
+  panel.hidden = !groups.length;
+  const total = groups.reduce((n,group) => n + group.items.size, 0);
+  panel.querySelector("summary bdi").textContent = number.format(total);
+  const content = panel.querySelector("div");
+  content.replaceChildren();
+  const href = mod => pageURL({...filters, mod:key(mod)});
+  function add(parent, tag, text = "") {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+  for (const group of groups) {
+    const section = add(content,"section");
+    add(section,"h3",group.game).translate = false;
+    const list = add(section,"ul");
+    for (const req of group.items.values()) {
+      const item = add(list,"li");
+      item.append(requirementLink(req, req.dependency && href(req.dependency)));
+      if (saved.has(req.dependency)) add(item,"small","Saved");
+      const users = add(item,"details");
+      add(users,"summary","Required by " + req.parents.size + (req.parents.size === 1 ? " mod" : " mods"));
+      for (const [parent, notes] of [...req.parents].sort(([a],[b]) => compare.name(a,b))) {
+        const line = add(users,"div");
+        const link = add(line,"a",parent.name);
+        link.href = href(parent);
+        link.translate = false;
+        for (const note of notes) add(line,"p",note);
+      }
+      if ([...req.parents.values()].some(notes => notes.size)) users.open = true;
+    }
+  }
+}
+
 function show(mod, mods) {
   current = mod;
   const url = "https://www.nexusmods.com/" + mod.domain + "/mods/" + mod.id;
@@ -204,12 +272,7 @@ function show(mod, mods) {
     $("meta").append(label);
   }
   showHub(mod.hub || mod.steam);
-  const requirements = mod.requirements.map(([name, notes, id]) => {
-    const dependency = id && mods.find(m => m.domain === mod.domain && m.id === id);
-    return { name, notes, page: dependency?.page, url: id
-      ? "https://www.nexusmods.com/" + mod.domain + "/mods/" + id
-      : mod.requirementUrls?.[name] };
-  });
+  const requirements = modRequirements(mod, mods);
   if (requirements.length) renderRequirements($("dependencies"), requirements);
   const dependants = mods.filter(m => m.domain === mod.domain && m.requirements.some(r => r[2] === mod.id));
   if (dependants.length && $("requiredBy")) {
