@@ -209,7 +209,7 @@ function show(mod, mods) {
       ? "https://www.nexusmods.com/" + mod.domain + "/mods/" + id
       : mod.requirementUrls?.[name] };
   });
-  if (requirements.length) renderChecklist($("dependencies"), mod.domain, requirements);
+  if (requirements.length) renderRequirements($("dependencies"), requirements);
   const dependants = mods.filter(m => m.domain === mod.domain && m.requirements.some(r => r[2] === mod.id));
   if (dependants.length && $("requiredBy")) {
     const panel = $("requiredBy");

@@ -167,6 +167,14 @@ nav a[aria-current] {
   margin-top: 16px;
   padding-top: 16px;
 }
+#dependencies h2 {
+  font: 600 16px DM, sans-serif;
+  letter-spacing: normal;
+}
+#dependencies ul {
+  margin: 10px 0 0;
+  gap: 8px;
+}
 #requiredBy summary {
   cursor: pointer;
   font-weight: 600;
