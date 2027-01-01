@@ -57,11 +57,18 @@ async function setup(t, discordStatus, bindings = {}) {
         const form = new URLSearchParams(await request.text());
         assert.equal(form.get("client_id"), signInConfig.clientId);
         assert.equal(form.get("client_secret"), signInConfig.clientSecret);
+        if (form.get("grant_type") === "refresh_token") {
+          assert.equal(form.get("refresh_token"), github.refresh);
+          if (github.revoked) return Response.json({error:"bad_refresh_token"});
+          github.token = crypto.randomUUID();
+          github.refresh = crypto.randomUUID();
+          return Response.json({access_token:github.token, refresh_token:github.refresh, expires_in:28800});
+        }
         assert.equal(form.get("redirect_uri"), site + "/");
         if (form.get("code") !== grant.code || form.get("code_verifier") !== grant.verifier) {
           return Response.json({ error: "bad_verification_code" });
         }
-        return Response.json({ access_token: github.token, expires_in: github.lifetime });
+        return Response.json({ access_token: github.token, expires_in: github.lifetime, refresh_token: github.refresh });
       }
       if (request.url === "https://api.github.com/user") {
         assert.equal(request.headers.get("Authorization"), "Bearer " + github.token);
@@ -172,6 +179,77 @@ async function setup(t, discordStatus, bindings = {}) {
 }
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
+
+test("release reactions rotate encrypted credentials once without extending site access", async t => {
+  const { account, mf, db, github } = await setup(t, null, loginSettings);
+  github.refresh = crypto.randomUUID();
+  const response = await mf.dispatchFetch(api + "/account/login", {
+    method:"POST", headers:{origin:site, "Content-Type":"application/json"},
+    body:JSON.stringify({...grant, rememberSite:true}),
+  });
+  const auth = {cookie:response.headers.get("set-cookie").split(";")[0], authorization:"Session"};
+  assert.ok(!(await response.text()).includes(github.refresh));
+  const expiry = await db.prepare("SELECT expires FROM site_sessions").first("expires");
+  await db.prepare("DELETE FROM account_sessions").run();
+  const react = () => account("/reactions/LiveALive",auth);
+  for (let round = 1; round <= 2; round++) {
+    const before = github.refresh;
+    await db.prepare("UPDATE site_sessions SET github_expires=0").run();
+    await Promise.all([react(), react()]);
+    assert.equal(github.calls, 1 + round);
+    assert.notEqual(github.refresh, before);
+    const row = await db.prepare("SELECT * FROM site_sessions").first();
+    assert.equal(row.expires,expiry);
+    assert.ok(!Buffer.from(row.github).includes(github.refresh));
+    assert.ok(!Buffer.from(row.github).includes(github.token));
+  }
+  github.revoked = true;
+  await db.prepare("UPDATE site_sessions SET github_expires=0").run();
+  await account("/reactions/LiveALive",auth,undefined,428);
+  await account("/reactions/LiveALive",auth,undefined,428);
+  assert.equal(github.calls,4);
+  await account("",auth);
+  await account("/logout",auth,{});
+  assert.equal(await db.prepare("SELECT count(*) AS n FROM site_sessions").first("n"),0);
+});
+
+test("site login keeps local features for 30 days without extending GitHub access", async t => {
+  const { account, mf, db, submit, moderate, vote } = await setup(t, null, loginSettings);
+  const login = () => mf.dispatchFetch(api + "/account/login", {
+    method: "POST", headers: { origin: site, "Content-Type": "application/json" },
+    body: JSON.stringify({...grant, rememberSite:true}),
+  });
+  const response = await login();
+  const value = response.headers.get("set-cookie");
+  assert.match(value, /^__Host-uwf-site=[a-f0-9]{64}; Path=\/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=2592000$/);
+  const auth = {cookie:value.split(";")[0], authorization:"Session"};
+  const remaining = await db.prepare("SELECT expires-unixepoch() AS remaining FROM site_sessions").first("remaining");
+  assert.ok(remaining > 2591900 && remaining <= 2592000);
+  await account("/manage/maintenance",auth,undefined,403);
+  await account("",{...auth,origin:"https://other.example"},undefined,403);
+  await account("",{authorization:"Session"},undefined,401);
+  await account("/reactions/LiveALive",auth);
+  await db.prepare("UPDATE account_sessions SET expires=0").run();
+  await db.prepare("UPDATE site_sessions SET github_expires=0").run();
+  await account("/reactions/LiveALive",auth,undefined,428);
+  const page = "mod:graveyardkeeper/41";
+  const updated = "2026-12-31T01:22:33Z";
+  await account("/save",auth,{page, active:true});
+  await account("/follow",auth,{page, active:true, updated});
+  await account("/reactions/"+page,auth,{reaction:"heart",active:true});
+  const {id} = await submit({},201,auth);
+  await moderate(id,{status:"Requested"});
+  await vote(id,true,crypto.randomUUID(),200,auth);
+  const restored = (await account("",auth)).account;
+  assert.deepEqual(restored.saved,[page]);
+  assert.deepEqual(restored.following,{[page]:updated});
+  assert.deepEqual(restored.votes,[id]);
+  await db.prepare("UPDATE site_sessions SET expires=0").run();
+  await account("",auth,undefined,401);
+  await db.prepare("UPDATE site_sessions SET expires=unixepoch()+60").run();
+  await account("/logout",auth,{});
+  await account("",auth,undefined,401);
+});
 
 test("remembered management survives account expiry but cannot act as a GitHub session", async t => {
   const { account, github, mf, db } = await setup(t, null, loginSettings);

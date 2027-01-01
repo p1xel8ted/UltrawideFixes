@@ -3,6 +3,7 @@ const dialog = $("accountDialog");
 const button = $("accountButton");
 const { api, client } = button.dataset;
 const sessionKey = "uwf-session";
+const rememberedKey = "uwf-site-login";
 const pendingKey = "uwf-github-login";
 const messageKey = "uwf-login-message";
 const writes = new Set();
@@ -11,8 +12,16 @@ let catalog;
 export let account;
 
 export function authorization() {
+  if (token === "Session") return { Authorization: "Session" };
   return token ? { Authorization: "Bearer " + token } : {};
 }
+
+// Only a change notification is shared between tabs. The cookie is HttpOnly.
+window.addEventListener("storage", event => {
+  if (event.key !== rememberedKey && event.key !== "uwf-owner-logout") return;
+  sessionStorage.removeItem(sessionKey);
+  if (!sessionStorage.getItem(pendingKey)) location.reload();
+});
 
 export function report(error) {
   const region = dialog.open ? $("accountMessage") : $("accountError");
@@ -23,7 +32,7 @@ export function report(error) {
 async function call(path, data) {
   const response = await fetch(api + "/account" + path, {
     method: data ? "POST" : "GET",
-    credentials: path === "/login" || path === "/logout" ? "include" : "omit",
+    credentials: "include",
     headers: { ...authorization(), ...(data && { "Content-Type": "application/json" }) },
     body: data && JSON.stringify(data),
     keepalive: path === "/save" || path === "/follow" || (!!data && path.startsWith("/reactions/mod:")),
@@ -32,8 +41,9 @@ async function call(path, data) {
   });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401) sessionStorage.removeItem(sessionKey);
-    throw new Error(result.error || "Couldn’t load your account. Please try again.");
+    const error = new Error(result.error || "Couldn’t load your account. Please try again.");
+    error.status = response.status;
+    throw error;
   }
   return result;
 }
@@ -59,7 +69,7 @@ document.addEventListener("click", async (event) => {
   if (results.every(result => result.status === "fulfilled")) location.assign(href);
 });
 
-async function signIn() {
+export async function signIn() {
   const back = location.pathname === "/mods/" ? "/mods/" + location.search + location.hash : location.hash;
   await (await import("./github-login.js")).signIn(client, back);
 }
@@ -77,14 +87,22 @@ async function restore(params) {
     try {
       if (!params.get("code")) throw new Error("Sign-in cancelled. You’re browsing as a guest.");
       const result = await call("/login", { code: params.get("code"), verifier: pending.verifier,
-        rememberDashboard: pending.back === "#manage" });
-      sessionStorage.setItem(sessionKey, result.token);
+        rememberSite: true });
+      // Preserve the short tab login for browsers that reject cross-site cookies.
+      token = "Session";
+      try {
+        await call("");
+        sessionStorage.removeItem(sessionKey);
+        localStorage.setItem(rememberedKey, crypto.randomUUID());
+      } catch {
+        token = result.token;
+        sessionStorage.setItem(sessionKey, token);
+      }
       if (pending.back === "#manage" && result.account.manager) {
         location.replace("/UltrawideFixes/manage/");
         return;
       }
       if (!mods) {
-        token = result.token;
         return result.account;
       }
     } catch (error) {
@@ -99,8 +117,17 @@ async function restore(params) {
     sessionStorage.removeItem(messageKey);
     report(new Error(message));
   }
-  token = sessionStorage.getItem(sessionKey);
-  if (token) return (await call("")).account;
+  token = sessionStorage.getItem(sessionKey) || (localStorage.getItem(rememberedKey) && "Session");
+  if (token) {
+    try {
+      return (await call("")).account;
+    } catch (error) {
+      if (error.status !== 401) throw error;
+      if (token === "Session") localStorage.removeItem(rememberedKey);
+      sessionStorage.removeItem(sessionKey);
+      token = null;
+    }
+  }
 }
 
 function followed() {
@@ -184,9 +211,10 @@ export async function initialize(games, params) {
     try {
       await call("/logout", {});
     } catch (error) {
-      if (sessionStorage.getItem(sessionKey)) return report(error);
+      if (error.status !== 401) return report(error);
     }
     sessionStorage.removeItem(sessionKey);
+    localStorage.removeItem(rememberedKey);
     localStorage.setItem("uwf-owner-logout", crypto.randomUUID());
     location.reload();
   };

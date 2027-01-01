@@ -123,8 +123,9 @@ async function showReactions(game, github = {}, article) {
     row.replaceChildren();
     githubLinks(false);
     const retry = document.createElement("button");
-    retry.textContent = "Retry reactions";
-    retry.onclick = () => showReactions(game, github, article);
+    const reconnect = signedIn && !mod && [401, 428].includes(error.status);
+    retry.textContent = reconnect ? "Reconnect GitHub" : "Retry reactions";
+    retry.onclick = reconnect ? () => profile.signIn().catch(profile.report) : () => showReactions(game, github, article);
     row.append(retry);
     if (mod) {
       const message = document.createElement("small");
@@ -162,6 +163,7 @@ async function showReactions(game, github = {}, article) {
           await service.setReaction(page, id, active);
       } catch (error) {
         pressed(button, mine.has(id));
+        if (signedIn && !mod && [401, 428].includes(error.status)) return showReactions(game, github, article);
         message.textContent = "Reaction not saved. " + error.message;
         return;
       } finally {

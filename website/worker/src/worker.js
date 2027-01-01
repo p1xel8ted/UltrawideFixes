@@ -1,4 +1,4 @@
-import { AccountError, accountData, authenticate, changeGame, hash, signIn, validPage, isOwner } from "./account.js";
+import { AccountError, accountData, authenticate, changeGame, hash, signIn, siteSession, validPage, isOwner } from "./account.js";
 import { maintenance } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
@@ -347,10 +347,10 @@ async function moderate(request, env, url, owner = false) {
   return Response.json({ ok: true });
 }
 
-const ownerLifetime = 30 * 86400;
-function ownerCookie(value) {
-  return "__Host-uwf-owner=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=" +
-    (value ? ownerLifetime : 0);
+const rememberedLifetime = 30 * 86400;
+function sessionCookie(name, value) {
+  return "__Host-uwf-" + name + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=" +
+    (value ? rememberedLifetime : 0);
 }
 
 async function rememberedOwner(request, db) {
@@ -364,6 +364,7 @@ async function revoke(db, digest) {
   await db.batch([
     db.prepare("DELETE FROM account_sessions WHERE digest=?").bind(digest),
     db.prepare("DELETE FROM owner_sessions WHERE account_digest=?").bind(digest),
+    db.prepare("DELETE FROM site_sessions WHERE account_digest=?").bind(digest),
   ]);
 }
 
@@ -372,8 +373,18 @@ async function accountRoute(request, env, path) {
   if (request.method === "POST" && path === "/account/login") {
     const data = await body(request);
     await limitChanges(request, env, "login", "signin");
-    const result = await signIn(env, data);
+    const siteCookie = data.rememberSite === true ? (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "") : "";
+    const result = await signIn(env, data, siteCookie, rememberedLifetime);
     const prior = await rememberedOwner(request, env.DB);
+    const previousSite = await siteSession(request, env.DB);
+    if (previousSite) await revoke(env.DB, previousSite.digest);
+    if (siteCookie) {
+      if (prior) await revoke(env.DB, prior.digest);
+      const response = Response.json(result);
+      response.headers.append("Set-Cookie", sessionCookie("site", siteCookie));
+      if (prior) response.headers.append("Set-Cookie", sessionCookie("owner", ""));
+      return response;
+    }
     if (prior && result.account.manager && data.rememberDashboard !== true) return Response.json(result);
     if (prior) await revoke(env.DB, prior.digest);
     let cookie = "";
@@ -381,9 +392,9 @@ async function accountRoute(request, env, path) {
       cookie = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
       await env.DB.prepare(`INSERT INTO owner_sessions (digest, account_digest, voter, expires)
         SELECT ?, digest, voter, unixepoch()+? FROM account_sessions WHERE digest=?`)
-        .bind(await hash(cookie), ownerLifetime, await hash(result.token)).run();
+        .bind(await hash(cookie), rememberedLifetime, await hash(result.token)).run();
     }
-    return Response.json(result, { headers: { "Set-Cookie": ownerCookie(cookie) } });
+    return Response.json(result, { headers: { "Set-Cookie": sessionCookie("owner", cookie) } });
   }
   const page = path.match(/^\/account\/reactions\/(.+)$/)?.[1];
   if (validPage(page) && (request.method === "GET" || request.method === "POST")) {
@@ -393,7 +404,7 @@ async function accountRoute(request, env, path) {
   }
   const dashboard = path.startsWith("/account/manage/");
   const logout = path === "/account/logout" && request.method === "POST";
-  const remembered = dashboard || logout ? await rememberedOwner(request, env.DB) : null;
+  const remembered = dashboard || logout ? await siteSession(request, env.DB) || await rememberedOwner(request, env.DB) : null;
   if (path === "/account/manage/session" && request.method === "GET") {
     return Response.json({ remembered: !!remembered && await isOwner(remembered.voter) });
   }
@@ -408,7 +419,9 @@ async function accountRoute(request, env, path) {
   if (logout) {
     await revoke(env.DB, session.digest);
     if (remembered && remembered.digest !== session.digest) await revoke(env.DB, remembered.digest);
-    return Response.json({ ok: true }, { headers: { "Set-Cookie": ownerCookie("") } });
+    const response = Response.json({ ok: true });
+    for (const name of ["site", "owner"]) response.headers.append("Set-Cookie", sessionCookie(name, ""));
+    return response;
   }
   if (request.method === "POST" && (path === "/account/save" || path === "/account/follow")) {
     await limitChanges(request, env, "account", session.voter);
@@ -449,6 +462,7 @@ async function route(request, env, url, ctx) {
 
 export default {
   async scheduled(_event, env) {
+    await env.DB.prepare("DELETE FROM site_sessions WHERE expires <= unixepoch()").run();
     await env.DB.prepare("DELETE FROM owner_sessions WHERE expires <= unixepoch()").run();
     await env.DB.prepare("DELETE FROM account_sessions WHERE expires <= unixepoch()").run();
     const config = steamConfig(env);
@@ -477,11 +491,11 @@ export default {
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set("Vary", "Origin");
     if (publicSite) {
-      if (url.pathname.startsWith("/account/")) response.headers.set("Access-Control-Allow-Credentials", "true");
       response.headers.set("Access-Control-Allow-Origin", origin);
       response.headers.set("Access-Control-Allow-Methods", url.pathname.startsWith("/account/manage/")
         ? "GET, POST, PATCH, DELETE, OPTIONS" : "GET, POST, OPTIONS");
       const authorized = /^\/(account(?:\/.*)?|requests(?:\/[1-9]\d*\/vote)?)$/.test(url.pathname);
+      if (authorized) response.headers.set("Access-Control-Allow-Credentials", "true");
       response.headers.set("Access-Control-Allow-Headers", authorized ? "Content-Type, Authorization" : "Content-Type");
     }
     return response;

@@ -41,7 +41,8 @@ async function githubUser(env, { code, verifier }, { clientId, clientSecret }) {
     }),
   });
   if (!exchange.ok) throw new AccountError(502, "GitHub sign-in is unavailable. Try again later.");
-  const { access_token: token, expires_in: lifetime = sessionSeconds } = await exchange.json();
+  const { access_token: token, expires_in, refresh_token: refresh } = await exchange.json();
+  const lifetime = expires_in ?? sessionSeconds;
   if (typeof token !== "string" || !token || !Number.isSafeInteger(lifetime) || lifetime <= 0) {
     throw new AccountError(401, "GitHub could not confirm your sign-in. Please try again.");
   }
@@ -56,7 +57,7 @@ async function githubUser(env, { code, verifier }, { clientId, clientSecret }) {
   if (!Number.isSafeInteger(id) || id <= 0 || typeof login !== "string" || !login || login.length > 100) {
     throw new AccountError(502, "GitHub returned an incomplete profile.");
   }
-  return { login, voter: await hash("github/" + id), token, expires };
+  return { login, voter: await hash("github/" + id), token, expires, refresh, lifetime: expires_in };
 }
 
 // GitHub's numeric account ID survives renames. Never use a submitted login as authority.
@@ -81,30 +82,54 @@ export async function accountData(db, { voter, login }) {
   };
 }
 
-export async function signIn(env, data) {
-  const config = await settings(env);
-  const { voter, login, token: github, expires } = await githubUser(env, data, config);
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const token = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-  const digest = await hash(token);
+async function seal(key, digest, value) {
   // Prefix the sealed token with its random 96-bit IV. Bind it to this one site session.
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt({
     name: "AES-GCM", iv, additionalData: utf8.encode(digest),
-  }, config.key, utf8.encode(github));
+  }, key, utf8.encode(value));
   const sealed = new Uint8Array(iv.length + encrypted.byteLength);
   sealed.set(iv);
   sealed.set(new Uint8Array(encrypted), iv.length);
-  await env.DB.batch([
+  return sealed.buffer;
+}
+
+export async function signIn(env, data, cookie, maxAge) {
+  const config = await settings(env);
+  const { voter, login, token: github, expires, refresh, lifetime } = await githubUser(env, data, config);
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  const digest = await hash(token);
+  const writes = [
     env.DB.prepare("DELETE FROM account_sessions WHERE expires <= unixepoch()"),
     env.DB.prepare("INSERT INTO account_sessions (digest, voter, login, github, expires) VALUES (?, ?, ?, ?, ?)")
-      .bind(digest, voter, login, sealed.buffer, expires),
-  ]);
+      .bind(digest, voter, login, await seal(config.key, digest, github), expires),
+  ];
+  if (cookie) {
+    const credentials = await seal(config.key, "site/" + digest, JSON.stringify({ github, refresh }));
+    writes.push(env.DB.prepare(`INSERT INTO site_sessions
+      (digest,account_digest,voter,login,github,github_expires,expires)
+      VALUES(?,?,?,?,?,unixepoch()+?,unixepoch()+?)`)
+      .bind(await hash(cookie), digest, voter, login, credentials, Math.min(lifetime ?? maxAge, maxAge), maxAge));
+  }
+  await env.DB.batch(writes);
   return { token, account: await accountData(env.DB, { voter, login }) };
+}
+
+export async function siteSession(request, db) {
+  const cookie = /(?:^|;\s*)__Host-uwf-site=([a-f0-9]{64})(?:;|$)/.exec(request.headers.get("Cookie") || "");
+  if (!cookie) return null;
+  return db.prepare(`SELECT account_digest AS digest, voter, login FROM site_sessions
+    WHERE digest = ? AND expires > unixepoch()`).bind(await hash(cookie[1])).first();
 }
 
 export async function authenticate(request, env) {
   if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new AccountError(403, "Origin not allowed.");
+  if (request.headers.get("Authorization") === "Session") {
+    const site = await siteSession(request, env.DB);
+    if (!site) throw new AccountError(401, "Your site login expired. Sign in again.");
+    return site;
+  }
   const bearer = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") || "");
   const session = bearer && await env.DB.prepare(`SELECT digest, voter, login, github FROM account_sessions
     WHERE digest = ? AND expires > unixepoch()`).bind(await hash(bearer[1])).first();
@@ -112,19 +137,67 @@ export async function authenticate(request, env) {
   return session;
 }
 
-// Only the Worker can use this credential, for reactions on the collection's public releases.
-export async function githubSession(request, env) {
-  const { digest, login, github, voter } = await authenticate(request, env);
-  const { key } = await settings(env);
+async function unseal(key, digest, github) {
   const sealed = new Uint8Array(github);
   try {
     const plain = await crypto.subtle.decrypt({
       name: "AES-GCM", iv: sealed.subarray(0, 12), additionalData: utf8.encode(digest),
     }, key, sealed.subarray(12));
-    return { login, voter, token: new TextDecoder().decode(plain) };
+    return new TextDecoder().decode(plain);
   } catch {
     throw new AccountError(401, "Please sign in with GitHub again.");
   }
+}
+
+// GitHub rotates refresh tokens. Only one request may exchange a given token.
+async function releaseToken(db, digest, config) {
+  const label = "site/" + digest;
+  const reconnect = new AccountError(428, "Reconnect GitHub to react to this release.");
+  const unavailable = new AccountError(503, "GitHub renewal is unavailable. Try again shortly.");
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const row = await db.prepare(`SELECT github, github_expires, unixepoch() AS now FROM site_sessions
+      WHERE account_digest=? AND expires>unixepoch()`).bind(digest).first();
+    if (!row) throw reconnect;
+    const { github, refresh } = JSON.parse(await unseal(config.key, label, row.github));
+    if (row.github_expires > row.now) return github;
+    if (!refresh) throw reconnect;
+    const lock = await db.prepare(`UPDATE site_sessions SET refreshing_until=unixepoch()+20
+      WHERE account_digest=? AND github_expires=? AND refreshing_until<=unixepoch()
+      AND expires>unixepoch() RETURNING refreshing_until`).bind(digest, row.github_expires).first();
+    if (!lock) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      continue;
+    }
+    const response = await fetch("https://github.com/login/oauth/access_token", {
+      method:"POST", redirect:"manual", signal:AbortSignal.timeout(10000),
+      headers:{Accept:"application/json", "User-Agent":"UltrawideFixes"},
+      body:new URLSearchParams({client_id:config.clientId, client_secret:config.clientSecret,
+        grant_type:"refresh_token", refresh_token:refresh}),
+    });
+    if (!response.ok) throw unavailable;
+    const next = await response.json();
+    if (next.error === "bad_refresh_token" || next.error === "invalid_grant") {
+      await db.prepare("UPDATE site_sessions SET github=? WHERE account_digest=? AND refreshing_until=?")
+        .bind(await seal(config.key, label, "{}"), digest, lock.refreshing_until).run();
+      throw reconnect;
+    }
+    if (!next.access_token || !next.refresh_token || !Number.isSafeInteger(next.expires_in) || next.expires_in <= 0)
+      throw unavailable;
+    const sealed = await seal(config.key, label, JSON.stringify({ github:next.access_token, refresh:next.refresh_token }));
+    const saved = await db.prepare(`UPDATE site_sessions SET github=?, github_expires=unixepoch()+?, refreshing_until=0
+      WHERE account_digest=? AND refreshing_until=? AND expires>unixepoch() RETURNING 1`)
+      .bind(sealed, next.expires_in, digest, lock.refreshing_until).first();
+    if (!saved) throw reconnect;
+    return next.access_token;
+  }
+  throw unavailable;
+}
+
+export async function githubSession(request, env) {
+  const { digest, login, github, voter } = await authenticate(request, env);
+  const config = await settings(env);
+  const token = github ? await unseal(config.key, digest, github) : await releaseToken(env.DB, digest, config);
+  return { login, voter, token };
 }
 
 export function validPage(page) {

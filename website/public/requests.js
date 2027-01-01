@@ -37,6 +37,7 @@ async function send(path, body) {
   let response;
   try {
     response = await fetch(api + path, {
+        credentials: body && path.startsWith("/requests") && account ? "include" : "omit",
       method: body ? "POST" : "GET",
       headers: {
         ...(typeof body === "string" && { "Content-Type": "application/json" }),

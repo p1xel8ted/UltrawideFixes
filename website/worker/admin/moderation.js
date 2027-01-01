@@ -384,6 +384,10 @@ if (siteApi) {
       await openMaintenance();
     });
     window.addEventListener("storage", event => {
+      if (event.key === "uwf-site-login" && event.newValue) {
+        sessionStorage.removeItem("uwf-session");
+        location.reload();
+      }
       if (event.key === "uwf-owner-logout") {
         sessionStorage.removeItem("uwf-session");
         signOut();
@@ -414,6 +418,7 @@ $("logout").onclick = async () => {
   } catch {
     message("Could not confirm sign-out. Check your connection and try again.", true);
   } finally {
+    localStorage.removeItem("uwf-site-login");
     localStorage.setItem("uwf-owner-logout", crypto.randomUUID());
   }
 };
