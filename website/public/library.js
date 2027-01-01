@@ -231,6 +231,7 @@ function linkGame(link, game) {
 
 function mode() {
   if (!ready) return;
+  if ($("guide").open) $("guide").close();
   if (viewer.open) viewer.close();
   const route = /^#game\/([^/]*)(?:\/(.*))?$/.exec(location.hash);
   if (route) {
@@ -372,6 +373,7 @@ function downloadLinks({ files, external, retired }) {
 }
 
 async function openGame(game) {
+  resetGuide();
   // A pasted URL can change games without reloading this tab.
   if (browse && browse.game !== game) browse = null;
   current = game;
@@ -423,6 +425,7 @@ async function openGame(game) {
   $("notice").textContent = release.retired || (release.notes ? "" : "No release notes yet.");
   // Only the allowlisted markup emitted by release_html.py enters this container.
   notes.innerHTML = release.notes;
+  if (!release.retired) setupGuide(game,release.files);
   sectionLinks((section) => gameURL(game) + "/" + section);
   setupScreenshots(notes.querySelectorAll("img.release-shot"));
   const section = location.hash.split("/")[2];

@@ -39,6 +39,8 @@
           <a id="changes">Logs <i data-i="external"></i></a>
         </div>
 <!-- /mods -->
+        <button id="guideOpen" class="control" aria-haspopup="dialog" hidden><span>Installation guide</span><b id="guideLevel"></b></button>
+        <div id="guideAlert" hidden></div>
         <button id="followGame" aria-pressed="false" hidden><i data-i="bell"></i><span>Follow updates</span></button>
         <a id="reportIssue" target="_blank" rel="noopener noreferrer" hidden>Report an issue on GitHub<i data-i="external"></i></a>
 <!-- mods -->
@@ -79,6 +81,34 @@
         <div id="notes" class="markdown-body"></div>
       </div>
     </main>
+    <dialog id="guide" aria-labelledby="guideTitle">
+      <div class="detailhead">
+        <h2 id="guideTitle">Installation guide</h2>
+        <button autofocus aria-label="Close" id="guideClose"><i data-i="x"></i></button>
+      </div>
+      <div id="guideBody">
+        <h3 id="guideName" translate="no"></h3>
+        <div id="guideOptions">
+          <label><span>Storefront</span><select id="guideStore" class="control">
+            <option value="">All stores</option><option value="steam">Steam</option>
+            <option value="gog">GOG</option><option value="epic">Epic Games</option>
+            <option value="xbox">Xbox / Game Pass</option>
+          </select></label>
+          <label><span>Platform</span><select id="guideOS" class="control">
+            <option value="">All platforms</option><option value="windows">Windows</option>
+            <option value="deck">Steam Deck / Proton</option><option value="linux">Linux</option><option value="mac">macOS</option>
+          </select></label>
+          <label hidden><span>Mod loader</span><select id="guideLoader" class="control"></select></label>
+        </div>
+        <div id="guideSteps"></div>
+        <details id="guideHelp"><summary>Troubleshooting</summary><div></div></details>
+      </div>
+      <div id="guideActions">
+        <button class="control" id="guideCopy">Copy steps</button>
+        <span id="guideStatus" role="status"></span>
+        <textarea id="guideText" aria-label="Installation instructions" readonly hidden></textarea>
+      </div>
+    </dialog>
     <dialog id="viewer" aria-label="Screenshot viewer">
       <div class="detailhead">
         <a id="original" target="_blank" rel="noopener noreferrer">Open full size <i data-i="external"></i></a>

@@ -4,6 +4,43 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(__dirname + "/install.js", "utf8");
+const guide = fs.readFileSync(__dirname + "/guide.js", "utf8");
+const {guidePackages,guideWarnings,guideDifficulty} = vm.runInNewContext(
+  guide + "\n({guidePackages,guideWarnings,guideDifficulty})",
+  {$:()=>({}),document:{addEventListener(){}},guideInfo:{}}
+);
+
+test("store, OS and loader filters preserve only applicable variants", () => {
+  const files = ["Windows-GamePass","WindowsProton-Steam","MacOS"].map(name=>({name}));
+  assert.deepEqual(guidePackages(files,"steam","deck"),[files[1]]);
+  assert.deepEqual(guidePackages(files,"xbox","windows"),[files[0]]);
+  assert.deepEqual(guidePackages(files,"","mac"),[files[2]]);
+  assert.deepEqual(guidePackages(files,"gog","windows"),[]);
+  const builds = [{name:"GOG.Mono.7z"},{name:"SteamEpic.Il2CPP.zip"}];
+  assert.deepEqual(guidePackages(builds,"epic",""),[builds[1]]);
+  const loaders = [{name:"_BepInEx.7z"},{name:"_MelonLoader.7z"}];
+  assert.deepEqual(guidePackages(loaders,"","","MelonLoader"),[loaders[1]]);
+  assert.deepEqual(guidePackages([{name:"generic.zip"}],"steam",""),[{name:"generic.zip"}]);
+});
+
+test("replacement warnings stay scoped to the documented pack and fix", () => {
+  const group = {items:new Map([["mod:sunhaven/30",{}]]),final:[]};
+  assert.match(guideWarnings("mod:sunhaven/31",group)[0][1],/Vortex/);
+  assert.equal(guideWarnings("mod:sunhaven/31").length,0);
+  assert.match(guideWarnings("VampireSurvivors")[0][1],/794/);
+  assert.equal(guideWarnings("NineSols").length,0);
+});
+
+test("difficulty distinguishes simple, multi-package, mixed-loader and retired releases", () => {
+  const data = {info:{loader:"ASI"},files:[{}],alerts:[]};
+  assert.equal(guideDifficulty(data),"Easy");
+  data.files.push({});
+  assert.equal(guideDifficulty(data),"Moderate");
+  data.info.loader = "BepInEx 6 / MelonLoader";
+  assert.equal(guideDifficulty(data),"Advanced");
+  data.info.status = "deprecated";
+  assert.equal(guideDifficulty(data),"Retired");
+});
 const {combinedRequirements: plan, compareVersions, installRules} =
   vm.runInNewContext(source + "\n;({combinedRequirements,compareVersions,installRules})");
 

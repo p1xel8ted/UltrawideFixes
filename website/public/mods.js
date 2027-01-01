@@ -225,7 +225,10 @@ function renderInstallPlan(content, groups, filters, listing) {
   for (const group of groups) {
     const section = add(content,"section");
     if (listing) add(section,"h2","Installation order");
-    else add(section,"h3",group.game).translate = false;
+    else {
+      add(section,"h3",group.game).translate = false;
+      showGuideWarnings(section,guideWarnings(null,group));
+    }
     for (const {name,conflict,minimum} of group.warnings.values()) {
       const warning = add(section,"p");
       warning.className = "installWarning";
@@ -343,13 +346,16 @@ function show(mod, mods) {
   $("images").href = url + "?tab=images";
   $("changes").href = url + "?tab=logs";
   $("release").href = url;
+  setupGuide(mod,[],plan[0]);
   const endorsements = $("nexusEndorsements");
   endorsements.querySelector("span").textContent = number.format(mod.endorsements);
   endorsements.title = endorsementLabel(mod);
   endorsements.setAttribute("aria-label", endorsements.title);
   showReactions(mod);
   if (mod.hasDescription) {
-    loadDescription(mod).catch((error) => {
+    loadDescription(mod).then(() => {
+      if ($("guide").open) renderGuide();
+    }).catch((error) => {
       console.warn(error);
       $("notice").textContent = "Couldn’t load the full description. View it on Nexus Mods or refresh the page.";
     });

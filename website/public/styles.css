@@ -2176,3 +2176,37 @@ html:not(:lang(en)) .intro h1:lang(ru), .intro h1:is(:lang(ko),:lang(zh),:lang(j
   .largeType #preferences { padding:16px; }
 }
 .largeType .info time { white-space:normal; overflow-wrap:anywhere; }
+
+/* Installation guide */
+#guideOpen { width:100%; justify-content:space-between; flex-wrap:wrap; height:auto; min-height:44px; padding:9px 12px; text-align:left }
+#guideOpen b, .guideMeta span { color:var(--sky); font-size:.875rem }
+#guide[open] { display:flex; flex-direction:column; overflow:hidden }
+#guide .detailhead, #guideActions { flex:none; border-bottom:1px solid var(--edge) }
+#guideBody { padding:20px 24px; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; line-height:1.55 }
+#guideName { font-size:1.25rem }
+#guideOptions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; margin:16px 0 }
+#guideOptions label { color:var(--muted); font-size:.875rem; min-width:0 }
+#guideOptions select { margin-top:4px; width:100%; color:var(--fg) }
+.guideMeta,#guideActions { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+.guideMeta { justify-content:space-between; color:var(--muted); padding-bottom:14px; border-bottom:1px solid var(--edge) }
+#guide h4 { margin-top:18px; font-size:1.1rem }
+#guide :is(p,ul,ol,li,pre) { margin-top:8px }
+#guide :is(ul,ol) { padding-left:1.45em }
+#guide ol { list-style:decimal }
+#guide ul { list-style:disc }
+#guide li::marker { color:var(--sky) }
+#guide a, .guideWarning a { display:inline; color:var(--sky); white-space:normal }
+#guide :is(pre,code) { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--sky) }
+#guideHelp { margin-top:22px; border-top:1px solid var(--edge) }
+#guideHelp summary { padding:14px 0 4px; font-weight:bold; cursor:pointer }
+#guideHelp :is(code,bdi), #guideHelp div > a { display:block; margin-top:6px }
+.guideWarning { border-left:3px solid #e7b36b; padding:4px 12px; font-size:.94rem }
+.guideWarning span { display:block }
+#guideActions { border-top:1px solid var(--edge); padding:14px 24px; color:var(--sky) }
+#guideCopy { color:var(--bg); background:var(--sky) }
+#guideText { width:100%; max-height:14dvh }
+@media(max-width:540px) {
+  #guideBody, #guideActions, #guide .detailhead { padding:12px 16px }
+  #guide .detailhead h2 { font-size:1.2rem }
+  #guide h4 { font-size:1rem; hyphens:auto }
+}

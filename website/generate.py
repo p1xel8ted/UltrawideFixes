@@ -412,6 +412,7 @@ def build_details(output, registry=None):
     (output / "preferences.js").write_text(preferences, encoding="utf-8")
     shared += "\n" + preferences
     shared += "\n" + (HERE / "reactions.js").read_text(encoding="utf-8")
+    shared += "\n" + (HERE / "guide.js").read_text(encoding="utf-8")
     for kind, html, script in (("fixes", "index.html", "library.js"), ("mods", "mods.html", "mods.js")):
         page = (output / html).read_text(encoding="utf-8")
         code = (output / script).read_text(encoding="utf-8")
@@ -421,6 +422,14 @@ def build_details(output, registry=None):
         write_changed(output / html, configure_requests(render_detail(page, kind)))
         targets = issue_targets(registry, kind == "mods") if registry else {}
         routing = "const issueTargets = " + json.dumps(targets, separators=(",", ":")) + ";"
+        guide = {}
+        for key in targets:
+            page_info = registry["pages"][key]
+            project = registry["projects"][page_info["project"]]
+            guide[key] = {k: project.get(k) for k in ("engine", "loader", "status")}
+            if page_info.get("downloadPage"):
+                guide[key]["redirect"] = registry["pages"][page_info["downloadPage"]]["url"]
+        routing += "\nconst guideInfo = " + json.dumps(guide, separators=(",", ":")) + ";"
         write_changed(output / script, shared + "\n" + routing + "\n" + code)
 
 

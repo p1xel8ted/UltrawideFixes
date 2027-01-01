@@ -69,6 +69,14 @@ requirements once per listing and groups them by Nexus domain. Each dependency
 links back to its direct users with their individual notes. Saved indicates a
 bookmark only. The panel uses the existing account or guest bookmark set.
 
+Both collections build their installation guide from published instructions,
+registry metadata and labelled downloads. Difficulty is an estimate. Multiple
+loaders, patchers, cycles or three prerequisites indicate advanced setup.
+Other dependencies, package choices and special warnings generally indicate
+moderate setup. The remaining guides are marked easy. Filters narrow filenames
+without verifying store or platform support. Keep replacement warnings in
+`guideWarnings` scoped to the releases or packs that document them.
+
 The installation order follows dependencies before their consumers. Items in
 the last step can be installed in any order. A cycle suppresses the suggested
 order for that game. Keep `install.js` aligned with the plugins’ BepInDependency

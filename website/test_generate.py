@@ -51,6 +51,7 @@ class DetailPageTests(unittest.TestCase):
                 self.assertTrue({"reactionPanel", "siteTotals"} <= set(ids))
                 self.assertTrue({"feedButton", "feed", "myUpdates", "feedFilter", "feedList", "feedRead"} <= set(ids))
                 self.assertTrue({"compat", "compatChoices", "compatEditor", "compatIssue"} <= set(ids))
+                self.assertTrue({"guideOpen", "guide", "guideCopy", "guideSteps", "guideHelp"} <= set(ids))
                 self.assertLess(page.index('id="releaseTools"'), page.index('id="compat"'))
                 for name in ("requestPanel", "githubNotice"):
                     self.assertEqual(name in ids, html == "index.html")
