@@ -281,7 +281,7 @@ static void LogGameAndSystem()
             HIWORD(fixed->dwFileVersionLS), LOWORD(fixed->dwFileVersionLS));
     }
 
-    Log("Game: %s, file version %s, %lu bytes, built %08lX", FileName(exe), version, file.nFileSizeLow, headers->FileHeader.TimeDateStamp);
+    LogInSection("Game and system", "Game: %s, file version %s, %lu bytes, built %08lX", FileName(exe), version, file.nFileSizeLow, headers->FileHeader.TimeDateStamp);
 
     HMODULE ntdll = GetModuleHandleA("ntdll.dll");
     typedef const char* (*WineVersionFn)();
@@ -291,11 +291,11 @@ static void LogGameAndSystem()
     OSVERSIONINFOW os = { sizeof(os) };
     if (wine != nullptr)
     {
-        Log("System: Wine %s", wine());
+        LogInSection("Game and system", "System: Wine %s", wine());
     }
     else if (windows != nullptr && windows(&os) == 0)
     {
-        Log("System: Windows %lu.%lu build %lu", os.dwMajorVersion, os.dwMinorVersion, os.dwBuildNumber);
+        LogInSection("Game and system", "System: Windows %lu.%lu build %lu", os.dwMajorVersion, os.dwMinorVersion, os.dwBuildNumber);
     }
 
     DISPLAY_DEVICEA card = { sizeof(card) };
@@ -303,14 +303,14 @@ static void LogGameAndSystem()
     {
         if (card.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE)
         {
-            Log("Graphics card: %s", card.DeviceString);
+            LogInSection("Game and system", "Graphics card: %s", card.DeviceString);
         }
     }
 
     DEVMODEA mode = {};
     mode.dmSize = sizeof(mode);
     EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &mode);
-    Log("Main monitor: %lux%lu at %lu Hz, %d monitors", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency,
+    LogInSection("Game and system", "Main monitor: %lux%lu at %lu Hz, %d monitors", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency,
         GetSystemMetrics(SM_CMONITORS));
 }
 
@@ -332,7 +332,7 @@ static void LogWhatIsLoaded()
         size_t length = strlen(name);
         if (length > 4 && _stricmp(name + length - 4, ".asi") == 0)
         {
-            Log("Mod loaded: %s", name);
+            LogInSection("Graphics and loaded mods", "Mod loaded: %s", name);
             NativeFileHashes::Module(modules[i]);
         }
     }

@@ -109,6 +109,8 @@ def exercise(root, asi):
 
     def session(marker, path=log):
         current = path.read_bytes()
+        for heading in (b"Startup", b"Game and system", b"Graphics and loaded mods", b"File details and SHA-256", b"Fix activity"):
+            assert b"=== " + heading + b" ===" in current, current
         assert current.count(b"Graphics libraries loaded: ") == 1
         assert b"No verified targets" in current and current.count(b"session ") == 1
         assert current.endswith(f"session {marker}\r\n".encode())

@@ -16,7 +16,8 @@ internal sealed class UltrawideModuleLog
     private static int started;
     private readonly Action<string> write;
     private readonly HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    private readonly List<string> files = new List<string>();
+    private readonly StringBuilder matches = new StringBuilder();
+    private readonly List<KeyValuePair<string, string>> files = new List<KeyValuePair<string, string>>();
     private string game;
     private string system;
     private string wow;
@@ -75,7 +76,19 @@ internal sealed class UltrawideModuleLog
                 long wait = time - clock.ElapsedMilliseconds;
                 if (wait > 0) Thread.Sleep((int)wait);
                 Snapshot();
-                foreach (string path in files) Hash(path);
+                if (matches.Length != 0)
+                {
+                    Log((time == 0 ? "=== Detected tools and mods ===" : "=== New modules ===") + matches);
+                    matches.Length = 0;
+                }
+                if (files.Count == 0) continue;
+                var details = new StringBuilder("=== File details and SHA-256 ===");
+                foreach (var file in files)
+                {
+                    details.AppendLine().Append(file.Value);
+                    details.AppendLine().Append(Hash(file.Key));
+                }
+                Log(details.ToString());
                 files.Clear();
             }
         }
@@ -173,9 +186,9 @@ internal sealed class UltrawideModuleLog
             else if (location == "game" && IsProxy(name)) label = "Local loader";
             else return;
         }
-        if (label != null) Log(label + ": " + name);
-        Log("File: " + name + " | location=" + location + " | product=" + product + " | version=" + version);
-        files.Add(path);
+        if (label != null) matches.AppendLine().Append(label).Append(": ").Append(name);
+        files.Add(new KeyValuePair<string, string>(path,
+            "File: " + name + " | location=" + location + " | product=" + product + " | version=" + version));
     }
 
     private static bool IsProxy(string name)
@@ -187,7 +200,7 @@ internal sealed class UltrawideModuleLog
         return false;
     }
 
-    private void Hash(string path)
+    private static string Hash(string path)
     {
         string digest = "unavailable";
         try
@@ -198,6 +211,6 @@ internal sealed class UltrawideModuleLog
                 digest = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
         }
         catch (Exception) { }
-        Log("SHA-256 " + Path.GetFileName(path) + ": " + digest);
+        return "SHA-256 " + Path.GetFileName(path) + ": " + digest;
     }
 }

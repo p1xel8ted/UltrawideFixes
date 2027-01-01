@@ -74,7 +74,7 @@ def check(root, bits):
         subprocess.run([root / "LoaderHost.exe", steam, "adjacent", *names], cwd=root,
                        check=True, timeout=15)
         snapshot = (root / "Empty.log").read_text(encoding="utf-8")
-        lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
+        lines = [line.partition("] ")[2] for line in snapshot.splitlines() if line.startswith("[")]
         expected = [f"Loader: {name}" for name in names]
         expected.extend(["Window opened", "Steam: yes. Graphics libraries loaded: " + (", ".join(names) or "none"),
                          "Mod loaded: Other.asi", "Mod loaded: Empty.asi"])
@@ -108,9 +108,18 @@ def check(root, bits):
                     "SpecialK.dll", reno, "ReShade64.dll", "Unrelated.dll", *fixtures],
                    cwd=root, check=True, timeout=25)
     snapshot = (root / "Empty.log").read_text(encoding="utf-8")
-    lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
+    lines = [line.partition("] ")[2] for line in snapshot.splitlines() if line.startswith("[")]
     if "File: Renamed.dll | location=game | product=DXVK | version=7.8.9.10" not in snapshot:
         raise AssertionError(snapshot)
+    sections = re.split(r"^=== (.+) ===$", snapshot, flags=re.MULTILINE)
+    assert sections[1::2][:7] == ["Startup", "Detected tools and mods", "File details and SHA-256",
+                                  "New modules", "File details and SHA-256", "New modules", "File details and SHA-256"], snapshot
+    assert "ReShade loaded:" in sections[4] and "Late.addon" in sections[8] and "GameOverlayRenderer64.dll" in sections[12]
+    for block in (sections[6], sections[10], sections[14]):
+        rows = [line.partition("] ")[2] for line in block.strip().splitlines()]
+        assert rows and len(rows) % 2 == 0
+        for info, digest in zip(rows[::2], rows[1::2]):
+            assert info.startswith("File: ") and digest.startswith("SHA-256 " + info[6:].split(" | ")[0] + ": "), block
     fixtures["GameOverlayRenderer64.dll"] = "Steam overlay"
     for name, label in fixtures.items():
         if lines.count(f"Module match ({label}): {name}") != 1 or snapshot.count(f"SHA-256 {name}:") != 1:
@@ -137,7 +146,7 @@ def check(root, bits):
             if result.returncode:
                 raise RuntimeError(f"{bits}-bit {name} {mode} host failed ({result.returncode})")
             snapshot = (root / "Empty.log").read_text(encoding="utf-8")
-            lines = [line.partition("] ")[2] for line in snapshot.splitlines()]
+            lines = [line.partition("] ")[2] for line in snapshot.splitlines() if line.startswith("[")]
             loaders = [line for line in lines if line.startswith("Loader:")]
             expected = [f"Loader: {name}"] if mode == "adjacent" else []
             graphics = [line for line in lines if line.startswith("Steam:")]

@@ -43,22 +43,65 @@ static FILE* OpenSessionLog(const wchar_t* path)
     return _wfsopen(path, L"wxN", _SH_DENYWR);
 }
 
-static void Log(const char* format, ...)
+// Section changes and their lines share the stream lock. Scratch log users that
+// don't call StartLog keep the original line-only format.
+static bool g_sectionedLog;
+static volatile LONG g_startupComplete;
+
+static void BeginLogSection(FILE* file, const char* section)
+{
+    static const char* previous;
+    if (!g_sectionedLog || (previous && !strcmp(previous, section))) return;
+    fprintf(file, "%s=== %s ===\n", previous ? "\n" : "", section);
+    previous = section; // Section names are string literals.
+}
+
+static double LogSeconds()
+{
+    static const ULONGLONG started = GetTickCount64();
+    return (GetTickCount64() - started) / 1000.0;
+}
+
+static void WriteLogLine(const char* section, const char* format, va_list args)
 {
     FILE* file = g_sessionLog;
     if (!file && (!g_logPath[0] || fopen_s(&file, g_logPath, "a") != 0)) return;
-
-    static const ULONGLONG started = GetTickCount64();
     _lock_file(file);
-    fprintf(file, "[%6.1f] ", (GetTickCount64() - started) / 1000.0);
-    va_list args;
-    va_start(args, format);
+    BeginLogSection(file, section);
+    fprintf(file, "[%6.1f] ", LogSeconds());
     vfprintf(file, format, args);
-    va_end(args);
     fputc('\n', file);
     fflush(file);
     _unlock_file(file);
     if (!g_sessionLog) fclose(file);
+}
+
+static void Log(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    WriteLogLine(g_startupComplete ? "Fix activity" : "Startup", format, args);
+    va_end(args);
+}
+
+static void LogInSection(const char* section, const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    WriteLogLine(section, format, args);
+    va_end(args);
+}
+
+static void LogGroup(const char* section, const std::vector<std::string>& lines)
+{
+    if (lines.empty() || !g_sessionLog) return;
+    _lock_file(g_sessionLog);
+    BeginLogSection(g_sessionLog, section);
+    const double seconds = LogSeconds();
+    for (const auto& line : lines)
+        fprintf(g_sessionLog, "[%6.1f] %s\n", seconds, line.c_str());
+    fflush(g_sessionLog);
+    _unlock_file(g_sessionLog);
 }
 
 // Used when the normal log is unavailable. Only the latest one is kept.
@@ -128,55 +171,65 @@ namespace NativeFileHashes
     static size_t next;
     static bool running;
 
-    static void Report(const wchar_t* path, const char* result)
+    static bool collecting;
+    static void Report(std::vector<std::string>& lines, const wchar_t* path, const char* result)
     {
         const wchar_t* leaf = wcsrchr(path, L'\\');
         char name[MAX_PATH * 4];
         if (WideCharToMultiByte(CP_UTF8, 0, leaf ? leaf + 1 : path, -1, name, sizeof(name), nullptr, nullptr))
         {
             NativeModuleInfo::Details info(path);
-            Log("File: %s | location=%s | product=%s | version=%s", name, NativeModuleInfo::Location(path), info.product, info.version);
-            Log("SHA-256 %s: %s", name, result);
+            lines.push_back(std::string("File: ") + name + " | location=" + NativeModuleInfo::Location(path) +
+                            " | product=" + info.product + " | version=" + info.version);
+            lines.push_back(std::string("SHA-256 ") + name + ": " + result);
+        }
+    }
+
+    static void Drain(bool available)
+    {
+        std::vector<std::string> lines;
+        for (;;)
+        {
+            const wchar_t* path;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (next == paths.size() || collecting)
+                {
+                    LogGroup("File details and SHA-256", lines);
+                    running = false;
+                    return;
+                }
+                path = paths[next++].c_str();
+            }
+            char hex[65];
+            Report(lines, path, available && Compute(path, hex) ? hex : "unavailable");
         }
     }
 
     static DWORD WINAPI Run(void* owner)
     {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        for (;;)
-        {
-            const wchar_t* path;
-            {
-                std::lock_guard<std::mutex> lock(mutex);
-                if (next == paths.size())
-                {
-                    running = false;
-                    break;
-                }
-                path = paths[next++].c_str();
-            }
-            char hex[65];
-            Report(path, Compute(path, hex) ? hex : "unavailable");
-        }
+        Drain(true);
         FreeLibraryAndExitThread(static_cast<HMODULE>(owner), 0);
     }
 
+    // Queue paths throughout a scan, then start one batch after the summary.
     static void Queue(const wchar_t* path)
     {
         if (!g_sessionLog) return;
         {
             std::lock_guard<std::mutex> lock(mutex);
-            for (const auto& seen : paths)
-                if (!_wcsicmp(seen.c_str(), path)) return;
-            paths.emplace_back(path);
-            if (running) return;
+            if (path)
+            {
+                for (const auto& seen : paths)
+                    if (!_wcsicmp(seen.c_str(), path)) return;
+                paths.emplace_back(path);
+            }
+            else collecting = false;
+            if (collecting || running || next == paths.size()) return;
             running = true;
         }
-
-        if (StartLogWorker(Run)) return;
-        std::lock_guard<std::mutex> lock(mutex);
-        while (next < paths.size()) Report(paths[next++].c_str(), "unavailable");
-        running = false;
+        if (!StartLogWorker(Run)) Drain(false);
     }
 
     static void Module(HMODULE module)
@@ -211,7 +264,7 @@ namespace NativeGraphicsMods
     }
 
     static HMODULE fix;
-    static void Snapshot(std::deque<std::wstring>& reported)
+    static void Snapshot(std::deque<std::wstring>& reported, std::vector<std::string>& lines)
     {
         HMODULE modules[1024];
         DWORD bytes;
@@ -234,7 +287,7 @@ namespace NativeGraphicsMods
             reported.emplace_back(path);
             char name[MAX_PATH * 4];
             if (!WideCharToMultiByte(CP_UTF8, 0, slash + 1, -1, name, sizeof(name), nullptr, nullptr)) continue;
-            if (label) Log("%s: %s", label, name);
+            if (label) lines.push_back(std::string(label) + ": " + name);
             else
             {
                 const char* match = NativeModuleInfo::Match(name, "");
@@ -246,7 +299,7 @@ namespace NativeGraphicsMods
                 const wchar_t* ext = wcsrchr(slash + 1, L'.');
                 if (!match && (!ext || _wcsicmp(ext, L".asi"))) continue;
                 if (match && strcmp(match, "Graphics library") && strcmp(match, "Steam API"))
-                    Log("Module match (%s): %s", match, name);
+                    lines.push_back(std::string("Module match (") + match + "): " + name);
             }
             NativeFileHashes::Queue(path);
         }
@@ -257,14 +310,24 @@ namespace NativeGraphicsMods
     {
         {
             std::deque<std::wstring> reported;
-            Snapshot(reported);
-            InterlockedIncrement(&snapshots);
-            Sleep(2000); // Graphics initialization can load add-ons after ASI startup.
-            Snapshot(reported);
-            InterlockedIncrement(&snapshots);
-            Sleep(8000);
-            Snapshot(reported);
-            InterlockedIncrement(&snapshots);
+            const ULONGLONG started = GetTickCount64();
+            for (DWORD delay : { 0u, 2000u, 10000u })
+            {
+                const ULONGLONG elapsed = GetTickCount64() - started;
+                if (elapsed < delay) Sleep(delay - static_cast<DWORD>(elapsed));
+                {
+                    std::lock_guard<std::mutex> lock(NativeFileHashes::mutex);
+                    NativeFileHashes::collecting = true;
+                }
+                std::vector<std::string> lines;
+                Snapshot(reported, lines);
+                // Let the startup thread finish its header, without depending on
+                // a window callback in fixes that report graphics later.
+                while (!delay && !g_startupComplete && GetTickCount64() - started < 200) Sleep(5);
+                LogGroup(delay ? "New modules" : "Detected tools and mods", lines);
+                NativeFileHashes::Queue(nullptr);
+                InterlockedIncrement(&snapshots);
+            }
         }
         FreeLibraryAndExitThread(static_cast<HMODULE>(owner), 0);
     }
@@ -290,7 +353,8 @@ static void LogGraphicsLibraries()
         if (*loaded) strcat_s(loaded, ", ");
         strcat_s(loaded, library);
     }
-    Log("Steam: %s. Graphics libraries loaded: %s", steam ? "yes" : "no", *loaded ? loaded : "none");
+    InterlockedExchange(&g_startupComplete, 1);
+    LogInSection("Graphics and loaded mods", "Steam: %s. Graphics libraries loaded: %s", steam ? "yes" : "no", *loaded ? loaded : "none");
 }
 
 // Only query already loaded modules. An identically named system DLL is common.
@@ -353,11 +417,13 @@ static bool StartLog(HMODULE module, bool startSettings = true)
     }
     if (g_sessionLog)
     {
+        g_sectionedLog = true;
+        NativeFileHashes::collecting = true;
         LogLocalLoaders();
         NativeFileHashes::Module(module);
         NativeFileHashes::Module(nullptr); // Game executable
         NativeGraphicsMods::fix = module;
-        StartLogWorker(NativeGraphicsMods::Run);
+        if (!StartLogWorker(NativeGraphicsMods::Run)) NativeFileHashes::Queue(nullptr);
     }
 #ifdef NATIVE_CONFIG_MANAGER
     if (startSettings) NativeConfig::Start(module, Log);

@@ -71,6 +71,11 @@ class Program {
         shutil.copyfile(root / "Empty.dll", folder / name)
     result = subprocess.run([folder / "Host.exe"], cwd=folder, stdout=subprocess.PIPE, check=True, timeout=25)
     log = result.stdout.decode("utf-8", errors="replace")
+    assert log.count("=== Detected tools and mods ===") == 1 and "=== New modules ===" in log, log
+    assert log.count("=== File details and SHA-256 ===") >= 2, log
+    for info, digest in zip(log.splitlines(), log.splitlines()[1:]):
+        if info.startswith("File: "):
+            assert digest.startswith("SHA-256 " + info[6:].split(" | ")[0] + ": "), log
     for text in ("Module match (DXVK): Renamed.dll", "ReShade loaded: wrapper.dll", "RenoDX loaded (filename): RenoDX-test.addon64",
                  "File: Host.dll | location=game | product=Test Game | version=1.2.3.4",
                  "File: RTSSHooks64.dll | location=other", "File: dxgi.dll | location=system",
