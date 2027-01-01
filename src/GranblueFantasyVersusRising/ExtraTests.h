@@ -202,8 +202,91 @@ namespace ExtraTests
         assert(!PostProcessing::DarkensCorners(objects[Part]));
     }
 
+    static BYTE drawingList[0x20];
+    static BYTE* ReuseOne(void*, void*) { return drawingList; }
+    static void DrawOne(void* renderer, void*, void*, void* window, void*, const float*, float, bool)
+    {
+        if (renderer != nullptr)
+        {
+            // A panel inside this one is drawn first and has its own size.
+            const float inner[4] = { 0, 0, 100, 100 };
+            DrawingLists::DrawPanelHook(nullptr, nullptr, nullptr, window, nullptr, inner, 0, false);
+        }
+        assert(DrawingLists::ReuseHook(nullptr, window) == drawingList);
+    }
+    static void WidenedPanels()
+    {
+        using namespace DrawingLists;
+        float* kept = (float*)(drawingList + 8);
+        listSize = 8;
+        reuse = ReuseOne;
+        drawPanel = DrawOne;
+        for (void* nested : { (void*)nullptr, (void*)drawingList })
+        {
+            auto check = [&](float wide, float tall, float keptWide, float keptTall, float expectWide, float expectTall)
+            {
+                const float area[4] = { 0, 0, wide, tall };
+                kept[0] = keptWide;
+                kept[1] = keptTall;
+                DrawPanelHook(nested, nullptr, nullptr, nullptr, nullptr, area, 0, false);
+                assert(kept[0] == expectWide && kept[1] == expectTall && drawn == nullptr);
+            };
+            check(7680, 1106, 3840, 1660, 7680, 1660);
+            check(2560, 1600, 2560, 1106, 2560, 1600);
+            check(2560, 1600, 7680, 1106, 7680, 1600);
+            check(2560, 1106, 7680, 1660, 7680, 1660);
+            check(7680, 1106, 7680, 1106, 7680, 1106);
+            check(NAN, NAN, 7680, 1106, 7680, 1106);
+        }
+
+        // Lists for the game's real windows keep their size, on this thread and on others.
+        const float area[4] = { 0, 0, 7680, 1106 };
+        kept[0] = kept[1] = 600;
+        ReuseHook(nullptr, nullptr);
+        drawn = area;
+        std::thread([] { ReuseHook(nullptr, nullptr); }).join();
+        drawn = nullptr;
+        assert(kept[0] == 600 && kept[1] == 600);
+
+        // Everything has to lead to the same code before anything is changed.
+        static BYTE image[0x400];
+        g_base = image;
+        g_imageSize = sizeof(image);
+        Target* all[] = { &DrawPanel, &Reuse, &KeptSize };
+        for (Target* target : all) target->matches = 1;
+        DrawPanel.at = image;
+        Reuse.at = image + 0x300;
+        KeptSize.at = image + 0x200;
+        int distance = 0x300 - 0x15D - 5, place = 0x7B0;
+        image[0x15D] = 0xE8;
+        memcpy(image + 0x15E, &distance, 4);
+        memcpy(image + 0x200 + 26, &place, 4);
+        assert(Resolve() && listSize == 0x7B0);
+        for (int at : { 0x15D, 0x15E, 0x21C })
+        {
+            image[at] ^= 1;
+            assert(!Resolve());
+            image[at] ^= 1;
+        }
+        for (Target* target : all)
+        {
+            target->matches = 2;
+            assert(!Resolve());
+            target->matches = 1;
+        }
+        g_imageSize = 0x15F;
+        assert(!Resolve());
+        for (Target* target : all)
+        {
+            target->matches = 0;
+            target->at = nullptr;
+        }
+        g_base = nullptr;
+    }
+
     static void All()
     {
+        WidenedPanels();
         DarkCorners();
         ConsoleSlot();
         Lens();

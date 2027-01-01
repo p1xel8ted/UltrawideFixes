@@ -285,6 +285,7 @@ static volatile HWND g_window;
 #include "PostProcessing.h"
 #include "BattleInterpolation.h"
 #include "LobbyFrameRate.h"
+#include "DrawingLists.h"
 
 static Target* const Targets[] = {
     &Lobby::Start, &Lobby::Stop, &Lobby::Update, &Lobby::Limit, &Lobby::SelectRate,
@@ -301,6 +302,7 @@ static Target* const Targets[] = {
     &Battle::WorldTick, &Battle::SendChanges, &Battle::UpdateTransform, &Battle::AddPart, &Battle::RemovePart, &Battle::RenderMatrix,
     &Battle::SendPose, &Battle::BoneMatrices, &Battle::ViewFamily, &Battle::Present, &Battle::DrawnText,
     &PostProcessing::FinishView, &PostProcessing::PlayerCall,
+    &DrawingLists::DrawPanel, &DrawingLists::Reuse, &DrawingLists::KeptSize,
     &Battle::SceneView, &Battle::StageClock, &Battle::StageClockUsed,
     &Battle::SendEffect, &Battle::CopyParticles, &Battle::CopyMeshes, &Battle::GpuPacket, &Battle::GpuTiming, &Battle::GpuElapsed
 };
@@ -2160,6 +2162,7 @@ static bool FindGameCode()
     Battle::Install(Found(Lobby::Update) ? Lobby::Update.at : nullptr, modeKnown);
     PostProcessing::Install();
     Lobby::Install();
+    DrawingLists::Install();
     g_fitHud = InstallFeature("Fight HUD in the window's shape", { Require(ViewPoint), Require(BattleStateClass), Require(WidgetPartClass),
         Require(SetDrawSize), Require(SetWidgetOffset), Require("world address", World != nullptr) });
     g_resizeHud = InstallFeature("Fight HUD detail on resize", { Require("fight HUD fitted", g_fitHud), Require(DrawScale),

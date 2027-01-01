@@ -44,6 +44,16 @@ namespace AssistView
         return result;
     }
 
+    // How far this mesh is drawn from its real place, for motion smoothing.
+    static double Shift(BYTE* mesh)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            if (active[i].mesh == mesh) return active[i].shift;
+        }
+        return 0;
+    }
+
     static bool Prepare()
     {
         if (table[RenderSlot] == reinterpret_cast<void*>(Render)) return true;

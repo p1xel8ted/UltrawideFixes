@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 TESTS = Path(__file__).resolve().parents[1]
+SUPPORTED = {"glow", "fixedClient"}
 PIXELS = runpy.run_path(str(TESTS / "DisplayChecks/pixels.py"))["compare"]
 GAMES = {
     "CrowCountry": ("menus", "CrowCountry", "Test-CrowCountry.ps1"),
@@ -76,6 +77,11 @@ def execute(plan, fix, shell, trial, out):
             raise ValueError("Explain why no pixel-dependent effect or buffer needs testing.")
         print("Pixel comparison outside this run: " + reason, flush=True)
     carried = []
+    if "glow" in plan:
+        compare = runpy.run_path(str(TESTS / "DisplayChecks/glow.py"))["compare"]
+        results["glow"], message = compare(plan["glow"], trial)
+        print(f"Glow ({results['glow']}): {message}", flush=True)
+        (out / "glow.txt").write_text(message, encoding="utf-8")
     playback_manifest = None
     for case, command in cases.items():
         build = plan["build"]

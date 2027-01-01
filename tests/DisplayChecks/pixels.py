@@ -12,6 +12,9 @@ def compare(plan, run):
     high = plan.get("larger", [5120, 960])
     if not size(high) or high[0] <= low[0] or high[0] * low[1] != high[1] * low[0]:
         raise ValueError("Use a larger 48:9 render target.")
+    fixed = plan.get("fixedClient")
+    if "fixedClient" in plan and not size(fixed):
+        raise ValueError("Specify fixedClient as a pair of positive pixel dimensions.")
     context = {k: plan[k] for k in ("scene", "pose", "quality", "effect")}
     if not all(isinstance(v, str) and v.strip() for v in context.values()):
         raise ValueError("Describe the scene, pose, settings and affected effect or buffer.")
@@ -20,18 +23,23 @@ def compare(plan, run):
     def pair(enabled):
         costs = {}
         findings = set()
+        resizes = set()
         for mode in ("stock", "candidate"):
             durations = []
             for target in (low, high):
                 request = dict(context, mode=mode, target=target, enabled=enabled)
+                if fixed is not None:
+                    request["fixedClient"] = fixed.copy()
                 observed = run(request)
                 if (any(observed[k] != v for k, v in context.items()) or observed["mode"] != mode
                         or observed["enabled"] is not enabled or observed["focused"] is not True):
                     raise ValueError("Scene, pose, settings, effect, focus or fix state changed.")
-                if not all(size(observed[k]) for k in ("client", "render", "capture")):
+                if not all(size(observed.get(k)) for k in ("client", "render", "capture")):
                     raise ValueError("Need measured client, internal render and capture sizes separately.")
                 if observed["render"] != target:
                     raise ValueError(f"Requested {target}, actually rendered {observed['render']}.")
+                if fixed is not None and observed["client"] != fixed:
+                    resizes.add(f"{mode} client {observed['client']} at render {target}, expected {fixed}")
                 frames, seconds = observed["frames"], observed["seconds"]
                 if (type(frames) is not int or frames < 1 or type(seconds) not in (int, float)
                         or not math.isfinite(seconds) or seconds < 3):
@@ -50,21 +58,28 @@ def compare(plan, run):
                 findings.add(mode + " slowdown")
         if costs["candidate"] >= 2 * max(1, costs["stock"]):
             findings.add("excess candidate slowdown")
-        return findings
+        return findings, resizes
 
-    first = pair(True)
-    if not first:
+    first, windows = pair(True)
+    if not first and not windows:
         return 0, "Measured both render sizes with and without the fix. No severe scaling change."
-    print("Repeat suspected change: " + ", ".join(sorted(first)), flush=True)
-    if first != pair(True):
+    print("Repeat suspected change: " + ", ".join(sorted(first | windows)), flush=True)
+    repeat, repeated_windows = pair(True)
+    # A resize changes the workload. Verify it independently before attributing any slowdown.
+    if windows and windows == repeated_windows:
+        return 1, "Repeated window size change: " + ", ".join(sorted(windows))
+    if windows != repeated_windows or first != repeat:
         return 2, "Inconsistent repeats. Review the recorded trials."
     detail = ", ".join(sorted(first))
     if not any("slowdown" in item for item in first):
         return 1, "Repeated framing change: " + detail
     if plan.get("alwaysOn") is True:
         return 1, f"Repeatable {detail}. Effect cannot be disabled. Cause unverified."
-    off = pair(False)
-    if off != pair(False):
+    off, windows = pair(False)
+    repeat, repeated_windows = pair(False)
+    if windows and windows == repeated_windows:
+        return 1, f"Repeated {detail}. Effect-off window size changed twice: " + ", ".join(sorted(windows))
+    if windows != repeated_windows or off != repeat:
         return 2, f"Repeated {detail}. Inconsistent effect-off controls."
     cause = "also seen without the effect" if first <= off else "changes with the effect"
     shared = {"stock slowdown", "candidate slowdown"} <= first
