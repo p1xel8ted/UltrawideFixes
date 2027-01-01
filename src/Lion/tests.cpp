@@ -64,35 +64,49 @@ static void CheckExpansion(int width, int height, Rect box, double orthoAspect =
     CheckUnchanged(data);
 }
 
-static void CheckPause()
+static void CheckBackdrops()
 {
     const Backdrop wide{{3, 1}, 2}, tall{{1, 10.0 / 9}, 2};
     CHECK(!Same(wide, Backdrop{wide.scale, 0}));
-    for (int reject : {0, 1, 2, 3})
+    for (auto fill : {Fill::Stretch, Fill::Cover, Fill::Across, Fill::Bottom}) CHECK(Same(FillWindow({}, fill, 400), {}));
+    CHECK(Same(FillWindow(wide.scale, Fill::Stretch), wide));
+    CHECK(Same(FillWindow(tall.scale, Fill::Stretch), tall));
+    CHECK(Same(FillWindow(wide.scale, Fill::Cover), Backdrop{{3, 3}, 2}));
+    CHECK(Same(FillWindow(tall.scale, Fill::Cover), Backdrop{{10.0 / 9, 10.0 / 9}, 2}));
+    CHECK(Same(FillWindow(wide.scale, Fill::Across), wide));
+    CHECK(Same(FillWindow(tall.scale, Fill::Across), Backdrop{{1, 1}, 2}));
+    CHECK(Same(FillWindow(wide.scale, Fill::Bottom, 400), wide));
+    CHECK(Same(FillWindow(tall.scale, Fill::Bottom, 0), Backdrop{{1, 1}, 2}));
+    // At 1920x1200 the bottom edge of a 400 unit gradient has to move down 60.
+    CHECK(std::abs(400 * (FillWindow(tall.scale, Fill::Bottom, 400).scale.y - 1) / 2 - 60) < 1e-9);
+
+    for (int reject : {0, 1, 2})
     {
-        Backdrop blur = wide, bg{};
+        Backdrop layer = wide;
         int calls = 0;
-        const auto result = SetBackdrops(blur, bg, tall, [&](bool first, Backdrop value) {
-            auto& layer = first ? blur : bg;
+        const auto result = SetBackdrop(layer, tall, [&](Backdrop value) {
             ++calls;
             layer.scale = value.scale;
-            if ((calls == 1 && reject == 1) || (calls == 2 && reject >= 2) ||
-                (calls == 3 && reject == 3)) return false;
+            if (calls <= reject) return false;
             layer.clip = value.clip;
             return true;
         });
-        if (!reject)
-        {
-            CHECK(result == Result::Applied && Same(blur, tall) && Same(bg, tall));
-        }
-        else
-        {
-            CHECK(calls == (reject == 1 ? 2 : 4));
-            CHECK(result == (reject == 3 ? Result::Incomplete : Result::Restored));
-            CHECK(Same(blur, wide));
-            if (reject != 3) CHECK(Same(bg, {}));
-        }
+        CHECK(calls == (reject ? 2 : 1));
+        CHECK(result == (reject == 0 ? Result::Applied : reject == 1 ? Result::Restored : Result::Incomplete));
+        CHECK(Same(layer, reject ? wide : tall));
     }
+}
+
+static void CheckConsole()
+{
+    CHECK(ConsoleAllowed(1, 0, false, 0, 0, 0, 0));
+    CHECK(ConsoleAllowed(1, 0, true, 1, 0, 0, 0));
+    CHECK(!ConsoleAllowed(0, 0, false, 0, 0, 0, 0));
+    CHECK(!ConsoleAllowed(1, 1, false, 0, 0, 0, 0));
+    CHECK(!ConsoleAllowed(1, 0, true, 0, 0, 0, 0));
+    CHECK(!ConsoleAllowed(1, 0, true, 1, 1, 0, 0));
+    CHECK(!ConsoleAllowed(1, 0, true, 1, 0, 1, 0));
+    CHECK(!ConsoleAllowed(1, 0, true, 1, 0, 0, 1));
 }
 
 static void CheckSelectionArt()
@@ -368,7 +382,8 @@ int main()
     CheckExpansion(1921, 1200, { 0, 60, 1921, 1140 }, 1921.0 / 1080);
     CheckHud();
     CheckSelectionArt();
-    CheckPause();
+    CheckBackdrops();
+    CheckConsole();
     CheckMovement();
     CheckAssistEntry();
     std::puts("Lion projection, HUD and movement tests passed.");

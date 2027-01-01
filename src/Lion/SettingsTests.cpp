@@ -12,6 +12,7 @@ static ULONGLONG testTime;
 #define GetAsyncKeyState(key) (keys[key] ? -32768 : 0)
 #define GetTickCount64() testTime
 #include "MovementSettings.h"
+#include "Options.h"
 #undef GetForegroundWindow
 #undef IsIconic
 #undef GetAsyncKeyState
@@ -60,6 +61,28 @@ int wmain(int argc, wchar_t** argv)
     CHECK(Percent() == 0);
     edit(L"WideWalkArea", L"2");
     CHECK(!Enabled());
+
+    auto option = [&](const wchar_t* section, const wchar_t* key, const wchar_t* text) {
+        CHECK(WritePrivateProfileStringW(section, key, text, path));
+        testTime += 500;
+        Options::Poll();
+    };
+    auto options = [](bool fringe, bool vignette, bool usable) {
+        return Options::noFringe == fringe && Options::noVignette == vignette && Options::console == usable;
+    };
+    Options::noFringe = Options::noVignette = Options::console = false;
+    Options::Read();
+    CHECK(options(true, true, true));
+    option(L"Post-Processing", L"DisableChromaticAberration", L"0");
+    CHECK(options(false, true, true));
+    option(L"Post-Processing", L"DisableVignette", L"0");
+    CHECK(options(false, false, true));
+    option(L"General", L"EnableConsole", L"0");
+    CHECK(options(false, false, false));
+    option(L"Post-Processing", L"DisableChromaticAberration", nullptr);
+    option(L"Post-Processing", L"DisableVignette", nullptr);
+    option(L"General", L"EnableConsole", nullptr);
+    CHECK(options(true, true, true)); // Missing keys count as on.
     CHECK(DeleteFileW(path));
     std::puts("Lion INI, live reload and F7 tests passed.");
 }

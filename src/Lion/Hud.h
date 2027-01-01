@@ -85,18 +85,32 @@ namespace Lion
 
     enum class Result { Applied, Restored, Incomplete };
 
-    // The two layers have separate setters. A setter can fail after changing
-    // just the scale, so restore the rejected layer too.
-    template<class Apply>
-    Result SetBackdrops(Backdrop blur, Backdrop bg, Backdrop desired, Apply apply)
+    // How a backdrop drawn for 16:9 is made to cover the window.
+    enum class Fill : uint8_t
     {
-        if (!apply(true, desired))
-        {
-            return apply(true, blur) ? Result::Restored : Result::Incomplete;
-        }
-        if (apply(false, desired)) return Result::Applied;
-        const bool restored = apply(false, bg);
-        return apply(true, blur) && restored ? Result::Restored : Result::Incomplete;
+        Stretch, // plain colours and blur
+        Cover,   // artwork, kept in proportion
+        Across,  // a banner from side to side, no taller than it was
+        Bottom   // a gradient along the bottom edge, height units tall
+    };
+
+    inline Backdrop FillWindow(Scale window, Fill fill, double height = 0)
+    {
+        if (Same(window, {})) return {};
+        if (fill == Fill::Cover) window.x = window.y = window.x > window.y ? window.x : window.y;
+        if (fill == Fill::Across) window.y = 1;
+        // It grows from its own centre, so it needs twice the missing distance.
+        if (fill == Fill::Bottom) window.y = height > 0 ? 1 + 1080 * (window.y - 1) / height : 1;
+        return { window, 2 }; // EWidgetClipping::ClipToBoundsWithoutIntersecting
+    }
+
+    // Scale and clipping have separate setters. One can fail after the other
+    // worked, so put both back.
+    template<class Apply>
+    Result SetBackdrop(Backdrop before, Backdrop desired, Apply apply)
+    {
+        if (apply(desired)) return Result::Applied;
+        return apply(before) ? Result::Restored : Result::Incomplete;
     }
 
     // UE 5.4 FAnchors uses two double-precision vectors.

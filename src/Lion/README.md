@@ -2,13 +2,31 @@
 
 This x64 ASI targets the original Windows 1.3.3 executable (Unreal 5.4.4). It activates only with the game's disconnected mode argument and a matching executable SHA-256. Launch through OfflineLauncher. The game must already be set up for offline play.
 
-Run `./build.ps1` in PowerShell 7 to build `bin/Lion.Ultrawide.asi`. The selection screens, Training pause menu and meter layout need the matching [Unreal widget SDK](../Native/Unreal/README.md) identified in `UnrealSlot.json` at build time. If validation fails, the build keeps the camera fix and the log reports why the widget reader is disabled. Run `./Test-Projection.ps1` for the projection and layout tests. Neither command starts the game. The log uses the ASI name and sits beside it.
+Run `./build.ps1` in PowerShell 7 to build `bin/Lion.Ultrawide.asi`. The selection screens, menu backgrounds and meter layout need the matching [Unreal widget SDK](../Native/Unreal/README.md) identified in `UnrealSlot.json` at build time. If validation fails, the build keeps the camera fix and the log reports why the widget reader is disabled. Run `./Test-Projection.ps1` for the projection and layout tests. Neither command starts the game. The log uses the ASI name and sits beside it.
 
 ## Framing
 
 Lion blends perspective and orthographic projections for its fighters. Widening only the perspective camera stretches them. The fix expands both matrices from the original centered 16:9 view each frame, keeping the vertical composition on wide displays and the horizontal composition on taller ones.
 
 Only the scene renderer gets the expanded rectangle. The camera-mounted health bars use a separate projection query to choose their render target. Returning the full window there makes that target too wide and moves the bars down and left.
+
+## Picture effects and console
+
+All three are on by default and apply when the INI is saved or changed in the F5 panel.
+
+| Setting | Section | Effect |
+| --- | --- | --- |
+| `DisableChromaticAberration` | `[Post-Processing]` | Removes colour fringes around edges. |
+| `DisableVignette` | `[Post-Processing]` | Removes the darkening at the corners. |
+| `EnableConsole` | `[General]` | Opens the Unreal console with **~** in menus and local fights. Press once for the command line, again for the full console and again to close it. |
+
+At `0` the game controls the effect again, and the console is taken away.
+
+`PostProcessing.h` sets `r.SceneColorFringe.Max` to 0 and clears the vignette bit in the viewport's show flags. 1.3.3 already sets `r.SceneColorFringeQuality` to 0 whenever it applies its graphics settings, so nobody sees colour fringes unless that is raised. The Play menu, Avatar Studio and the lobbies ask for them at full strength.
+
+`Console.h` makes the engine's own console through `GameplayStatics.SpawnObject` and gives it to the viewport. It needs disconnected tournament mode with online services off, like the walk area, and is taken away for replays and spectating.
+
+For a new game build, verify the object table address in `Objects.h`, the viewport's console slot (+0x40) and show flags (+0xB8), and the engine and console manager offsets in `Console.h` and `PostProcessing.h`.
 
 ## Extended walk area (Experimental)
 
@@ -68,11 +86,22 @@ The portrait and stage materials use the image height to sample their textures. 
 
 For a new build, check both widget trees, the mask mesh and material, and the signatures of `SetDrawSize`, `SetHeightOverride`, `USizeBoxSlot::SetPadding`, `UOverlaySlot::SetPadding`, `SetScalarParameterValue` and `SetActorHiddenInGame`. Compare the same champion, stage preview, reveal and grids with stock. Check the scale and position of individual details near both edges, including after resizing to 16:9 and back.
 
-## Training pause menu
+## Pause, prompt and results backgrounds
 
-The primary layout clips the menu to 16:9. The fix follows the active Training menu to its background blur and tinted border. It scales just those two layers around their center and gives each its own clipping bounds. The buttons, labels and input targets keep their original layout. Returning to 16:9 restores the original scale and clipping.
+The primary layout clips every menu to 16:9. `Backdrops.h` follows it to the screens on show and scales only their backgrounds around the centre, each with its own clipping. Buttons, labels and input targets keep their layout. Going back to 16:9 restores the original scale and clipping.
 
-When updating, verify the active menu stack, the two fill slots, their pivots and the signatures of `UWidget::SetRenderScale` and `UWidget::SetClipping`. Resize with the menu open and reopen it after resuming play. Check the areas outside the HUD for exposed stage detail.
+| Screen | Backgrounds |
+| --- | --- |
+| Pause menu in Training, Versus and The Climb | Blur and tint, stretched |
+| Exit and option prompts | Shade, stretched |
+| Versus results | Artwork enlarged in proportion, bottom gradient moved down to the edge |
+| The Climb results and map | Artwork enlarged in proportion, map vignette stretched |
+| The Climb game over | Tint stretched, banner widened |
+| The Climb augment choice and victory | Shade, stretched |
+
+The log names each background it changes, and each screen it passes that has none listed. To add one, find its layers in the widget asset and add them to `screens[]`. A new widget that only holds other screens goes in `holders[]`. A layer is skipped unless its slot fills the screen as expected.
+
+When updating, verify the menu stack, the slots, their pivots and the signatures of `UWidget::SetRenderScale` and `UWidget::SetClipping`. Resize with each screen open and reopen it afterwards.
 
 ## Gameplay HUD
 

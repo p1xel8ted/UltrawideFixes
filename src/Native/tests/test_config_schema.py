@@ -230,8 +230,10 @@ HUDAspect=16:9
         for key, index in [("WalkAreaPercent", 4), ("BattleFPS", 6), ("BattleVSync", 6)]:
             self.assertTrue(next(row for row in mvci if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'))
         lion = schema.generate(SRC / "Lion").splitlines()
-        for key, index in [("WalkAreaPercent", 0), ("BattleFPS", 2), ("BattleVSync", 2)]:
+        for key, index in [("WalkAreaPercent", 3), ("BattleFPS", 5), ("BattleVSync", 5)]:
             self.assertTrue(next(row for row in lion if f'"{key}"' in row).endswith(f', {index}, true, "", "Experimental"}},'), key)
+        for key in ("EnableConsole", "DisableChromaticAberration", "DisableVignette"):
+            self.assertIn('"1", Kind::Boolean, 0, 1, "", true', next(row for row in lion if f'"{key}"' in row))
         self.assertNotIn('"SkipIntro"', schema.generate(SRC / "MegaManZeroZX"))
         midnight_suns = schema.generate(SRC / "MarvelsMidnightSuns")
         self.assertNotIn("offline", midnight_suns.lower())
