@@ -86,6 +86,12 @@ nav a[aria-current] {
   align-items: center;
   gap: 5px;
 }
+.endorsements::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: url("assets/profiles/nexusmods.svg") center / contain no-repeat;
+}
 .info svg {
   width: 15px;
   height: 15px;

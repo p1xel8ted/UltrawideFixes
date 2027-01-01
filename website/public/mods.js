@@ -47,13 +47,13 @@ function card(mod) {
   link.querySelector(".caption").textContent = mod.game;
   link.querySelector(".name").textContent = mod.name;
   link.querySelector("p").textContent = mod.summary;
-  for (const field of ["downloads", "endorsements"]) {
-    const value = number.format(mod[field]);
-    const label = link.querySelector("." + field);
-    label.textContent = value;
-    label.parentElement.title = value + " " + field;
-    label.parentElement.setAttribute("aria-label", label.parentElement.title);
-  }
+  const downloads = link.querySelector(".downloads");
+  downloads.textContent = number.format(mod.downloads);
+  downloads.parentElement.title = downloads.textContent + " downloads";
+  downloads.parentElement.setAttribute("aria-label", downloads.parentElement.title);
+  const endorsements = link.querySelector(".endorsements");
+  endorsements.textContent = number.format(mod.endorsements);
+  endorsements.parentElement.setAttribute("aria-label", endorsementLabel(mod));
   setDate(link.querySelector("time"), mod);
   if (cardCounts[mod.page]) cardReactions(article, {}, cardCounts[mod.page]);
   setBookmark(article.querySelector(".mark"), mod);
@@ -168,6 +168,10 @@ async function loadDescription(mod) {
   if (location.hash === "#reading") notes.scrollIntoView();
 }
 
+function endorsementLabel(mod) {
+  return number.format(mod.endorsements) + (mod.endorsements === 1 ? " endorsement" : " endorsements") + " on Nexus Mods";
+}
+
 function show(mod, mods) {
   current = mod;
   const url = "https://www.nexusmods.com/" + mod.domain + "/mods/" + mod.id;
@@ -217,9 +221,8 @@ function show(mod, mods) {
   $("changes").href = url + "?tab=logs";
   $("release").href = url;
   const endorsements = $("nexusEndorsements");
-  const count = number.format(mod.endorsements);
-  endorsements.querySelector("span").textContent = count;
-  endorsements.title = count + (mod.endorsements === 1 ? " endorsement" : " endorsements") + " on Nexus Mods";
+  endorsements.querySelector("span").textContent = number.format(mod.endorsements);
+  endorsements.title = endorsementLabel(mod);
   endorsements.setAttribute("aria-label", endorsements.title);
   showReactions(mod);
   if (mod.hasDescription) {

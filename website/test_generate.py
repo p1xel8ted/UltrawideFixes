@@ -44,6 +44,8 @@ class DetailPageTests(unittest.TestCase):
                     self.assertNotIn("picture", ids)
                     card = page.split('<template id="card">', 1)[1].split("</template>", 1)[0]
                     self.assertIn("<img ", card)
+                    self.assertIn('title="Nexus Mods endorsements"><span class="endorsements">', card)
+                    self.assertLess(card.index('class="downloads"'), card.index('class="endorsements"'))
                 source = (output / script).read_text(encoding="utf-8")
                 self.assertTrue(source.startswith(shared))
                 self.assertEqual(source.count("function showReactions("), 1)
