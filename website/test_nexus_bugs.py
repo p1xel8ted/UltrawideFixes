@@ -1,8 +1,5 @@
 import unittest
 from unittest.mock import patch
-import tempfile
-from pathlib import Path
-from types import SimpleNamespace
 import nexus_bugs as n
 
 
@@ -33,30 +30,38 @@ class NexusTests(unittest.TestCase):
         self.assertIsNone(n.match(dict(self.b, id="13"), [issue]))
 
     def test_restart(self):
-        with tempfile.TemporaryDirectory() as folder:
-            work = Path(folder)
-            props = work / "key.xml"
-            props.write_text("<P><NexusModsApiKey>fake</NexusModsApiKey></P>")
-            args = SimpleNamespace(props=props, work=work, upload=False, publish=True)
-            issues = []
-            calls = []
-            def github(path, method="GET", data=None):
-                if path == "user":
-                    return {"id": 10510767}
-                calls.append(method)
-                if method == "POST":
-                    issues.append(dict(data, state="open", number=8, user={"id": 10510767}))
-                    raise TimeoutError()
-                return {}
-            detail = {"data": dict(self.b, is_private=True)}
-            with patch.object(n, "reports", return_value=[self.b]), patch.object(n, "gh", github), \
-                    patch.object(n, "existing", lambda repo: issues), \
-                    patch.object(n, "request", lambda url, *x: self.r if url == n.REGISTRY else detail):
-                n.run(args)
-                self.assertEqual(calls, [])
-                detail["data"] = self.b
-                with self.assertRaises(TimeoutError):
-                    n.run(args)
-                n.run(args)
-                n.run(args)
-                self.assertEqual(calls, ["POST", "PATCH"])
+        issues = []
+        calls = []
+
+        def github(path, method="GET", data=None):
+            calls.append(method)
+            if method == "POST":
+                issues.append(dict(data, state="open", number=8, user={"id": n.BOT}))
+                raise TimeoutError()
+            issues[0].update(data)
+
+        def run(repo=n.GAME, publish=True):
+            return n.import_reports([self.b], self.r, repo, {}, publish)
+
+        with patch.object(n, "gh", github), patch.object(n, "existing", lambda repo: issues), \
+                patch.object(n, "request") as read:
+            self.assertEqual(run("p1xel8ted/UltrawideFixes"), {})
+            self.assertEqual(run(publish=False), {"pending": 1})
+            read.assert_not_called()
+            read.return_value = {"data": dict(self.b, is_private=True)}
+            self.assertEqual(run(), {"changed": 1})
+            self.assertEqual(calls, [])
+            read.return_value = {"data": self.b}
+            with self.assertRaises(TimeoutError):
+                run()
+            self.assertEqual(run(), {"finalized": 1})
+            self.assertEqual(issues[0]["state"], "closed")
+            issues[0]["state"] = "open"
+            self.assertEqual(run(), {"matched": 1})
+            self.assertEqual(calls, ["POST", "PATCH"])
+
+    def test_existing_owner_issue(self):
+        prior = dict(n.draft(self.b), state="closed", user={"id": 10510767})
+        with patch.object(n, "existing", return_value=[prior]), patch.object(n, "request") as read:
+            self.assertEqual(n.import_reports([self.b], self.r, n.GAME, {}, True), {"matched": 1})
+            read.assert_not_called()

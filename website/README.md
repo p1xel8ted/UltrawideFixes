@@ -19,21 +19,20 @@ builds. Only public data goes into the snapshot. The Worker computes the private
 The **Nexus bugs** tab shows open and closed reports, including private
 counts. Fixed reports are a subset of closed reports. Select a listing for
 the breakdown and a link to its Bugs tab. The checked time is the last
-successful upload. A stale time can mean the Windows host is offline.
+successful upload.
 
-The local Windows task runs `nexus_bugs.py` hourly while signed in. It reads
-the [Nexus team bug feed](https://api-docs.nexusmods.com/#tag/mod-bugs/operation/getMyModBugs)
-and uses the owner's GitHub CLI login. It never writes to Nexus. Only the
-mod identifiers and counts reach D1. Apply the Worker migrations before
-setting a dedicated `BUG_SYNC_TOKEN` with Wrangler. Store the same random
-token in `upload.dpapi` in the task's private working directory using
-PowerShell's `ConvertFrom-SecureString` under the Windows task account.
-The credential can only replace counts. Keep this directory out of Git.
+GitHub Actions checks the [Nexus team bug feed](https://api-docs.nexusmods.com/#tag/mod-bugs/operation/getMyModBugs)
+hourly in UltrawideFixes, Game-Mods, Graveyard-Keeper-Mods and Sun-Haven-Mods.
+Each workflow uses its own repository's issue permissions and encrypted
+`NEXUS_API_KEY`. The three downstream workflows pin the importer to a commit
+in UltrawideFixes. Update their checkout references when upgrading the script.
+Only UltrawideFixes uploads counts, using the dedicated `BUG_SYNC_TOKEN`
+shared with the Worker. No workflow writes to Nexus.
 
-For a preview run
-`python nexus_bugs.py --props <local-props-path> --work <private-directory>`.
-Use `--upload` to refresh counts and `--publish` to create issues. Use one
-writer and preserve `imports.json` between runs. The importer checks open
+Use **Import Nexus reports** in Actions to preview matches. Select **Import
+new reports** for a live run. Scheduled writes require the repository
+variable `NEXUS_IMPORT_ENABLED` set to `true`. Issue bodies carry a Nexus ID
+to prevent repeat imports. The importer checks open
 and closed issues, then rechecks visibility and routing on Nexus. Only
 explicitly non-private reports on published listings and the approved
 Cuisineer listing qualify. GitHub gets the original date, status, a link to

@@ -17,7 +17,7 @@ body {
   background: var(--bg);
   color: var(--fg);
 }
-.wrap { width: min(960px, 100% - 40px); margin-inline: auto; }
+.wrap { width: min(1800px, 100% - 40px); margin-inline: auto; }
 header { border-bottom: 1px solid var(--edge); }
 header .wrap, .actions, #filters, #library-filters, .heading, .meta {
   display: flex;
@@ -147,7 +147,7 @@ dialog::backdrop { background: #05080ed9; }
 #project-search { flex:1; }
 #project-summary, #review-release, .project-row small, .impact { color:var(--muted); font-size:14px; }
 .project-row {
-  display:grid; grid-template-columns:minmax(0,1fr) 100px 175px 116px; text-align:left;
+  display:grid; grid-template-columns:minmax(0, 1fr) max(100px, 14%) max(175px, 23%) max(116px, 13%); text-align:left;
   width:100%; gap:16px; align-items:center; padding:15px 4px;
   border:0; border-radius:0; border-top:1px solid var(--edge); background:none;
 }

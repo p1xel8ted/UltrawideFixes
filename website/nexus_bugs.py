@@ -1,13 +1,13 @@
-"""Import Nexus reports once. No Nexus writes. Run on one Windows host."""
+"""Import Nexus reports once. No Nexus writes. Run in each destination repository."""
 import argparse
 from collections import Counter, defaultdict
 import json
-from pathlib import Path
+import os
 import re
 import subprocess
 import time
 import urllib.request
-import xml.etree.ElementTree as ET
+
 
 OPEN = {"new", "investigating", "known_issue", "needs_more_info"}
 CLOSED = {"fixed", "not_a_bug", "duplicate", "wont_fix"}
@@ -18,7 +18,8 @@ REPOS = {"p1xel8ted/" + name for name in (
     "UltrawideFixes", "Game-Mods", "Graveyard-Keeper-Mods", "Sun-Haven-Mods",
     "BepInExPackager", "SpecialKLocalUpdater")}
 GAME = "p1xel8ted/Game-Mods"
-GH = r"C:\Program Files\GitHub CLI\gh.exe"
+BOT = 41898282
+PENDING = "<!-- nexus-close-pending -->"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -93,13 +94,13 @@ def route(b, registry):
 
 
 def gh(path, method="GET", data=None):
-    cmd = [GH, "api", "--hostname", "github.com", path]
+    cmd = ["gh", "api", "--hostname", "github.com", path]
     if data is not None:
         cmd += ["-X", method, "--input", "-"]
         time.sleep(1.2)
     result = subprocess.run(cmd, input=json.dumps(data).encode() if data else None,
                             capture_output=True, timeout=60, check=True,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            env={k: v for k, v in os.environ.items() if k not in {"NEXUS_API_KEY", "BUG_SYNC_TOKEN"}})
     return json.loads(result.stdout)
 
 
@@ -159,53 +160,27 @@ def match(b, issues):
     return None
 
 
-def run(args):
-    key = ET.parse(args.props).findtext(".//NexusModsApiKey").strip()
-    headers = {"apikey": key, "Application-Name": "p1xel8ted.dev", "Application-Version": "1.0",
-               "User-Agent": "p1xel8ted.dev/1.0"}
-    items = reports(headers)
-    counts = summary(items)
-    if args.upload:
-        token = subprocess.check_output(["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
-            "$s=Get-Content -LiteralPath ./upload.dpapi | ConvertTo-SecureString; [Net.NetworkCredential]::new('', $s).Password"],
-            cwd=args.work, creationflags=subprocess.CREATE_NO_WINDOW, timeout=15).decode().strip()
-        if not token:
-            raise ValueError("Upload unavailable")
-        result = request(HOST + "/admin/bugs", {"Authorization": "Bearer " + token}, counts)
-        if result.get("ok") is not True:
-            raise ValueError("Upload failed")
-    registry = request(REGISTRY)
-    if gh("user")["id"] != 10510767:
-        raise ValueError("Incorrect GitHub account")
-    inventory = {}
+def import_reports(items, registry, repo, headers, publish):
+    issues = list(existing(repo))
     stats = Counter()
-    journal = args.work / "imports.json"
-    saved = json.loads(journal.read_text()) if journal.exists() else {}
-
-    def save():
-        tmp = journal.with_suffix(".tmp")
-        tmp.write_text(json.dumps(saved))
-        tmp.replace(journal)
-
-    for bug in sorted(items, key=lambda b: b["status"] in CLOSED):
-        number = bug["id"]
-        repo = route(bug, registry)
-        if not repo:
+    for bug in items:
+        destination = route(bug, registry)
+        if not destination:
             stats["excluded"] += 1
             continue
-        if saved.get(number) == "done":
-            stats["previous"] += 1
+        if destination != repo:
             continue
-        if repo not in inventory:
-            inventory[repo] = list(existing(repo))
-        issues = inventory[repo]
         issue = match(bug, issues)
-        if issue and saved.get(number) != "pending":
-            stats["matched"] += 1
+        if issue:
+            body = issue.get("body") or ""
+            if (issue["user"]["id"] != BOT or marker(bug) not in body or
+                    not body.endswith(PENDING) or issue["state"] != "open"):
+                stats["matched"] += 1
+                continue
+        if not publish:
+            stats["pending"] += 1
             continue
-        if not args.publish:
-            stats[repo] += 1
-            continue
+        number = bug["id"]
         fresh = request(ROOT + "/" + number, headers)["data"]
         if fresh["id"] != number or route(fresh, registry) != repo or slug(fresh) != slug(bug):
             stats["changed"] += 1
@@ -214,35 +189,44 @@ def run(args):
             if match(fresh, issues):
                 stats["matched"] += 1
                 continue
-            saved[number] = "pending"
-            save()
-            issue = gh(f"repos/{repo}/issues", "POST", draft(fresh))
+            data = draft(fresh)
+            # A fresh runner can finish an interrupted close without undoing manual reopens.
+            if fresh["status"] in CLOSED:
+                data["body"] += "\n" + PENDING
+            issue = gh(f"repos/{repo}/issues", "POST", data)
             issues.append(issue)
-        if (issue["state"] == "open" and fresh["status"] in CLOSED
-                and issue["user"]["id"] == 10510767 and marker(fresh) in issue["body"]):
-            reason = "completed" if fresh["status"] == "fixed" else "not_planned"
-            gh(f'repos/{repo}/issues/{issue["number"]}', "PATCH", {"state": "closed", "state_reason": reason})
-        saved[number] = "done"
-        save()
-        stats["imported"] += 1
-    return {"reports": len(items), "mods": len(counts), **stats}
+            stats["imported"] += 1
+        if issue["body"].endswith(PENDING):
+            update = {"body": issue["body"].removesuffix(PENDING).rstrip()}
+            if fresh["status"] in CLOSED:
+                reason = "completed" if fresh["status"] == "fixed" else "not_planned"
+                update.update(state="closed", state_reason=reason)
+            gh(f'repos/{repo}/issues/{issue["number"]}', "PATCH", update)
+            stats["finalized"] += 1
+    return dict(stats)
+
+
+def run(publish):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    if repo not in REPOS or os.environ["GITHUB_REF"] != "refs/heads/main":
+        raise ValueError("Unexpected repository or branch")
+    headers = {"apikey": os.environ["NEXUS_API_KEY"], "Application-Name": "p1xel8ted.dev",
+               "Application-Version": "1.0", "User-Agent": "p1xel8ted.dev/1.0"}
+    items = reports(headers)
+    counts = summary(items)
+    if not counts:
+        raise ValueError("Empty team feed. Check the Nexus account.")
+    if publish and repo == "p1xel8ted/UltrawideFixes":
+        token = os.environ["BUG_SYNC_TOKEN"]
+        result = request(HOST + "/admin/bugs", {"Authorization": "Bearer " + token}, counts)
+        if result.get("ok") is not True:
+            raise ValueError("Upload failed")
+    stats = import_reports(items, request(REGISTRY), repo, headers, publish)
+    stats.pop("excluded", None)
+    print("Repository issue check", stats)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--props", required=True)
-    parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--publish", action="store_true")
-    parser.add_argument("--upload", action="store_true")
-    args = parser.parse_args()
-    try:
-        result = run(args)
-    except Exception as error:
-        if args.publish or args.upload:
-            (args.work / "last-run.json").write_text(json.dumps({
-                "time": int(time.time()), "error": type(error).__name__, "code": getattr(error, "code", None)
-            }))
-        raise
-    if args.publish or args.upload:
-        (args.work / "last-run.json").write_text(json.dumps({"time": int(time.time()), **result}))
-    print(result)
+    run(parser.parse_args().publish)

@@ -1,0 +1,43 @@
+name: Import Nexus reports
+
+on:
+  schedule:
+    - cron: '11 * * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Import new reports
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: nexus-reports
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main' && github.repository_owner == 'p1xel8ted'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: website/nexus_bugs.py
+          sparse-checkout-cone-mode: false
+      - name: Check Nexus and match project issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
+          BUG_SYNC_TOKEN: ${{ secrets.BUG_SYNC_TOKEN }}
+          PUBLISH: ${{ inputs.publish || (github.event_name == 'schedule' && vars.NEXUS_IMPORT_ENABLED == 'true') }}
+        run: |
+          if [[ "$PUBLISH" == true ]]; then
+            python3 -I website/nexus_bugs.py --publish
+          else
+            python3 -I website/nexus_bugs.py
+          fi
