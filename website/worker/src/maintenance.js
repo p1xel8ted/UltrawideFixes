@@ -101,7 +101,29 @@ export async function updateFeed(env, voter) {
   return Response.json({items:items.sort((a,b) => b.at-a.at || a.page.localeCompare(b.page))});
 }
 
-export function report({ projects, pages }, history, now) {
+export async function verifyListing(env, data) {
+  const {page, released, version, build, undo} = data;
+  if (typeof page !== "string" || !page || page.length > 256) throw new AccountError(400,"Invalid listing.");
+  if (undo !== undefined) {
+    if (!Number.isSafeInteger(undo)) throw new AccountError(400,"Invalid check.");
+    const result = await env.DB.prepare("DELETE FROM maintenance_checks WHERE page=? AND checked=?")
+      .bind(page,undo).run();
+    if (!result.meta.changes) throw new AccountError(409,"Check changed. Refresh and try again.");
+  } else {
+    const [registry, history] = await Promise.all([read(env,"project-registry"),read(env,"steam-history")]);
+    const listing = Object.hasOwn(registry.pages,page) && registry.pages[page];
+    const project = listing && registry.projects[listing.project];
+    if (!project || ["retired","deprecated"].includes(project.status)) throw new AccountError(404,"No active listing.");
+    const current = context(listing,history[project.steam]);
+    if (released !== (listing.updated || "") || version !== current.version || build !== current.build)
+      throw new AccountError(409,"Release or Steam build changed. Refresh before verifying.");
+    await env.DB.prepare(`INSERT OR REPLACE INTO maintenance_checks
+      (page,released,version,build,checked) VALUES(?,?,?,?,unixepoch())`).bind(page,released,version,build).run();
+  }
+  return Response.json({ok:true});
+}
+
+export function report({ projects, pages }, history, now, checks = new Map()) {
   const used = new Map();
   for (const [key, page] of Object.entries(pages)) {
     for (const req of page.requirements || []) {
@@ -115,11 +137,15 @@ export function report({ projects, pages }, history, now) {
     for (const key of project.pages.length ? project.pages : [id]) {
       const page = pages[key];
       const feed = history[project.steam] || {};
-      const baseline = Date.parse(page?.updated) / 1000;
+      const current = page && context(page,feed);
+      const check = checks.get(key);
+      const verified = current && check && check.released === (page.updated || "") &&
+        check.version === current.version ? check : undefined;
+      const baseline = verified?.checked ?? Date.parse(page?.updated) / 1000;
       const age = Number.isFinite(baseline) ? Math.max(0, Math.floor((now - baseline) / day)) : null;
       const after = item => item[0] > baseline && item[0] <= now;
       const posts = (feed.posts || []).filter(after);
-      const builds = (feed.builds || []).filter(after);
+      const builds = (feed.builds || []).filter(item => after(item) && String(item[1]) !== verified?.build);
       // A patch can have both a build and a post. Never add these counts together.
       const count = Math.max(posts.length, builds.length);
       const changed = (page?.requirements || []).filter(req => req.page &&
@@ -136,7 +162,7 @@ export function report({ projects, pages }, history, now) {
         source: page?.nexus ? "Nexus" : "GitHub", status: project.status, engine: project.engine,
         loader: project.loader, steam: project.steam, updated: page?.updated, release: page?.version || versions.join(" / "),
         url: page?.url || "https://github.com/" + project.repository, usedBy: used.get(key) || [],
-        queue, age, posts: posts.length, builds: builds.length, latest: posts.slice(0, 5),
+        current, verified, queue, age, posts: posts.length, builds: builds.length, latest: posts.slice(0, 5),
         build: builds[0], partial, changed, newsAt: feed.newsAt, buildAt: feed.buildAt,
       });
     }
@@ -146,14 +172,15 @@ export function report({ projects, pages }, history, now) {
 
 export async function maintenance(env, method) {
   if (method !== "GET") throw new AccountError(405, "Read only.");
-  const [registry, history, downloads, feedback] = await Promise.all([
+  const [registry, history, downloads, feedback, checks] = await Promise.all([
     read(env, "project-registry"), read(env, "steam-history").catch(() => ({})),
     read(env, "download-counts").catch(() => ({})),
     env.DB.prepare(`SELECT page,version,build,status,count(*) AS total,max(updated) AS updated FROM compatibility
       GROUP BY page,version,build,status`).all(),
+    env.DB.prepare("SELECT * FROM maintenance_checks").all(),
   ]);
   if (registry.schemaVersion !== 1) throw new AccountError(502, "Invalid project registry.");
-  const rows = report(registry, history, Date.now() / 1000);
+  const rows = report(registry, history, Date.now() / 1000, new Map(checks.results.map(c => [c.page,c])));
   for (const row of rows) {
     const totals = downloads?.[row.page];
     if (!Array.isArray(totals) || !Number.isSafeInteger(totals[0]) || totals[0] < 0) continue;

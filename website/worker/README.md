@@ -16,9 +16,15 @@ does not accept moderator credentials. The Worker root retains the token option.
 
 The dashboard calculates a retest priority for each listing when it loads or refreshes.
 Review first includes scores of 24 or higher. The 90-day reminder also flags listings
-with four or more Steam posts or builds since release, even below that score.
+with four or more Steam posts or builds since release or verification, even below that score.
 Retired and deprecated listings stay inactive. A zero score only means that the
 available data provided no reason to prioritise a retest.
+
+After testing an active catalogue listing, select **Mark as verified**. The owner
+dashboard records the release, latest known public Steam build and server time in D1.
+Age, Steam activity and dependency changes then count from that check. Open issues
+and current player reports still count. A new release or **Undo verification**
+returns the listing to its release date. **Verify again** replaces the previous check.
 
 | Evidence | Points |
 | --- | --- |

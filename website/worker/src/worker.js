@@ -1,5 +1,5 @@
 import { AccountError, accountData, authenticate, changeGame, hash, signIn, siteSession, validPage, isOwner } from "./account.js";
-import { maintenance, compatibility, updateFeed } from "./maintenance.js";
+import { maintenance, verifyListing, compatibility, updateFeed } from "./maintenance.js";
 import { handleInteraction, notifyDiscord } from "./discord.js";
 import { githubReactions } from "./github-reactions.js";
 import { libraryPart, lookupOwnership, readLibrary, saveLibraryPart, steamConfig, syncSteam } from "./library.js";
@@ -322,6 +322,9 @@ async function moderate(request, env, url, owner = false) {
   if (url.pathname === "/admin/bugs" && request.method === "GET") {
     const row = await db.prepare("SELECT checked, counts FROM nexus_bugs WHERE id=1").first();
     return Response.json(row ? { checked: row.checked, counts: JSON.parse(row.counts) } : null);
+  }
+  if (url.pathname === "/admin/maintenance/verify" && request.method === "POST") {
+    return verifyListing(env, await body(request));
   }
   if (url.pathname === "/admin/maintenance") {
     return maintenance(env, request.method);

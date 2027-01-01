@@ -124,6 +124,7 @@ export function maintenance({ api, run, message }) {
       const signal = element("span", changes.shift() || (row.partial ? "Limited data" : "No changes found"));
       if (changes.length) signal.append(element("small", changes.join(" · ")));
       const age = element("span", row.age === null ? "No date" : count(row.age, "day") + " ago", "impact");
+      if (row.verified) age.textContent = "Verified " + date(row.verified.checked);
       if (row.downloads != null) age.append(element("small", downloads(row)));
       if (row.usedBy.length) age.append(element("small", "Required by " + row.usedBy.length));
       const rank = element("span",row.queue,row.queue);
@@ -137,6 +138,39 @@ export function maintenance({ api, run, message }) {
     }));
   }
 
+  function verification(row, body) {
+    const {verified, current} = row;
+    const hint = element("p", verified
+      ? "Verified " + date(verified.checked) + (verified.build ? " · Steam build " + verified.build : "")
+      : "Start tracking changes from today. Open issues and player reports still count.");
+    const status = element("div","");
+    status.setAttribute("role","status");
+    body.append(hint);
+    if (current.build && current.build !== verified?.build)
+      body.append(element("p","Latest known Steam build " + current.build));
+    function action(label, payload) {
+      const button = element("button",label,"verify");
+      button.onclick = () => run(async () => {
+        status.textContent = "Saving…";
+        try {
+          await api("/maintenance/verify","POST",{page:row.page,...payload});
+          await load();
+        } catch (error) {
+          status.textContent = error.message;
+          throw error;
+        }
+        review.close();
+        $("queues").querySelector("button[value='" + queue + "']").focus();
+        const updated = rows.find(r => r.page === row.page);
+        message([title(row), payload.undo ? "Verification removed" : "Verified", updated?.queue].filter(Boolean).join(" · "));
+      });
+      body.append(button);
+    }
+    action(verified ? "Verify again" : "Mark as verified",{released:row.updated || "",...current});
+    if (verified) action("Undo verification",{undo:verified.checked});
+    body.append(status);
+  }
+
   function inspect(row, item) {
     $("review-name").textContent = title(row);
     $("review-release").textContent = [release(row), row.engine, row.updated?.slice(0, 10), row.status !== "listed" && row.status].filter(Boolean).join(" · ");
@@ -144,6 +178,7 @@ export function maintenance({ api, run, message }) {
     body.replaceChildren();
     if (item) inbox.details(item, body);
     if (!item && row.queue !== "Inactive") {
+      if (row.current) verification(row,body);
       body.append(element("h3","Priority " + row.score + " / 100"));
       for (const factor of row.factors) {
         const line = element("div",factor.label,"scoreLine");
@@ -174,8 +209,8 @@ export function maintenance({ api, run, message }) {
       body.append(element("small","Steam builds reflect public updates, not the player's installed build."));
       const notes = element("div","");
       body.append(notes);
-      const action = body.querySelector(".triage");
-      if (action) action.disabled = true;
+      const actions = body.querySelectorAll(".triage, .verify");
+      for (const action of actions) action.disabled = true;
       run(async () => {
         const items = await api("/feedback/" + row.page).catch(error => {
           if (error.status === 401 || error.status === 403) throw error;
@@ -189,7 +224,7 @@ export function maintenance({ api, run, message }) {
           notes.append(element("small", [date(item.updated),item.status,item.version,item.build && "Build " + item.build]
             .filter(Boolean).join(" · ")), element("p",item.note));
         }
-      }).finally(() => { if (action) action.disabled = false; });
+      }).finally(() => { for (const action of actions) action.disabled = false; });
     }
     if (row.url && row.url !== row.bugs?.url) body.append(link("Open project", row.url));
     if (item) { review.showModal(); review.scrollTop = 0; return; }
@@ -201,10 +236,10 @@ export function maintenance({ api, run, message }) {
       if (data.private) body.append(element("small", count(data.private, "private report") + " included. Sign in on Nexus to read them."));
       if (!row.queue) { review.showModal(); review.scrollTop = 0; return; }
     }
-    if (row.steam && row.updated) {
+    if (row.steam && (row.updated || row.verified)) {
       const news = "https://store.steampowered.com/news/app/" + row.steam;
-      body.append(element("p", "Since this listing was updated " + count(row.age, "day") +
-        " ago, we found " + count(row.posts, "update post") + " and observed " +
+      const since = row.verified ? "verification" : "release";
+      body.append(element("p", "Since " + since + ", we found " + count(row.posts, "update post") + " and observed " +
         count(row.builds, "public build") + ". These can overlap."));
       if (row.build) body.append(element("p", "Latest public build " + row.build[1] + " · " + date(row.build[0])));
       if (row.latest.length) body.append(element("h3", "Latest update posts"));
@@ -215,7 +250,7 @@ export function maintenance({ api, run, message }) {
     } else {
       body.append(element("p", "No Steam game or release date available for comparison."));
     }
-    for (const [label, items] of [["Dependencies updated since release", row.changed], ["Required by", row.usedBy]]) {
+    for (const [label, items] of [[row.verified ? "Dependencies updated since verification" : "Dependencies updated since release", row.changed], ["Required by", row.usedBy]]) {
       if (!items.length) continue;
       body.append(element("h3", label + " (" + items.length + ")"));
       for (const item of items) body.append(link(item.name, rows.find(other => other.page === item.page).url));

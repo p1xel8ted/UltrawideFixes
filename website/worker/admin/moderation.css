@@ -37,6 +37,7 @@ header .brand:hover { color:var(--sky); }
 header .brand:focus-visible { outline:2px solid var(--sky); outline-offset:5px; }
 #issue-state, #issue-source { min-width:0; max-width:100%; }
 #evidence .triage { margin-top:18px; }
+#evidence .verify { margin:0 8px 6px 0; }
 @media(max-width:600px) {
   .tools #issue-state, .tools #issue-source { flex-basis:100%; }
   .project-row.issue { grid-template-columns:minmax(0,1fr); }

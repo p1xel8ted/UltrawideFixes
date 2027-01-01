@@ -18,7 +18,7 @@ export function priority(row, entries) {
   if (!factors.length) return result(row.queue);
 
   // Age and reach can increase priority only when there is something to investigate.
-  add("Time since release", Math.min(6,Math.floor(row.age / 30)));
+  add(row.verified ? "Time since verification" : "Time since release", Math.min(6,Math.floor(row.age / 30)));
   add("Downloads", Math.min(5,Math.floor(Math.log10(row.downloads || 1))));
   add("Other listings requiring this", Math.min(3,row.usedBy.length));
   const ranked = result("Changed");

@@ -12,6 +12,23 @@ const registry = {
 };
 const feed = {buildAt:now, newsAt:now, posts:[3,4,5,6,90,91].map(n=>[now-day*n]), builds:[[now-day*6,123]]};
 
+test("verification resets one release and counts subsequent changes", () => {
+  const checks = new Map([["game",{released:date(90),version:date(90).slice(0,10),build:"123",checked:now-day}]]);
+  const [game,mod] = report(registry,{123:feed},now,checks);
+  assert.equal(game.queue,"Quiet");
+  assert.equal(game.age,1);
+  assert.equal(game.posts,0);
+  assert.equal(game.builds,0);
+  assert.equal(mod.changed.length,1);
+  const next = report(registry,{123:{...feed,builds:[[now,124]],posts:[[now],...feed.posts]}},now,checks)[0];
+  assert.equal(next.builds,1);
+  assert.equal(next.posts,1);
+  assert.equal(next.queue,"Changed");
+  const released = structuredClone(registry);
+  released.pages.game.updated = date(0);
+  assert.equal(report(released,{123:feed},now,checks)[0].verified,undefined);
+});
+
 test("four updates after the baseline flag only the old listing", () => {
   const [game, mod, pack] = report(registry, {123:feed}, now);
   assert.equal(game.queue, "Review first");
