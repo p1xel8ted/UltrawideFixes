@@ -6,6 +6,7 @@ on:
 
 jobs:
   summary:
+    if: ${{ !contains(github.event.issue.body, '<!-- nexus-bug:') || github.event.issue.user.id != 10510767 }}
     runs-on: ubuntu-latest
     permissions:
       issues: write

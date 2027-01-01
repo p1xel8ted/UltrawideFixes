@@ -255,6 +255,21 @@ function authorize(request, token) {
 
 async function moderate(request, env, url, owner = false) {
   const db = env.DB;
+  if (request.method === "PUT" && url.pathname === "/admin/bugs") {
+    authorize(request, env.BUG_SYNC_TOKEN);
+    const data = await body(request, false, 65536);
+    const fields = new Set(["new", "investigating", "known_issue", "needs_more_info", "fixed",
+      "duplicate", "not_a_bug", "wont_fix", "private", "hidden"]);
+    for (const [key, counts] of Object.entries(data)) {
+      if (!/^[a-z0-9_-]{1,64}\/\d{1,12}$/.test(key) || !counts || typeof counts !== "object" ||
+          Array.isArray(counts) || Object.entries(counts).some(([field, n]) =>
+            !fields.has(field) || !Number.isSafeInteger(n) || n < 0 || n > 1000000)) {
+        throw new HttpError(400, "Invalid Nexus counts.");
+      }
+    }
+    await db.prepare("INSERT OR REPLACE INTO nexus_bugs VALUES(1, unixepoch(), ?)").bind(JSON.stringify(data)).run();
+    return Response.json({ ok: true });
+  }
   // The Playnite credential can only upload. It never grants access to reports or the library.
   if (request.method === "PUT" && url.pathname === "/admin/library") {
     authorize(request, env.LIBRARY_SYNC_TOKEN);
@@ -265,6 +280,10 @@ async function moderate(request, env, url, owner = false) {
   }
 
   if (!owner) authorize(request, env.ADMIN_TOKEN);
+  if (url.pathname === "/admin/bugs" && request.method === "GET") {
+    const row = await db.prepare("SELECT checked, counts FROM nexus_bugs WHERE id=1").first();
+    return Response.json(row ? { checked: row.checked, counts: JSON.parse(row.counts) } : null);
+  }
   if (url.pathname === "/admin/maintenance") {
     return maintenance(env, request.method);
   }

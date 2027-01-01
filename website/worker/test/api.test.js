@@ -174,12 +174,12 @@ async function setup(t, discordStatus, bindings = {}) {
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
 
 test("management uses the verified GitHub owner ID, not the login or a client claim", async t => {
-  const {account, github, call, pages, mf} = await setup(t, null, loginSettings);
+  const {account, github, call, pages, mf} = await setup(t, null, {...loginSettings, BUG_SYNC_TOKEN: syncToken});
   github.login = "p1xel8ted";
   const ordinary = await account("/login", {}, {...grant, manager:true, id:10510767});
   assert.equal(ordinary.account.manager, undefined);
   const guest = {authorization:"Bearer " + ordinary.token};
-  for (const route of ["maintenance","requests","library"]) {
+  for (const route of ["maintenance","requests","library","bugs"]) {
     await account("/manage/" + route, guest, undefined, 403);
     await account("/manage/" + route, {}, undefined, 401);
   }
@@ -195,6 +195,14 @@ test("management uses the verified GitHub owner ID, not the login or a client cl
   await call("/account/manage/library",{method:"PUT",headers:{...auth,origin:site}},403);
   await account("/manage/requests",auth);
   await account("/manage/library",auth);
+  const upload = (data, status, token = syncAuth) => call("/admin/bugs", {method:"PUT",
+    headers:{authorization:token,"Content-Type":"application/json"}, body:JSON.stringify(data)}, status);
+  const counts = {"abc/1":{new:1, private:1, fixed:4}};
+  await upload(counts,401,authorization);
+  await upload({"abc/1":{description:"no"}},400);
+  await upload(counts,200);
+  await call("/admin/bugs",{headers:{authorization:syncAuth}},401);
+  assert.deepEqual((await account("/manage/bugs",auth)).counts,counts);
   const preflight = await mf.dispatchFetch(api + "/account/manage/requests/1", {method:"OPTIONS", headers:{origin:site}});
   assert.match(preflight.headers.get("Access-Control-Allow-Methods"), /PATCH, DELETE/);
   const rows = await account("/manage/maintenance",auth);

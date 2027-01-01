@@ -8,6 +8,43 @@ a successful delivery check.
 
 ## Project registry
 
+The collection build refreshes public Steam update history daily with
+`python website/steam_history.py website/_site`. It reads the last published
+snapshot, checks up to 100 recent Steam events per app, and records the public
+branch build ID and timestamp from api.steamcmd.net. These are two overlapping
+signals. The build count starts from the first observation and can miss interim
+builds. Only public data goes into the snapshot. The Worker computes the private
+[review queue](https://www.p1xel8ted.dev/UltrawideFixes/manage/) on demand.
+
+The **Nexus bugs** tab shows open and closed reports, including private
+counts. Fixed reports are a subset of closed reports. Select a listing for
+the breakdown and a link to its Bugs tab. The checked time is the last
+successful upload. A stale time can mean the Windows host is offline.
+
+The local Windows task runs `nexus_bugs.py` hourly while signed in. It reads
+the [Nexus team bug feed](https://api-docs.nexusmods.com/#tag/mod-bugs/operation/getMyModBugs)
+and uses the owner's GitHub CLI login. It never writes to Nexus. Only the
+mod identifiers and counts reach D1. Apply the Worker migrations before
+setting a dedicated `BUG_SYNC_TOKEN` with Wrangler. Store the same random
+token in `upload.dpapi` in the task's private working directory using
+PowerShell's `ConvertFrom-SecureString` under the Windows task account.
+The credential can only replace counts. Keep this directory out of Git.
+
+For a preview run
+`python nexus_bugs.py --props <local-props-path> --work <private-directory>`.
+Use `--upload` to refresh counts and `--publish` to create issues. Use one
+writer and preserve `imports.json` between runs. The importer checks open
+and closed issues, then rechecks visibility and routing on Nexus. Only
+explicitly non-private reports on published listings and the approved
+Cuisineer listing qualify. GitHub gets the original date, status, a link to
+the mod's Bugs tab and a filtered excerpt where available. Replies and
+attachments stay on Nexus. Closed reports are closed on import. Later edits,
+visibility changes and closures are independent on the two platforms.
+
+Report links use the registry repository, page and version. For extensions
+without a confirmed source repository the tracker defaults to Game-Mods.
+The visitor reviews the draft on GitHub and chooses whether to submit.
+
 The homepage repository builds [All games](https://www.p1xel8ted.dev/games/)
 and a static hub for each game from the public registry. The two library search
 boxes pass their current query to `/games/?q=…`. Detail pages link to

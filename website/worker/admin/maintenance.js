@@ -1,5 +1,23 @@
 const $ = id => document.getElementById(id);
-const queues = ["All", "Review first", "Changed", "Quiet", "Unknown", "Inactive"];
+const bugs = "Nexus bugs";
+const queues = ["All", "Review first", "Changed", "Quiet", "Unknown", "Inactive", bugs];
+const labels = {new:"new", investigating:"investigating", needs_more_info:"need more info",
+  known_issue:"known", fixed:"fixed", duplicate:"duplicate", not_a_bug:"not a bug", wont_fix:"won’t fix"};
+
+function history(rows, counts) {
+  const listings = new Map(rows.map(row => [row.page, row]));
+  return Object.entries(counts).map(([key, data]) => {
+    const [domain, id] = key.split("/");
+    const page = "mod:" + key;
+    const url = "https://www.nexusmods.com/" + domain + "/mods/" + id + "?tab=bugs";
+    const open = (data.new || 0) + (data.investigating || 0) + (data.known_issue || 0) + (data.needs_more_info || 0);
+    const closed = (data.fixed || 0) + (data.duplicate || 0) + (data.not_a_bug || 0) + (data.wont_fix || 0);
+    const row = listings.get(page) || {page, project:page, name:key === "cuisineer/1" ? "Cuisineer Tweaks" : key,
+      source:"Nexus", kind:"mod", changed:[], usedBy:[], url};
+    row.bugs = {url, open, closed, data};
+    return row;
+  }).sort((a,b) => b.bugs.open - a.bugs.open || b.bugs.closed - a.bugs.closed);
+}
 const title = row => row.game && !row.name.toLowerCase().includes(row.game.toLowerCase())
   ? row.game + " · " + row.name : row.name;
 const release = row => [row.source, row.release, row.loader].filter(Boolean).join(" · ");
@@ -22,30 +40,52 @@ function link(text, url) {
 
 export function maintenance({ api, run, message }) {
   let rows = [];
+  let tracked = [];
+  let checked;
   let queue = "All";
   const review = $("review");
   const filters = [$("project-search"), $("kind"), $("source")];
 
   function render() {
     const term = filters[0].value.trim().toLowerCase();
-    const matching = rows.filter(row => (!filters[1].value || filters[1].value === row.kind) &&
+    const matches = row => (!filters[1].value || filters[1].value === row.kind) &&
       (!filters[2].value || filters[2].value === row.source) &&
-      [title(row), row.project, row.page, row.engine, row.steam, release(row)].join(" ").toLowerCase().includes(term));
+      [title(row), row.project, row.page, row.engine, row.steam, release(row)].join(" ").toLowerCase().includes(term);
+    const matching = rows.filter(matches);
+    const reports = tracked.filter(matches);
+    const total = field => reports.reduce((sum,row) => sum + row.bugs[field], 0);
     for (const button of $("queues").children) {
       const key = button.value;
       button.setAttribute("aria-pressed", key === queue);
-      button.lastChild.textContent = matching.filter(row => key === "All" || row.queue === key).length;
+      button.lastChild.textContent = key === bugs ? (checked ? total("open") + " open" : "—") :
+        matching.filter(row => key === "All" || row.queue === key).length;
     }
-    const shown = matching.filter(row => queue === "All" || row.queue === queue);
+    const shown = queue === bugs ? reports : matching.filter(row => queue === "All" || row.queue === queue);
     $("count").textContent = count(new Set(shown.map(row => row.project)).size, "project");
     $("project-summary").textContent = shown.length ?
       count(shown.length, "listing") + " · GitHub and Nexus are tracked separately. Select a listing to see what changed." :
       "No matches. Try another filter.";
+    if (queue === bugs) {
+      $("project-summary").textContent = !checked ? "Nexus history unavailable." : !shown.length ?
+        "No Nexus reports match these filters." : total("open") + " open · " + total("closed") + " closed · " +
+        reports.reduce((sum,row) => sum + (row.bugs.data.fixed || 0), 0) + " fixed · " +
+        reports.reduce((sum,row) => sum + (row.bugs.data.private || 0), 0) + " private · Checked " +
+        new Date(checked * 1000).toLocaleString();
+    }
     $("project-rows").replaceChildren(...shown.map(row => {
       const button = element("button", "", "project-row");
       const left = element("span", title(row));
-      left.append(element("small", release(row)));
+      left.append(element("small", release(row) + (row.bugs?.data.hidden ? " · Hidden" : "")));
+      button.onclick = () => inspect(row);
+      if (queue === bugs) {
+        const {open, closed, data} = row.bugs;
+        button.append(left, element("span", open + " open", open ? "Review" : ""),
+          element("span", closed + " closed · " + (data.fixed || 0) + " fixed"),
+          element("span", data.private ? data.private + " private" : "", "impact"));
+        return button;
+      }
       const changes = [];
+      if (row.bugs?.open) changes.push(row.bugs.open + " open on Nexus");
       if (row.posts) changes.push(count(row.posts, "update post"));
       if (row.builds) changes.push(count(row.builds, "observed build"));
       if (row.changed.length) changes.push(row.changed.length === 1 ? "1 dependency changed" : row.changed.length + " dependencies changed");
@@ -54,7 +94,6 @@ export function maintenance({ api, run, message }) {
       const age = element("span", row.age === null ? "No date" : count(row.age, "day") + " ago", "impact");
       if (row.usedBy.length) age.append(element("small", "Required by " + row.usedBy.length));
       button.append(left, element("span", row.queue, row.queue), signal, age);
-      button.onclick = () => inspect(row);
       return button;
     }));
   }
@@ -63,7 +102,16 @@ export function maintenance({ api, run, message }) {
     $("review-name").textContent = title(row);
     $("review-release").textContent = [release(row), row.engine, row.updated?.slice(0, 10), row.status !== "listed" && row.status].filter(Boolean).join(" · ");
     const body = $("evidence");
-    body.replaceChildren(link("Open project", row.url));
+    body.replaceChildren();
+    if (row.url !== row.bugs?.url) body.append(link("Open project", row.url));
+    if (row.bugs) {
+      const {open, closed, data, url} = row.bugs;
+      body.append(element("h3", "Nexus reports · " + open + " open · " + closed + " closed"),
+        element("p", Object.entries(labels).filter(([key]) => data[key]).map(([key,label]) =>
+          data[key] + " " + label).join(" · ")), link("View reports on Nexus", url));
+      if (data.private) body.append(element("small", count(data.private, "private report") + " included. Sign in on Nexus to read them."));
+      if (!row.queue) { review.showModal(); review.scrollTop = 0; return; }
+    }
     if (row.steam && row.updated) {
       const news = "https://store.steampowered.com/news/app/" + row.steam;
       body.append(element("p", "Since this listing was updated " + count(row.age, "day") +
@@ -88,7 +136,10 @@ export function maintenance({ api, run, message }) {
   }
 
   async function load() {
-    rows = await api("/maintenance");
+    const [projects, snapshot] = await Promise.all([api("/maintenance"), api("/bugs").catch(() => null)]);
+    rows = projects;
+    checked = snapshot?.checked;
+    tracked = history(rows, snapshot?.counts || {});
     rows.sort((a, b) => queues.indexOf(a.queue) - queues.indexOf(b.queue) ||
       Math.max(b.posts, b.builds) - Math.max(a.posts, a.builds) ||
       b.usedBy.length - a.usedBy.length || b.age - a.age || title(a).localeCompare(title(b)));
@@ -99,6 +150,8 @@ export function maintenance({ api, run, message }) {
   function clear() {
     review.close();
     rows = [];
+    tracked = [];
+    checked = null;
     queue = "All";
     for (const input of filters) input.value = "";
     for (const button of $("queues").children) button.lastChild.textContent = "";
