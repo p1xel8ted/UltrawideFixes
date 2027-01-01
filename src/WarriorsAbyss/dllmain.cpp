@@ -34,6 +34,13 @@ static Target TextStorage = { "text storage", "4C 8D 04 7F 48 89 4B ? 49 C1 E0 0
 static Target PenPosition = { "pen position", "49 8B 40 ? 48 8B CE F3 41 0F 10 40 20 F3 41 0F 58 40 ? 49 89 00" };
 static Target PieceLayout = { "piece layout", "8B 47 ? C1 E8 1C 0F 28 C3 0F 28 CA F3 0F 58 06 F3 0F 58 4E 04 48 8B B4 24 80 00 00 00 F3 0F 11 5F ?" };
 static Target DisplayNames = { "display names", "48 69 CF ? ? ? ? 4C 8D 44 24 20 66 89 74 24 44 48 81 C1 ? ? ? ? BA FE FF FF FF" };
+static Target CopyEffects = { "copy effect parameters",
+    "48 89 5C 24 18 55 56 57 41 56 41 57 48 83 EC 50 48 63 EA 48 8B F1 48 63 9C A9 84 00 00 00 "
+    "48 8D 04 2B 8B BC 81 98 00 00 00 E8 ? ? ? ? 45 33 F6 4C 8D 3D ? ? ? ?" };
+static Target CopyLoop = { "effect buffer writes", "4D 8D 4F 2C 45 8B C6 "
+    "4C 03 CF 48 8B 48 10 44 0F B6 99 80 48 0A 00 4D 8D 14 2B 49 8D 04 1A 89 BC 86 88 00 00 00 "
+    "41 8D 5E 06 45 38 71 E0 74 ? 48 6B C5 35 49 6B CA 35 49 03 C0 8B 84 86 14 05 00 00 49 03 C8 89 84 8E C4 01 00 00" };
+static Target Renderer = { "renderer", "48 83 EC 28 48 8B 05 ? ? ? ? 48 85 C0 0F 85 ? ? ? ? 65 48 8B 04 25 58 00 00 00 BA 08 00 00 00 48 8B 08" };
 static Target ReadSettings = { "read settings", "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8D 6C 24 A0 48 81 EC 60 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 50 48 8B F9 E8" };
 static Target ChangeMode = { "change screen mode", "48 89 5C 24 20 56 57 41 54 41 55 41 57 48 83 EC 60 48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 58 48 8B 05 ? ? ? ? 33 FF 83 B9 ? ? ? ? 02 8B F2" };
 static Target ModeFallback = { "screen mode fallback", "41 C7 87 ? ? ? ? 01 00 00 00 E8 ? ? ? ? C7 40 ? 01 00 00 00" };
@@ -57,7 +64,7 @@ static Target* const Targets[] = {
     &SlotWidth, &SlotHeight, &IsUltrawide, &DisplayNames, &OptionText, &ListEntry, &OrderLookup, &WriteText,
     &Place, &TopAnchor, &TextRoom, &TextStorage, &PenPosition, &PieceLayout, &SheetChoice, &PictureFade, &StartFade,
     &OtherPlaces[0].target, &OtherPlaces[1].target, &OtherPlaces[2].target, &OtherPlaces[3].target, &OtherPlaces[4].target,
-    &Logos, &ShowLogo, &LogoAdvance, &ReadSettings, &ChangeMode, &ModeFallback
+    &Logos, &ShowLogo, &LogoAdvance, &ReadSettings, &ChangeMode, &ModeFallback, &CopyEffects, &CopyLoop
 };
 
 // Several routines start with the same resolution test. Follow the unique placement caller.
@@ -340,10 +347,65 @@ static void FindSheetSites()
     Log("Interface width is set in %d places, with %d placement tables", g_sheetSiteCount, g_anchorTableCount);
 }
 
+// The game copies 53 effect parameters into a rotating frame buffer. Slot 37
+// is the strength of the dark corners. It is normally zero during combat.
+static constexpr int EffectCount = 53;
+static constexpr int Darkening = 37;
+static constexpr size_t ParameterStride = 32;
+static const BYTE* g_darkening;
+static BYTE** g_renderer;
+static std::atomic<bool> g_removeVignette{ true };
+using CopyEffectsFn = __int64 (*)(BYTE*, int);
+static CopyEffectsFn g_copyEffects;
+
+static bool RemoveDarkening(float* frame, unsigned index, float original)
+{
+    if (index >= 4 || !(original > 0 && original <= 1)) return false;
+    float& value = frame[index * EffectCount + Darkening];
+    if (value != original) return false;
+    value = 0;
+    return true;
+}
+
+static __int64 CopyEffectsHook(BYTE* effects, int group)
+{
+    const auto result = g_copyEffects(effects, group);
+    if (group != 0 || !effects || !effects[0x80]) return result;
+
+    // Verify the shader's parameter name and float width after its table is initialised.
+    const char* name = *(const char* const*)g_darkening;
+    constexpr char expected[] = "fDarkeningCorrection";
+    if (!InSection(name, sizeof(expected), IMAGE_SCN_MEM_READ) || memcmp(name, expected, sizeof(expected))
+        || *(const unsigned*)(g_darkening + 8) != sizeof(float)) return result;
+
+    BYTE* renderer = *g_renderer;
+    BYTE* frames = renderer ? *(BYTE**)(renderer + 0x10) : nullptr;
+    if (!frames) return result;
+    unsigned index = frames[0xA4880];
+    const float value = ((float*)(effects + 0x514))[Darkening];
+    static std::atomic<bool> seen{ false };
+    if (!seen && !seen.exchange(true))
+    {
+        Log("Vignette: verified %s, original %.3f, frame slot %u", name, value, index);
+    }
+    // Change only the copy. The next frame always starts from the game's current value.
+    if (g_removeVignette && RemoveDarkening((float*)(effects + 0x1C4), index, value))
+    {
+        static std::atomic<bool> reported{ false };
+        if (!reported && !reported.exchange(true))
+        {
+            Log("Vignette: removed dark corners, original %.3f", value);
+        }
+    }
+    return result;
+}
+
 static FILETIME g_iniTime;
 
-static void ReadUIAspect()
+static void ReadFixSettings()
 {
+    g_removeVignette = GetPrivateProfileIntA("Post-Processing", "DisableVignette", 1, g_iniPath) != 0;
+    Log("Remove dark corners: %s", g_removeVignette ? "on" : "off");
     char text[32];
     float width = 0;
     float height = 0;
@@ -364,7 +426,7 @@ static void CheckIni()
     if (!GetFileAttributesExA(g_iniPath, GetFileExInfoStandard, &info)) return;
     if (CompareFileTime(&info.ftLastWriteTime, &g_iniTime) == 0) return;
     g_iniTime = info.ftLastWriteTime;
-    ReadUIAspect();
+    ReadFixSettings();
 }
 
 // Ctrl+U steps to the next shape the screen can show, back round to Auto, and saves it.
@@ -397,7 +459,7 @@ static void CheckAspectKey(float screen)
         g_iniTime = info.ftLastWriteTime;
     }
 
-    ReadUIAspect();
+    ReadFixSettings();
 }
 
 static void Keep(void* piece, unsigned int anchor, bool inPixels, const float* corners)
@@ -696,9 +758,9 @@ static void FitSheet()
     previous = current;
     lastSlot = slot;
     const auto client = ReadClient();
+    CheckIni();
     if (client.valid() && slot >= FirstWideSlot && height != 0)
     {
-        CheckIni();
         const float aspect = float(width) / height;
         if (aspect > NarrowSheet / SheetHeight) CheckAspectKey(aspect);
     }
@@ -1194,6 +1256,20 @@ static __int64 ChangeModeHook(void* window, int mode)
     return g_changeMode(window, allowed);
 }
 
+static bool EffectFields()
+{
+    if (!Found(CopyEffects) || !Found(CopyLoop) || CopyLoop.at != CopyEffects.at + 56
+        || !FollowCall(CopyEffects, 42, Renderer)) return false;
+    auto* table = AddressIn(CopyEffects, 52, EffectCount * ParameterStride);
+    auto* renderer = AddressIn(Renderer, 7, sizeof(BYTE*));
+    if (!InSection(table, EffectCount * ParameterStride, IMAGE_SCN_MEM_WRITE)
+        || !InSection(renderer, sizeof(BYTE*), IMAGE_SCN_MEM_WRITE)
+        || (uintptr_t(table) | uintptr_t(renderer)) % alignof(void*) != 0) return false;
+    g_renderer = (BYTE**)renderer;
+    g_darkening = table + Darkening * ParameterStride;
+    return true;
+}
+
 static bool ScreenModeFields()
 {
     // The fallback is part of the mode change and writes the same window field.
@@ -1334,6 +1410,10 @@ static bool FindGameCode()
     bool skip = LogoFields() && Hook(Logos, &LogosHook, &g_logos);
     Log("Intro skip: %s", skip ? "on" : "off, logo code or fields could not be verified");
     InstallBorderless(ScreenModeFields());
+    InstallFeature("Vignette", {
+        Require("effect parameter table", EffectFields()),
+        Detour(CopyEffects, &CopyEffectsHook, &g_copyEffects)
+    });
     WatchForGlow();
     if (!InstallResolution(DisplayFields(), GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)))
     {
@@ -1382,7 +1462,7 @@ static void Install(HMODULE self)
     }
 
     Log("Warriors: Abyss ultrawide fix 0.1.3, release build of " __DATE__);
-    ReadUIAspect();
+    ReadFixSettings();
     HANDLE thread = CreateThread(nullptr, 0, LogSystem, nullptr, 0, nullptr);
     if (thread) CloseHandle(thread);
     WaitForGameCode(FindGameCode, Targets, _countof(Targets));

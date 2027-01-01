@@ -362,10 +362,16 @@ static void CheckDisplay()
     const NativeDisplay::Rect stock{0, 0, 1920, 1080};
     // An omitted key starts centred. Choosing Auto must still reach both edges.
     strcpy_s(g_iniPath, ".\\warriors-test.ini");
-    ReadUIAspect();
+    ReadFixSettings();
     assert(MakeLayout(wide, 5760, g_uiAspect).hud.width == 1920);
+    assert(g_removeVignette);
+    assert(WritePrivateProfileStringA("Post-Processing", "DisableVignette", "0", g_iniPath));
+    ReadFixSettings();
+    assert(!g_removeVignette);
+    assert(WritePrivateProfileStringA("Post-Processing", "DisableVignette", "1", g_iniPath));
     assert(WritePrivateProfileStringA("Display", "UIAspect", "Auto", g_iniPath));
-    ReadUIAspect();
+    ReadFixSettings();
+    assert(g_removeVignette);
     assert(MakeLayout(wide, 5760, g_uiAspect).hud.width == 5760);
     auto update = [&](float ratio) {
         g_uiAspect = ratio;
@@ -661,6 +667,23 @@ static void CheckGlowDevice()
     puts("Warriors glow D3D11 WARP: zero, one, two and three viewports preserved: PASS");
 }
 
+static void CheckDarkening()
+{
+    float frames[4 * EffectCount];
+    for (unsigned index = 0; index < 4; ++index)
+    {
+        for (auto& value : frames) value = 0.75f;
+        assert(!RemoveDarkening(frames, index, 0.5f));
+        assert(RemoveDarkening(frames, index, 0.75f));
+        for (int i = 0; i < _countof(frames); ++i)
+            assert(frames[i] == (i == index * EffectCount + Darkening ? 0.f : 0.75f));
+    }
+    assert(!RemoveDarkening(frames, 4, 0.75f));
+    assert(!RemoveDarkening(frames, 0, 0.f));
+    assert(!RemoveDarkening(frames, 0, 2.f));
+    puts("Only the current frame's matching vignette strength is cleared: PASS");
+}
+
 int main()
 {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -691,6 +714,7 @@ int main()
     puts("Invalid fields, missing anchor tables, ambiguous resolution and missing layout target: PASS");
     CheckAnchorCall();
     CheckScreenMode();
+    CheckDarkening();
     CheckDisplay();
     CheckGraphics(false);
     CheckGraphics(true);

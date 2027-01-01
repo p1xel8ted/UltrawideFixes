@@ -48,7 +48,7 @@ LIVE = {
     "MarvelsMidnightSuns": CAMERA | {"disablechromaticaberration", "disablevignette"},
     "MegaManZeroZX": {"zeroview"},
     "SDGundamBA": WIDTHS | {"windowsize", "frameratelimit"},
-    "WarriorsAbyss": {"uiaspect"},
+    "WarriorsAbyss": {"uiaspect", "disablevignette"},
 }
 
 RATIOS = "Auto|16:9|21:9|32:9"

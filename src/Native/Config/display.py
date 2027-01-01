@@ -1,6 +1,6 @@
 """Player help for the native fixes with their own display and layout controls."""
 
-from common import VSYNC, combined, frame_limit, hud, menu, prompts, startup
+from common import VIGNETTE, VSYNC, combined, frame_limit, hud, menu, prompts, startup
 
 SKIP_LOGOS = startup("the studio logos")
 
@@ -151,6 +151,7 @@ HELP = {
         "skipintro": startup("the logos, autosave notice and opening movie"),
     },
     "WarriorsAbyss": {
+        "disablevignette": VIGNETTE,
         "uiaspect": hud(
             "Affects the battle display only. Menus stay centred. Ratios below 16:9 use the full width.",
             "Ctrl+U"
