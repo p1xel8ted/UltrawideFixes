@@ -5,7 +5,6 @@ ASI in `RED\Binaries\Win64`. F5 or Escape closes the settings window.
 
 ```ini
 [General]
-SkipIntro=1
 EnableConsole=1
 WideWalkArea=0
 WalkAreaPercent=100
@@ -14,7 +13,7 @@ WalkAreaPercent=100
 DisableChromaticAberration=1
 ```
 
-`SkipIntro` skips the startup notices and logos on the next launch.
+The opening notice, logos and save warning are always skipped.
 
 `EnableConsole` adds the Unreal console, opened with the `~` key, in menus and
 offline fights. It goes away while waiting for a match, online and in replays.

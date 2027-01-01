@@ -31,16 +31,29 @@ def measure(row, directory, step, context, images):
     return (w, h), width / height
 
 
-def compare(plan, trial):
+def settings(plan):
     fields(plan, CONTEXT + " tolerance")
     context = {k: label(plan[k]) for k in CONTEXT.split()}
     tolerance = plan["tolerance"]
     if type(tolerance) not in (float, int) or not 0 <= tolerance < 1:
         raise ValueError("Specify the measured relative glow tolerance as a fraction below one.")
+    return context, tolerance
+
+
+def compare(plan, trial):
+    context, tolerance = settings(plan) if plan is not None else (None, None)
     images, ratios, sizes = set(), {}, {}
     candidate = ["normal", "tall", "wide", "restored"]
     for mode, steps in (("stock", ["reference", "repeat"]), ("candidate", candidate)):
-        observation, path = trial("glow", dict(context, mode=mode, steps=steps))
+        if context is None:
+            observation, path = trial("glow", dict(mode=mode, steps=steps, observeGlow=True))
+            try:
+                context, tolerance = settings(observation.get("glow"))
+            except ValueError as exc:
+                raise ValueError("Supply reviewed stock glow context in observation.glow or display.glow, "
+                                 f"or explain noGlow for this build. {exc}") from exc
+        else:
+            observation, path = trial("glow", dict(context, mode=mode, steps=steps))
         data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
         fields(data, "trial mode captures")
         rows = helpers["array"](data["captures"])

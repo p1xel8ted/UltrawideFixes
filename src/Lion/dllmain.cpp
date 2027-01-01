@@ -7,10 +7,12 @@
 #include "Projection.h"
 #include "MeterLayout.h"
 #include "SelectionArt.h"
-#include "PauseLayout.h"
+#include "Backdrops.h"
 #include "FighterBounds.h"
 #include "AssistView.h"
 #include "Interpolation.h"
+#include "PostProcessing.h"
+#include "Console.h"
 
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -20,6 +22,23 @@ using GetProjectionData = bool (*)(void*, void*, Lion::Projection*, int);
 static GetProjectionData original;
 static void** stock;
 static void* localTable[117];
+
+static void FitViewport(BYTE* player)
+{
+    if (!LionUI::enabled) return;
+    __try
+    {
+        Objects::Look(player);
+        PostProcessing::Update(player);
+        Console::Update(player);
+    }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        static bool warned;
+        if (!warned) Log("Effects and console: one update was cut short by a level change.");
+        warned = true;
+    }
+}
 
 static bool Project(void* player, void* viewport, Lion::Projection* data, int stereo)
 {
@@ -36,6 +55,8 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     monitor.report(window, Log);
     MovementSettings::Poll(window);
     MotionSettings::Poll();
+    Options::Poll();
+    FitViewport(static_cast<BYTE*>(player));
     if (IsIconic(window)) return success;
     RECT client{};
     if (!GetClientRect(window, &client) || client.right != data->full.right ||
@@ -53,7 +74,7 @@ static bool Project(void* player, void* viewport, Lion::Projection* data, int st
     Interpolation::Draw();
     Meters::Fit(static_cast<BYTE*>(player), frame);
     Selection::Fit(static_cast<BYTE*>(player), frame, SelectionArt::Fit);
-    PauseLayout::Fit(static_cast<BYTE*>(player), frame);
+    Backdrops::Fit(static_cast<BYTE*>(player), frame);
     static thread_local bool expanded;
     if (display.report(frame, Log) || expanded != changed)
     {

@@ -17,6 +17,14 @@ namespace Lion
             replay == 0 && spectating == 0 && validation == 0;
     }
 
+    // Menus and local fights, whatever stage the fight is at.
+    constexpr bool ConsoleAllowed(int disconnected, int online, bool fight, int local, int replay, int spectating,
+                                  int validation)
+    {
+        return disconnected == 1 && online == 0 &&
+            (!fight || (local == 1 && replay == 0 && spectating == 0 && validation == 0));
+    }
+
     inline int64_t MovementLimit(int64_t stock, int64_t farWidth, int64_t arena,
                                  int width, int height, int percent = 100)
     {

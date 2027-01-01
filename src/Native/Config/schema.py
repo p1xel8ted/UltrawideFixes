@@ -42,7 +42,7 @@ LIVE = {
     "HyperLightDrifter": WIDTHS,
     "Kena": CAMERA,
     "KyotoXanadu": CAMERA,
-    "Lion": WALK,
+    "Lion": WALK | {"enableconsole", "disablechromaticaberration", "disablevignette"},
     "LiveALive": CAMERA | {"disabledepthoffield", "disablechromaticaberration", "disablevignette"},
     "MVCI": WALK,
     "MarvelsMidnightSuns": CAMERA | {"removecutscenebars", "disablechromaticaberration", "disablevignette"},

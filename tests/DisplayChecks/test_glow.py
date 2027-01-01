@@ -8,6 +8,7 @@ import unittest
 import zlib
 
 compare = runpy.run_path(str(Path(__file__).with_name("glow.py")))["compare"]
+checks = runpy.run_path(str(Path(__file__).with_name("check.py")))
 PLAN = dict(scene="station", pose="at gate", light="lamp", exposure="fixed", phase="steady",
             contour="half peak", tolerance=0.05)
 
@@ -41,10 +42,15 @@ def fixture(folder, mode, stretch=""):
 
 
 class Glow(unittest.TestCase):
-    def check(self, step="", stretch="", focus=True, **changes):
+    def check(self, step="", stretch="", focus=True, plan=PLAN, observed=PLAN, **changes):
         with tempfile.TemporaryDirectory() as root:
             def trial(case, request):
                 self.assertEqual(case, "glow")
+                details = {k: v for k, v in request.items() if k not in ("mode", "steps")}
+                if plan is None and request["mode"] == "stock":
+                    self.assertEqual(details, {"observeGlow": True})
+                else:
+                    self.assertEqual(details, {k: v for k, v in PLAN.items() if k != "tolerance"})
                 folder = Path(root) / request["mode"]
                 folder.mkdir()
                 data = fixture(folder, request["mode"], stretch)
@@ -54,9 +60,37 @@ class Glow(unittest.TestCase):
                         row.update(changes)
                 manifest = folder / "captures.json"
                 manifest.write_text(json.dumps(data))
-                return dict(trial=data["trial"], focused=focus), manifest
+                observation = dict(trial=data["trial"], focused=focus)
+                if request.get("observeGlow") and observed is not None:
+                    observation["glow"] = observed
+                return observation, manifest
 
-            return compare(PLAN, trial)
+            return compare(plan, trial)
+
+    def test_native_selection(self):
+        required = checks["needs_glow"]
+        native, managed = Path("game.ASI"), Path("game.dll")
+        self.assertIn("stockGlow", checks["SUPPORTED"])
+        self.assertTrue(required(dict(noPixels="No pixel effects."), native))
+        self.assertTrue(required(dict(pixels={}), native))
+        self.assertFalse(required(dict(noGlow="No isolated lights."), native))
+        self.assertFalse(required({}, managed))
+        self.assertTrue(required(dict(glow=PLAN), managed))
+        for plan in (dict(glow=None), dict(glow=PLAN, noGlow="None."), dict(noGlow="  "), dict(noGlow=True)):
+            with self.subTest(plan=plan), self.assertRaises(ValueError):
+                required(plan, native)
+
+    def test_observed_context(self):
+        self.assertEqual(self.check(plan=None)[0], 0)
+        self.assertEqual(self.check(plan=None, stretch="wide")[0], 1)
+        for observed in (None, {}, dict(PLAN, light=" "), dict(PLAN, tolerance=True), dict(PLAN, tolerance=1)):
+            with self.subTest(observed=observed), self.assertRaisesRegex(ValueError, "noGlow"):
+                self.check(plan=None, observed=observed)
+        for step in ("reference", "repeat", "wide"):
+            with self.subTest(step=step), self.assertRaisesRegex(ValueError, "different exposure"):
+                self.check(step, plan=None, exposure="different")
+        with self.assertRaisesRegex(ValueError, "Stock glow shape varies"):
+            self.check(plan=None, stretch="repeat")
 
     def test_oval_at_both_scales_and_after_restore(self):
         self.assertEqual(self.check()[0], 0)

@@ -30,17 +30,27 @@ namespace LionUI
         return object && !(Read<DWORD>(object, 8) & unavailable) && Read<int>(object, 0xC) > 0;
     }
 
-    static bool NameEquals(DWORD id, const char* name)
+    // Narrow names only, which covers every name the fix looks for.
+    static int NameText(DWORD id, const char*& text)
     {
+        text = "";
         const DWORD block = id >> 16;
         auto pool = g_base + 0xAFA0800;
-        if (block >= 8192 || block > Read<DWORD>(pool, 8)) return false;
+        if (block >= 8192 || block > Read<DWORD>(pool, 8)) return 0;
         auto data = Ref(pool, 0x10 + block * 8);
-        if (!data) return false;
+        if (!data) return 0;
         auto entry = data + 2 * (id & 0xFFFF);
         const WORD header = Read<WORD>(entry, 0);
-        return !(header & 1) && (header >> 6) == strlen(name) &&
-            !memcmp(entry + 2, name, header >> 6);
+        if (header & 1) return 0;
+        text = reinterpret_cast<const char*>(entry + 2);
+        return header >> 6;
+    }
+
+    static bool NameEquals(DWORD id, const char* name)
+    {
+        const char* text;
+        const int length = NameText(id, text);
+        return length > 0 && length == int(strlen(name)) && !memcmp(text, name, length);
     }
 
     static bool Named(BYTE* object, const char* name)

@@ -7,13 +7,25 @@ import subprocess
 import sys
 
 TESTS = Path(__file__).resolve().parents[1]
-SUPPORTED = {"glow", "fixedClient"}
+SUPPORTED = {"glow", "stockGlow", "fixedClient", "stockClient", "frames"}
 PIXELS = runpy.run_path(str(TESTS / "DisplayChecks/pixels.py"))["compare"]
 GAMES = {
     "CrowCountry": ("menus", "CrowCountry", "Test-CrowCountry.ps1"),
     "GestaltSteamCinder": ("rooms", "Gestalt", "Test-NarrowRooms.ps1"),
 }
 MOVIES = ("Constance", "ByeSweetCarole", "TinyTerrysTurboTrip", "ArkhamHorrorMothersEmbrace")
+
+
+def needs_glow(plan, fix):
+    if "noGlow" in plan:
+        if "glow" in plan:
+            raise ValueError("Use either glow or noGlow for this build.")
+        if not isinstance(plan["noGlow"], str) or not plan["noGlow"].strip():
+            raise ValueError("Explain why this build has no measurable glow to compare.")
+        return False
+    if "glow" in plan and not isinstance(plan["glow"], dict):
+        raise ValueError("Specify glow as a measured light and tolerance.")
+    return "glow" in plan or fix.suffix.lower() == ".asi"
 
 
 def project_name(name, fix):
@@ -27,10 +39,13 @@ def project_name(name, fix):
     return name
 
 
-def execute(plan, fix, shell, trial, out):
+def execute(plan, fix, shell, trial, out, *, frame_check=None):
     project = project_name(plan["project"], fix)
     if ("pixels" in plan) == ("noPixels" in plan):
         raise ValueError("Describe pixel-dependent effects in pixels, or explain noPixels for this build.")
+    glow = needs_glow(plan, fix)
+    if "frames" in plan and frame_check is None:
+        raise ValueError("Update the test launcher for Unity frame interval checks.")
     results = {}
 
     def check(name, cmd):
@@ -77,11 +92,13 @@ def execute(plan, fix, shell, trial, out):
             raise ValueError("Explain why no pixel-dependent effect or buffer needs testing.")
         print("Pixel comparison outside this run: " + reason, flush=True)
     carried = []
-    if "glow" in plan:
+    if glow:
         compare = runpy.run_path(str(TESTS / "DisplayChecks/glow.py"))["compare"]
-        results["glow"], message = compare(plan["glow"], trial)
+        results["glow"], message = compare(plan.get("glow"), trial)
         print(f"Glow ({results['glow']}): {message}", flush=True)
         (out / "glow.txt").write_text(message, encoding="utf-8")
+    elif "noGlow" in plan:
+        print("Glow comparison outside this run: " + plan["noGlow"], flush=True)
     playback_manifest = None
     for case, command in cases.items():
         build = plan["build"]
@@ -106,6 +123,10 @@ def execute(plan, fix, shell, trial, out):
         check(case, command + [manifest, "--build" if case != "playback" else "-Build", build])
         if case == "playback":
             playback_manifest = manifest
+    if "frames" in plan:
+        results["frames"], message = frame_check(trial, plan["frames"])
+        print(f"Frame intervals ({results['frames']}): {message}", flush=True)
+        (out / "frames.txt").write_text(message, encoding="utf-8")
     # Preserve the strict prefix fault. A measured correction by another owner
     # can establish a passing playback path, never a passing prefix.
     blocking = results.copy()
