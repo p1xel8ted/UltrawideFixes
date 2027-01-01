@@ -362,7 +362,10 @@ def build_management(output):
     for name in ("moderation.js", "maintenance.js", "moderation.css"):
         shutil.copyfile(source / name, target / name)
     html = (source / "index.html").read_text(encoding="utf-8")
-    html = html.replace("<body>", f'<body data-api="{api}">')
+    client = os.environ["UW_LOGIN_CLIENT_ID"]
+    html = html.replace("<body>", f'<body data-api="{api}" data-client="{client}">')
+    html = html.replace("Continue with GitHub</a>", "Continue with GitHub</a>"
+                        "<p>Remember this dashboard on this browser for 30 days. Sign out on shared devices.</p>")
     html = re.sub(r'<!-- token only -->.*?<!-- /token only -->', '', html, flags=re.S)
     policy = f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src {api}; img-src blob:; base-uri 'none'; form-action 'none'"
     html = html.replace("<head>", f'<head>\n    <meta http-equiv="Content-Security-Policy" content="{policy}" />')

@@ -173,6 +173,35 @@ async function setup(t, discordStatus, bindings = {}) {
 
 const bearer = ({ token }) => ({ authorization: "Bearer " + token });
 
+test("remembered management survives account expiry but cannot act as a GitHub session", async t => {
+  const { account, github, mf, db } = await setup(t, null, loginSettings);
+  const login = () => mf.dispatchFetch(api + "/account/login", {
+    method: "POST", headers: { origin: site, "Content-Type": "application/json" },
+    body: JSON.stringify({...grant, rememberDashboard:true}),
+  });
+  const guest = await login();
+  assert.match(guest.headers.get("set-cookie"), /Max-Age=0/);
+  github.id = 10510767;
+  const response = await login();
+  assert.equal(response.headers.get("access-control-allow-credentials"), "true");
+  const value = response.headers.get("set-cookie");
+  assert.match(value, /^__Host-uwf-owner=[a-f0-9]{64}; Path=\/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=2592000$/);
+  const auth = {cookie: value.split(";")[0]};
+  const result = await response.json();
+  assert.ok(!value.includes(result.token));
+  await db.prepare("DELETE FROM account_sessions").run();
+  assert.deepEqual(await account("/manage/session",auth),{remembered:true});
+  await account("/manage/maintenance",auth);
+  await account("/manage/maintenance",{...auth, origin:"https://other.example"},undefined,403);
+  await account("",auth,undefined,401);
+  await account("/reactions/Example",auth,undefined,401);
+  await db.prepare("UPDATE owner_sessions SET expires=0").run();
+  await account("/manage/maintenance",auth,undefined,401);
+  await db.prepare("UPDATE owner_sessions SET expires=unixepoch()+60").run();
+  await account("/logout",auth,{});
+  await account("/manage/maintenance",auth,undefined,401);
+});
+
 test("management uses the verified GitHub owner ID, not the login or a client claim", async t => {
   const {account, github, call, pages, mf} = await setup(t, null, {...loginSettings, BUG_SYNC_TOKEN: syncToken});
   github.login = "p1xel8ted";

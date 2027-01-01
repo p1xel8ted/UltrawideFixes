@@ -347,12 +347,43 @@ async function moderate(request, env, url, owner = false) {
   return Response.json({ ok: true });
 }
 
+const ownerLifetime = 30 * 86400;
+function ownerCookie(value) {
+  return "__Host-uwf-owner=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=" +
+    (value ? ownerLifetime : 0);
+}
+
+async function rememberedOwner(request, db) {
+  const match = /(?:^|;\s*)__Host-uwf-owner=([a-f0-9]{64})(?:;|$)/.exec(request.headers.get("Cookie") || "");
+  if (!match) return null;
+  return db.prepare("SELECT account_digest AS digest, voter FROM owner_sessions WHERE digest=? AND expires>unixepoch()")
+    .bind(await hash(match[1])).first();
+}
+
+async function revoke(db, digest) {
+  await db.batch([
+    db.prepare("DELETE FROM account_sessions WHERE digest=?").bind(digest),
+    db.prepare("DELETE FROM owner_sessions WHERE account_digest=?").bind(digest),
+  ]);
+}
+
 async function accountRoute(request, env, path) {
   if (request.headers.get("Origin") !== env.SITE_ORIGIN) throw new HttpError(403, "Origin not allowed.");
   if (request.method === "POST" && path === "/account/login") {
     const data = await body(request);
     await limitChanges(request, env, "login", "signin");
-    return Response.json(await signIn(env, data));
+    const result = await signIn(env, data);
+    const prior = await rememberedOwner(request, env.DB);
+    if (prior && result.account.manager && data.rememberDashboard !== true) return Response.json(result);
+    if (prior) await revoke(env.DB, prior.digest);
+    let cookie = "";
+    if (result.account.manager && data.rememberDashboard === true) {
+      cookie = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
+      await env.DB.prepare(`INSERT INTO owner_sessions (digest, account_digest, voter, expires)
+        SELECT ?, digest, voter, unixepoch()+? FROM account_sessions WHERE digest=?`)
+        .bind(await hash(cookie), ownerLifetime, await hash(result.token)).run();
+    }
+    return Response.json(result, { headers: { "Set-Cookie": ownerCookie(cookie) } });
   }
   const page = path.match(/^\/account\/reactions\/(.+)$/)?.[1];
   if (validPage(page) && (request.method === "GET" || request.method === "POST")) {
@@ -360,7 +391,13 @@ async function accountRoute(request, env, path) {
     if (request.method === "POST") await limitChanges(request, env, "reaction", "github");
     return githubReactions(request, env, page, request.method === "POST" ? await body(request) : null);
   }
-  const session = await authenticate(request, env);
+  const dashboard = path.startsWith("/account/manage/");
+  const logout = path === "/account/logout" && request.method === "POST";
+  const remembered = dashboard || logout ? await rememberedOwner(request, env.DB) : null;
+  if (path === "/account/manage/session" && request.method === "GET") {
+    return Response.json({ remembered: !!remembered && await isOwner(remembered.voter) });
+  }
+  const session = remembered && !request.headers.has("Authorization") ? remembered : await authenticate(request, env);
   if (path.startsWith("/account/manage/")) {
     if (!await isOwner(session.voter) || request.method === "PUT") throw new HttpError(403, "Owner access required.");
     return moderate(request, env, { pathname: "/admin/" + path.slice("/account/manage/".length) }, true);
@@ -368,9 +405,10 @@ async function accountRoute(request, env, path) {
   if (request.method === "GET" && path === "/account") {
     return Response.json({ account: await accountData(env.DB, session) });
   }
-  if (request.method === "POST" && path === "/account/logout") {
-    await env.DB.prepare("DELETE FROM account_sessions WHERE digest = ?").bind(session.digest).run();
-    return Response.json({ ok: true });
+  if (logout) {
+    await revoke(env.DB, session.digest);
+    if (remembered && remembered.digest !== session.digest) await revoke(env.DB, remembered.digest);
+    return Response.json({ ok: true }, { headers: { "Set-Cookie": ownerCookie("") } });
   }
   if (request.method === "POST" && (path === "/account/save" || path === "/account/follow")) {
     await limitChanges(request, env, "account", session.voter);
@@ -411,6 +449,7 @@ async function route(request, env, url, ctx) {
 
 export default {
   async scheduled(_event, env) {
+    await env.DB.prepare("DELETE FROM owner_sessions WHERE expires <= unixepoch()").run();
     await env.DB.prepare("DELETE FROM account_sessions WHERE expires <= unixepoch()").run();
     const config = steamConfig(env);
     if (!config || !await syncSteam(env.DB, config)) throw new Error("Steam library sync failed.");
@@ -438,6 +477,7 @@ export default {
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set("Vary", "Origin");
     if (publicSite) {
+      if (url.pathname.startsWith("/account/")) response.headers.set("Access-Control-Allow-Credentials", "true");
       response.headers.set("Access-Control-Allow-Origin", origin);
       response.headers.set("Access-Control-Allow-Methods", url.pathname.startsWith("/account/manage/")
         ? "GET, POST, PATCH, DELETE, OPTIONS" : "GET, POST, OPTIONS");

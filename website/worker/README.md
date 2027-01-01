@@ -9,7 +9,9 @@ or votes on a request.
 
 The [owner dashboard](https://www.p1xel8ted.dev/UltrawideFixes/manage/) opens
 from **Manage projects** in the signed-in account menu. GitHub sign-in uses the
-existing site callback and tab session. The Worker checks the authenticated
+existing site callback. Signing in from management also sets a 30-day
+Secure, HttpOnly, partitioned owner cookie. Only dashboard routes and logout
+accept it from the configured site origin. The Worker checks the authenticated
 numeric GitHub identity for every `/account/manage/` request. The site copy
 does not accept moderator credentials. The Worker root retains the token option.
 
@@ -79,7 +81,7 @@ bytes in standard Base64). Keep the secret out of Pages and Git.
 The browser checks OAuth state and sends the code and PKCE verifier to
 `POST /account/login`. The Worker exchanges the code, checks the GitHub
 profile and returns a tab session. D1 stores a digest of the session token
-and an encrypted GitHub credential. Sessions expire after at most eight hours.
+and an encrypted GitHub credential. The tab session expires after at most eight hours.
 Logout deletes the session. Sign-in and the daily job remove expired sessions.
 
 Saved fixes and mods use the same account, with separate lists on each page.

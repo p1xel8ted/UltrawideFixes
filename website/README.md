@@ -235,7 +235,9 @@ Opening that game marks the update as seen. The panel also shows the status
 of requests submitted while signed in, including pending requests.
 
 Guest saves and votes stay in the browser. They reappear on sign-out.
-The sign-in session lasts for the current tab, up to eight hours. Account saves
+Signing in from management remembers the owner dashboard for 30 days on
+that browser. Sign out to revoke access. The separate GitHub reaction and
+site account session lasts for the current tab, up to eight hours. Account saves
 and follows persist across sessions. See [Worker setup](worker/README.md#github-sign-in)
 for the callback and credentials.
 

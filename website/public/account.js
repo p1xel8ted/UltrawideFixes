@@ -23,6 +23,7 @@ export function report(error) {
 async function call(path, data) {
   const response = await fetch(api + "/account" + path, {
     method: data ? "POST" : "GET",
+    credentials: path === "/login" || path === "/logout" ? "include" : "omit",
     headers: { ...authorization(), ...(data && { "Content-Type": "application/json" }) },
     body: data && JSON.stringify(data),
     keepalive: path === "/save" || path === "/follow" || (!!data && path.startsWith("/reactions/mod:")),
@@ -58,24 +59,9 @@ document.addEventListener("click", async (event) => {
   if (results.every(result => result.status === "fulfilled")) location.assign(href);
 });
 
-function base64url(bytes) {
-  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-}
-
 async function signIn() {
-  const state = crypto.randomUUID();
-  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   const back = location.pathname === "/mods/" ? "/mods/" + location.search + location.hash : location.hash;
-  sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier, back, start: Date.now() }));
-  const params = new URLSearchParams({
-    client_id: client,
-    redirect_uri: location.origin + "/",
-    state,
-    code_challenge: base64url(new Uint8Array(hash)),
-    code_challenge_method: "S256",
-  });
-  location.assign("https://github.com/login/oauth/authorize?" + params);
+  await (await import("./github-login.js")).signIn(client, back);
 }
 
 async function restore(params) {
@@ -90,7 +76,8 @@ async function restore(params) {
     const mods = /^\/mods\/(?:[?#]|$)/.test(pending.back);
     try {
       if (!params.get("code")) throw new Error("Sign-in cancelled. You’re browsing as a guest.");
-      const result = await call("/login", { code: params.get("code"), verifier: pending.verifier });
+      const result = await call("/login", { code: params.get("code"), verifier: pending.verifier,
+        rememberDashboard: pending.back === "#manage" });
       sessionStorage.setItem(sessionKey, result.token);
       if (pending.back === "#manage" && result.account.manager) {
         location.replace("/UltrawideFixes/manage/");
@@ -200,6 +187,7 @@ export async function initialize(games, params) {
       if (sessionStorage.getItem(sessionKey)) return report(error);
     }
     sessionStorage.removeItem(sessionKey);
+    localStorage.setItem("uwf-owner-logout", crypto.randomUUID());
     location.reload();
   };
   for (const link of $("signedInPanel").querySelectorAll(":scope > a")) link.onclick = () => dialog.close();

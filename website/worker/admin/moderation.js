@@ -87,10 +87,11 @@ async function run(task) {
 
 async function api(path, method = "GET", body) {
   const { signal } = pending;
-  const headers = { Authorization: "Bearer " + token };
+  const headers = token ? { Authorization: "Bearer " + token } : {};
   if (body) headers["Content-Type"] = "application/json";
   const response = await fetch((siteApi ? siteApi + "/account/manage" : "/admin") + path, {
     method, headers, signal, body: JSON.stringify(body), cache: "no-store", redirect: "error",
+    credentials: siteApi ? "include" : "omit",
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -333,7 +334,7 @@ $("library-toggle").onclick = async () => {
   showLibrary(opening);
   if (!opening) clearLibrary();
   await run(opening ? refreshLibrary : refresh);
-  if (!token) return;
+  if (!$("login").hidden) return;
   if (opening && $("library-search").disabled) $("library-refresh").focus();
   else $(opening ? "library-search" : "search").focus();
 };
@@ -363,6 +364,13 @@ $("filter").onchange = $("search").oninput = () => render();
 $("refresh").onclick = () => run(() => refresh());
 if (siteApi) {
   $("owner-login").href = "/#manage";
+  $("owner-login").onclick = event => {
+    event.preventDefault();
+    run(async () => {
+      const { signIn } = await import("../github-login.js");
+      await signIn(document.body.dataset.client, "#manage");
+    });
+  };
   $("title").textContent = "Project management";
   if (window.top === window.self) {
     try {
@@ -370,7 +378,17 @@ if (siteApi) {
     } catch {
       message("Allow session storage for GitHub sign-in.", true);
     }
-    if (token) run(openMaintenance);
+    run(async () => {
+      if ((await api("/session")).remembered) token = "";
+      else if (!token) return message("");
+      await openMaintenance();
+    });
+    window.addEventListener("storage", event => {
+      if (event.key === "uwf-owner-logout") {
+        sessionStorage.removeItem("uwf-session");
+        signOut();
+      }
+    });
   } else {
     $("login").hidden = true;
     message("Open the dashboard in its own tab.");
@@ -389,11 +407,14 @@ $("logout").onclick = async () => {
   sessionStorage.removeItem("uwf-session");
   try {
     const response = await fetch(siteApi + "/account/logout", {
-      method: "POST", headers: { Authorization: "Bearer " + session }, redirect: "error",
+      method: "POST", headers: session ? { Authorization: "Bearer " + session } : {},
+      credentials: "include", redirect: "error",
     });
     if (!response.ok && response.status !== 401) throw new Error();
   } catch {
-    message("Signed out locally. The server could not confirm sign-out.", true);
+    message("Could not confirm sign-out. Check your connection and try again.", true);
+  } finally {
+    localStorage.setItem("uwf-owner-logout", crypto.randomUUID());
   }
 };
 window.addEventListener("pageshow", event => {
