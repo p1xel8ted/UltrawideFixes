@@ -10,7 +10,7 @@
 #include "../Native/NativeMidHook.h"
 #include "WalkArea.h"
 
-#define FIX_VERSION "0.1.1"
+#define FIX_VERSION "0.1.2"
 
 // Unreal emits the same getter for thousands of classes. Match the class name
 // loaded into RDX as well as the instructions leading to it.
