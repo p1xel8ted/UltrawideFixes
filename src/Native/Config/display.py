@@ -155,6 +155,5 @@ HELP = {
             "Affects the battle display only. Menus stay centred. Ratios below 16:9 use the full width.",
             "Ctrl+U"
         ),
-        "skipintro": SKIP_LOGOS,
     },
 }

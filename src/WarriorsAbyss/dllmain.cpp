@@ -1260,11 +1260,8 @@ static bool FindGameCode()
     if (!readable) return false;
     LogTargets(Targets, _countof(Targets));
 
-    if (GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath))
-    {
-        bool skip = LogoFields() && Hook(Logos, &LogosHook, &g_logos);
-        Log("Intro skip: %s", skip ? "on" : "off, logo code or fields could not be verified");
-    }
+    bool skip = LogoFields() && Hook(Logos, &LogosHook, &g_logos);
+    Log("Intro skip: %s", skip ? "on" : "off, logo code or fields could not be verified");
     WatchForGlow();
     if (!InstallResolution(DisplayFields(), GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)))
     {
@@ -1314,7 +1311,6 @@ static void Install(HMODULE self)
 
     Log("Warriors: Abyss ultrawide fix 0.1.3, release build of " __DATE__);
     ReadUIAspect();
-    Log("Skip intro: %s", GetPrivateProfileIntA("General", "SkipIntro", 1, g_iniPath) ? "on" : "off");
     HANDLE thread = CreateThread(nullptr, 0, LogSystem, nullptr, 0, nullptr);
     if (thread) CloseHandle(thread);
     WaitForGameCode(FindGameCode, Targets, _countof(Targets));
