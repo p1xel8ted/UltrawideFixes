@@ -73,6 +73,7 @@ static void CheckBackdrops()
     CHECK(Same(FillWindow(tall.scale, Fill::Stretch), tall));
     CHECK(Same(FillWindow(wide.scale, Fill::Cover), Backdrop{{3, 3}, 2}));
     CHECK(Same(FillWindow(tall.scale, Fill::Cover), Backdrop{{10.0 / 9, 10.0 / 9}, 2}));
+    CHECK(Same(FillWindow(tall.scale, Fill::Middle), FillWindow(tall.scale, Fill::Cover)));
     CHECK(Same(FillWindow(wide.scale, Fill::Across), wide));
     CHECK(Same(FillWindow(tall.scale, Fill::Across), Backdrop{{1, 1}, 2}));
     CHECK(Same(FillWindow(wide.scale, Fill::Bottom, 400), wide));
@@ -80,6 +81,12 @@ static void CheckBackdrops()
     // At 1920x1200 the bottom edge of a 400 unit gradient has to move down 60.
     CHECK(std::abs(400 * (FillWindow(tall.scale, Fill::Bottom, 400).scale.y - 1) / 2 - 60) < 1e-9);
 
+    CHECK(Same(Taller({}), Enlarged{{0, 0, 600, 0}}));
+    CHECK(Same(Taller(wide.scale), Taller({})));
+    CHECK(Same(Taller({1, 1.5}), Enlarged{{0, -270, 600, -270}, {}, 2}));
+    const Scroll stock{{}, 1, 3, 3};
+    CHECK(Same(KeepScroll(stock, 0), stock));
+    CHECK(Same(KeepScroll(stock, 60), Scroll{{0, 60, 0, 60}}));
     CHECK(Same(Enlarge({}), {}));
     CHECK(Same(Enlarge(wide.scale), Enlarged{{-1920, -1080, -1920, -1080}, {5760, 3240}, 2}));
     for (auto size : {wide.scale, tall.scale, Scale{1.34375, 1}})

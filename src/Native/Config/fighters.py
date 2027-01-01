@@ -60,7 +60,6 @@ HELP = {
     },
     "Lion": {
         "enableconsole": console("Menus and local fights in disconnected tournament mode only. Removed everywhere else."),
-        "disablechromaticaberration": FRINGE,
         "disablevignette": VIGNETTE,
         **movement(
             "local fights in disconnected tournament mode",
