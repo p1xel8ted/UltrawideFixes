@@ -19,7 +19,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("[0–9](#numbers) · [A](#a) · [B](#b)", text)
         self.assertLess(text.index("[A Game]"), text.index("[alpha]"))
         self.assertEqual(text.count("/releases/tag/one)"), 2)
-        self.assertEqual(text.count("https://p1xel8ted.github.io/UltrawideFixes/downloads/one.svg"), 2)
+        self.assertEqual(text.count("https://www.p1xel8ted.dev/UltrawideFixes/downloads/one.svg"), 2)
         self.assertIn("Download totals include previous versions.", text)
         self.assertEqual(text.count("(retired)"), 1)
         self.assertIn("[Beta](https://github.com/p1xel8ted/UltrawideFixes/releases/tag/one) (retired)", text)

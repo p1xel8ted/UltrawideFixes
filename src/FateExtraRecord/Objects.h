@@ -58,6 +58,19 @@ static bool Inherits(BYTE* type, const char* text)
     return false;
 }
 
+// One of the object's own values, looked up by name.
+static BYTE* FieldOf(BYTE* object, const char* text)
+{
+    BYTE* field = object ? At<BYTE*>(ClassOf(object), 0x50) : nullptr;
+    for (int i = 0; field && i < 256; ++i, field = At<BYTE*>(field, 0x20))
+    {
+        int length;
+        const char* name = NameForId(At<unsigned>(field, 0x28), length);
+        if (name && length == (int)strlen(text) && !memcmp(name, text, length)) return object + At<int>(field, 0x4C);
+    }
+    return nullptr;
+}
+
 static bool FindNames()
 {
     if (!names) names = AddressIn(nameTable, 3, 24);

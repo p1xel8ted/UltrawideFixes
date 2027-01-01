@@ -257,7 +257,7 @@ int main(int argc, char** argv)
         static int links = 0;
         assert(GetPlatformIO().Platform_OpenInShellFn);
         GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, const char* url) {
-            assert(!strcmp(url, "https://p1xel8ted.github.io/"));
+            assert(!strcmp(url, "https://www.p1xel8ted.dev/"));
             ++links;
             return true;
         };

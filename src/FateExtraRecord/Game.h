@@ -5,6 +5,7 @@
 #include "PostProcessing.h"
 #include "Console.h"
 #include "Layout.h"
+#include "Videos.h"
 #include "Prompts.h"
 #include "Display.h"
 #include "Startup.h"
@@ -12,7 +13,7 @@
 
 static Target* const Targets[] = { &projection, &playerView, &viewCall, &framingCall, &finishView, &finishCall,
     &nameTable, &processEvent, &freeLayout, &stackedLayout, &screenHolder, &boxLayout, &enemyLimits, &pointerDistance, &damagePlace,
-    &sizeChange, &monitorSizes, &listGrowth, &logoCheck };
+    &picturePaint, &sizeChange, &monitorSizes, &listGrowth, &logoCheck };
 
 // Steam's wrapper opens the game's code while the game starts, so this is tried until it is there.
 static bool FindGameCode()
@@ -27,6 +28,7 @@ static bool FindGameCode()
     InstallConsole("Unreal console");
     InstallLayout("HUD and menu width");
     InstallDamage("Damage numbers");
+    InstallVideos("Sides of videos");
     InstallMarkers("Enemy markers");
     InstallDetails("Battle details");
     InstallEnemyPicking("Picking enemies by mouse");

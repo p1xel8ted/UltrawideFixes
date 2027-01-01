@@ -6,7 +6,7 @@ namespace NativeConfig
 {
     #include <GameSettings.inc>
     using namespace ImGui;
-    constexpr char Website[] = "https://p1xel8ted.github.io/";
+    constexpr char Website[] = "https://www.p1xel8ted.dev/";
 
     struct Panel
     {
@@ -297,7 +297,7 @@ namespace NativeConfig
                 EndDisabled();
             }
             PushFont(nullptr, 17*unit);
-            const char* address = "p1xel8ted.github.io";
+            const char* address = "www.p1xel8ted.dev";
             const float linkX = GetStyle().WindowPadding.x + width - CalcTextSize(address).x;
             if (showMessage)
             {
