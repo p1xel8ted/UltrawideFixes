@@ -171,6 +171,13 @@ static const char* const GameWidthPages[] = {
     "View - LevelBonusSelection",
 };
 
+static const MethodInfo* g_destroyNow;
+static const MethodInfo* g_getClip;
+static const MethodInfo* g_getTexture;
+static const MethodInfo* g_setTexture;
+static Il2CppObject* g_videoType;
+static Il2CppObject* g_rawImageType;
+static bool g_adventureArtOn;
 static const MethodInfo* g_getTransform;
 static const MethodInfo* g_getGameObject;
 static const MethodInfo* g_getComponent;
@@ -179,6 +186,7 @@ static const MethodInfo* g_setName;
 static const MethodInfo* g_childCount;
 static const MethodInfo* g_getChild;
 static const MethodInfo* g_isEnabled;
+static const MethodInfo* g_setEnabled;
 static const MethodInfo* g_isActive;
 static const MethodInfo* g_setActive;
 static const MethodInfo* g_instantiate;
@@ -207,6 +215,7 @@ static const MethodInfo* g_setColour;
 static Il2CppObject* g_helperType;
 static Il2CppObject* g_fitterType;
 static Il2CppObject* g_maskType;
+static Il2CppObject* g_shapeMaskType;
 static Il2CppObject* g_imageType;
 static int g_safeAreaOffset;
 static int g_fitterShapeOffset;
@@ -301,8 +310,61 @@ static void SetSize(void* transform, float width, float height)
     Call(g_setSize, transform, &size);
 }
 
-// This artwork runs out before the sides of a very wide window. A mirrored copy goes on each side,
-// inside the original so it follows the way the game moves and scales it.
+// Puts a mirrored copy of a picture on each side of it, inside the original so it follows the way the game moves
+// and scales it. width is how much of its space the picture fills.
+static void MirrorSides(void* art, void* picture, float width, Il2CppObject* type, const MethodInfo* getContent, const MethodInfo* setContent, const char* what)
+{
+    static const char* const names[] = { "Mirrored left", "Mirrored right" };
+    void* copies[] = { ChildNamed(art, names[0]), ChildNamed(art, names[1]) };
+    if (copies[0] == nullptr)
+    {
+        if (!g_wide) return;
+        for (int i = 0; i < 2; i++)
+        {
+            // The second is made from the first, or it would bring the first along inside it.
+            copies[i] = Call(g_instantiate, nullptr, i == 0 ? art : copies[0], art);
+            if (copies[i] == nullptr) return;
+            // The first would put the copy back in the middle. The original's video is shown by all three.
+            for (Il2CppObject* unwanted : { g_fitterType, g_videoType })
+            {
+                void* part = unwanted != nullptr ? Call(g_getComponent, copies[i], unwanted) : nullptr;
+                if (Exists(part)) Call(g_destroyNow, nullptr, part);
+            }
+
+            float scale[] = { -1, 1, 1 };
+            Point middle = { 0.5f, 0.5f };
+            Call(g_setName, copies[i], il2cpp_string_new(names[i]));
+            Call(g_setScale, copies[i], scale);
+            Call(g_setAnchorMin, copies[i], &middle);
+            Call(g_setAnchorMax, copies[i], &middle);
+        }
+        Log("%s is %.0f wide, mirrored copies placed at both sides.", what, width);
+    }
+
+    Edges space = CallValue<Edges>(g_getRect, art);
+    void* content = Call(getContent, picture);
+    Colour colour = CallValue<Colour>(g_getColour, picture);
+    for (int i = 0; i < 2; i++)
+    {
+        void* copy = copies[i] != nullptr ? Call(g_getComponent, copies[i], type) : nullptr;
+        if (copy == nullptr) continue;
+        SetSize(copies[i], space.right, space.top);
+        // One unit of overlap hides the join.
+        SetPoint(g_getPosition, g_setPosition, copies[i], i == 0 ? 1 - width : width - 1);
+        if (Call(getContent, copy) != content)
+        {
+            Call(setContent, copy, content);
+        }
+
+        Colour current = CallValue<Colour>(g_getColour, copy);
+        if (memcmp(&current, &colour, sizeof(colour)) != 0)
+        {
+            Call(g_setColour, copy, &colour);
+        }
+    }
+}
+
+// This artwork runs out before the sides of a very wide window.
 static void ExtendArt(void* page, const char* pageName, const char* picture)
 {
     void* art = ChildNamed(page, picture);
@@ -319,43 +381,32 @@ static void ExtendArt(void* page, const char* pageName, const char* picture)
         width = min(width, space.top * drawn.right / drawn.top);
     }
 
-    static const char* const names[] = { "Mirrored left", "Mirrored right" };
-    void* copies[] = { ChildNamed(art, names[0]), ChildNamed(art, names[1]) };
-    if (copies[0] == nullptr)
-    {
-        if (!g_wide) return;
-        for (int i = 0; i < 2; i++)
-        {
-            // The second is made from the first, or it would bring the first along inside it.
-            copies[i] = Call(g_instantiate, nullptr, i == 0 ? art : copies[0], art);
-            if (copies[i] == nullptr) return;
-            float scale[] = { -1, 1, 1 };
-            Point middle = { 0.5f, 0.5f };
-            Call(g_setName, copies[i], il2cpp_string_new(names[i]));
-            Call(g_setScale, copies[i], scale);
-            Call(g_setAnchorMin, copies[i], &middle);
-            Call(g_setAnchorMax, copies[i], &middle);
-        }
-        Log("Page \"%s\": the artwork is %.0f wide, mirrored copies placed at both sides.", pageName, width);
-    }
+    char what[128];
+    sprintf_s(what, "Page \"%s\": the artwork", pageName);
+    MirrorSides(art, image, width, g_imageType, g_getSprite, g_setSprite, what);
+}
 
-    Colour colour = CallValue<Colour>(g_getColour, image);
-    for (int i = 0; i < 2; i++)
+// An adventure has its own title art, a still picture with a video over it on most of them. Both end at 16:9.
+static void ExtendAdventureArt(void* page)
+{
+    void* holder = ChildNamed(page, "CustomBackgroundHolder");
+    int splashes = holder != nullptr ? CallValue<int>(g_childCount, holder) : 0;
+    for (int i = 0; i < splashes; i++)
     {
-        void* copyImage = copies[i] != nullptr ? Call(g_getComponent, copies[i], g_imageType) : nullptr;
-        if (copyImage == nullptr) continue;
-        SetSize(copies[i], space.right, space.top);
-        // One unit of overlap hides the join.
-        SetPoint(g_getPosition, g_setPosition, copies[i], i == 0 ? 1 - width : width - 1);
-        if (Call(g_getSprite, copyImage) != sprite)
+        void* splash = Call(g_getChild, holder, &i);
+        void* still = ChildNamed(splash, "StaticBackground");
+        void* image = still != nullptr ? Call(g_getComponent, still, g_imageType) : nullptr;
+        if (image != nullptr && Exists(Call(g_getSprite, image)))
         {
-            Call(g_setSprite, copyImage, sprite);
+            MirrorSides(still, image, CallValue<Edges>(g_getRect, still).right, g_imageType, g_getSprite, g_setSprite, "Adventure title art: the picture");
         }
 
-        Colour current = CallValue<Colour>(g_getColour, copyImage);
-        if (memcmp(&current, &colour, sizeof(colour)) != 0)
+        void* video = ChildNamed(splash, "VideoPlayer");
+        void* player = video != nullptr ? Call(g_getComponent, video, g_videoType) : nullptr;
+        void* screen = video != nullptr ? Call(g_getComponent, video, g_rawImageType) : nullptr;
+        if (player != nullptr && screen != nullptr && Exists(Call(g_getClip, player)))
         {
-            Call(g_setColour, copyImage, &colour);
+            MirrorSides(video, screen, CallValue<Edges>(g_getRect, video).right, g_rawImageType, g_getTexture, g_setTexture, "Adventure title art: the video");
         }
     }
 }
@@ -390,11 +441,30 @@ static void LogPage(const char* name, const char* treatment, float shape)
     Log("Page \"%s\": %s, width %.0f of %.0f.", name, treatment, CanvasHeight * shape, CanvasHeight * g_shape);
 }
 
+// The figures at the foot of the credits walk in from 1920 along their strip, the right side of a 16:10 window.
+// The strip is moved so that place is at rightSide, measured from the page's left end.
+static void MoveParade(void* strip, float rightSide)
+{
+    if (strip == nullptr) return;
+    SetPoint(g_getPosition, g_setPosition, strip, rightSide - GameWidth);
+
+    // The Castlevania credits also cut their strip off at its ends.
+    void* mask = Call(g_getComponent, strip, g_shapeMaskType);
+    bool cut = !g_wide;
+    if (mask != nullptr && CallValue<bool>(g_isEnabled, mask) != cut)
+    {
+        Call(g_setEnabled, mask, &cut);
+        Call(g_setEnabled, Call(g_getComponent, strip, g_imageType), &cut);
+    }
+}
+
 static void FitPage(void* page, const char* name)
 {
     bool hud = strcmp(name, "View - Main Game") == 0;
     // These two are filled with one colour, so they stay as wide as the window.
     bool whole = strcmp(name, "View - Warning") == 0 || strcmp(name, "View - FinalFireworks") == 0;
+    // An adventure's title art is enlarged until it covers this page, which would cut most of it off on a wide one.
+    bool art = strcmp(name, "View - MenuBackground") == 0;
     // These turn world positions into places in the game's own 16:10 box.
     bool original = strcmp(name, "UIPositionHelper") == 0 || strcmp(name, "YellowSignManager") == 0;
     bool gameWidth = original;
@@ -403,7 +473,7 @@ static void FitPage(void* page, const char* name)
         gameWidth = gameWidth || strcmp(name, item) == 0;
     }
 
-    float shape = gameWidth ? GameShape : PageShape(whole ? 0 : hud ? g_settings.hudShape : g_settings.uiShape);
+    float shape = gameWidth ? GameShape : PageShape(whole ? 0 : art ? 16.0f / 9 : hud ? g_settings.hudShape : g_settings.uiShape);
     float width = CanvasHeight * shape;
     float spare = g_wide ? CanvasHeight * g_shape - width : 0;
 
@@ -474,9 +544,18 @@ static void FitPage(void* page, const char* name)
             SetPoint(g_getSize, g_setSize, bar, CanvasHeight * PageShape(g_settings.hudShape) - 12);
         }
     }
-    else if (strcmp(name, "View - MenuBackground") == 0)
+    else if (art)
     {
         ExtendArt(page, name, "Background");
+        if (g_adventureArtOn) ExtendAdventureArt(page);
+    }
+    else if (strcmp(name, "View - FinalCredits") == 0)
+    {
+        MoveParade(ChildNamed(page, "CongaContainer"), width + spare / 2);
+    }
+    else if (strcmp(name, "View - TPCredits") == 0)
+    {
+        MoveParade(ChildAt(page, "Rotator/CongaMask"), width + spare / 2);
     }
     else if (strcmp(name, "View - Recap") == 0)
     {
@@ -511,7 +590,7 @@ static void FitPage(void* page, const char* name)
         }
     }
 
-    LogPage(name, gameWidth ? "kept at 16:10" : whole ? "whole window" : hud ? "HUD width" : "menu width", shape);
+    LogPage(name, gameWidth ? "kept at 16:10" : whole ? "whole window" : art ? "artwork kept at 16:9 and carried on" : hud ? "HUD width" : "menu width", shape);
 }
 
 static void FitCanvas(void* helper)
@@ -605,6 +684,7 @@ static void InstallLayout()
     g_childCount = FindMethod("UnityEngine", "Transform", "get_childCount", 0);
     g_getChild = FindMethod("UnityEngine", "Transform", "GetChild", 1);
     g_isEnabled = FindMethod("UnityEngine", "Behaviour", "get_enabled", 0);
+    g_setEnabled = FindMethod("UnityEngine", "Behaviour", "set_enabled", 1);
     g_isActive = FindMethod("UnityEngine", "GameObject", "get_activeSelf", 0);
     g_setActive = FindMethod("UnityEngine", "GameObject", "SetActive", 1);
     g_instantiate = FindMethodTaking("UnityEngine", "Object", "Instantiate", 2, 1, "UnityEngine.Transform");
@@ -633,16 +713,25 @@ static void InstallLayout()
     g_helperType = TypeOf("VampireSurvivors.UI", "UIHelper");
     g_fitterType = TypeOf("UnityEngine.UI", "AspectRatioFitter");
     g_maskType = TypeOf("UnityEngine.UI", "RectMask2D");
+    g_shapeMaskType = TypeOf("UnityEngine.UI", "Mask");
     g_imageType = TypeOf("UnityEngine.UI", "Image");
+    g_destroyNow = FindMethod("UnityEngine", "Object", "DestroyImmediate", 1);
+    g_getClip = FindMethod("UnityEngine.Video", "VideoPlayer", "get_clip", 0);
+    g_getTexture = FindMethod("UnityEngine.UI", "RawImage", "get_texture", 0);
+    g_setTexture = FindMethod("UnityEngine.UI", "RawImage", "set_texture", 1);
+    g_videoType = TypeOf("UnityEngine.Video", "VideoPlayer");
+    g_rawImageType = TypeOf("UnityEngine.UI", "RawImage");
+    g_adventureArtOn = g_getClip != nullptr && g_getTexture != nullptr && g_setTexture != nullptr && g_videoType != nullptr && g_rawImageType != nullptr;
+    Log("Adventure title art: %s.", g_adventureArtOn ? "everything needed was found" : "something needed is missing, so it ends at 16:9");
     g_safeAreaOffset = FieldOffset("VampireSurvivors.UI", "UIHelper", "_SafeArea");
     g_fitterShapeOffset = FieldOffset("UnityEngine.UI", "AspectRatioFitter", "m_AspectRatio");
     g_maskPaddingOffset = FieldOffset("UnityEngine.UI", "RectMask2D", "m_Padding");
     g_cropReferenceOffset = FieldOffset("", "ViewportCrop", "_referenceResolution");
 
     const void* needed[] = { g_getTransform, g_getGameObject, g_getComponent, g_getName, g_setName, g_childCount, g_getChild,
-        g_isEnabled, g_isActive, g_setActive, g_instantiate, g_getScale, g_setScale, g_getPivot, g_setPivot, g_getRect, g_getSize, g_setSize, g_getPosition, g_setPosition,
+        g_isEnabled, g_setEnabled, g_isActive, g_setActive, g_instantiate, g_getScale, g_setScale, g_getPivot, g_setPivot, g_getRect, g_getSize, g_setSize, g_getPosition, g_setPosition,
         g_getAnchorMin, g_getAnchorMax, g_setAnchorMin, g_setAnchorMax, g_setFitterShape, g_setMaskPadding, g_getSprite, g_setSprite,
-        g_keepsShape, g_setKeepsShape, g_getSpriteRect, g_getColour, g_setColour, g_findAllOfType, g_helperType, g_fitterType, g_maskType, g_imageType };
+        g_keepsShape, g_setKeepsShape, g_getSpriteRect, g_getColour, g_setColour, g_destroyNow, g_findAllOfType, g_helperType, g_fitterType, g_maskType, g_shapeMaskType, g_imageType };
     bool found = g_safeAreaOffset >= 0 && g_fitterShapeOffset >= 0 && g_maskPaddingOffset >= 0 && g_cropReferenceOffset >= 0;
     for (const void* item : needed)
     {

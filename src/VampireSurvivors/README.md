@@ -39,6 +39,10 @@ Your monitor's size is added to the game's resolution list, and full screen is b
 
 Most stages repeat a square map that can be narrower than the window. The game draws four copies of it. The fix moves one of them to the side that would be empty, and adds more where four are not enough. The added ones are only pictures, so enemies can walk through their walls until they reach the real map.
 
+Other stages have one map that ends. Near its left or right end a wide window shows past it, so the fix carries the border on with the map's own tiles. These are only pictures too.
+
+Adventure title art is made for 16:9 and is mirrored out to the window's edges. So are the castle and sky in the Castlevania credits. The video at the end of those credits keeps its 16:9 shape.
+
 If you resize the window during a run, the coloured glass in the shops keeps its old width until the next run.
 
 In Gallo Tower the side room stands on columns that stop in mid-air, which only a very wide window shows. The fix continues them down to the next room.
