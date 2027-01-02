@@ -45,11 +45,13 @@ function showGuideWarnings(container, alerts) {
 
 // Match explicit package labels only. An unlabelled build is never proof of support.
 function guidePackages(files, store, os, loader) {
-  const tags = {steam:/steam(?!deck)/i, xbox:/gamepass|xbox/i, gog:/gog/i, epic:/epic/i};
-  const systems = {windows:/windows|winsteamdeck|_win\./i, deck:/proton|steamdeck|windows|_win\./i,
-    mac:/macos|[._-]mac\b/i,linux:/linux|unix/i};
+  const label = pattern => new RegExp("(?:^|[^a-z0-9])(?:" + pattern + ")(?![a-z0-9])","i");
+  const tags = {steam:label("steam|steamepic|epicsteam"), xbox:label("game[ ._-]?pass|xbox"),
+    gog:label("gog"), epic:label("epic|steamepic|epicsteam")};
+  const systems = {windows:label("win(?:dows|32|64|steamdeck)?(?:proton)?"),
+    deck:label("win(?:dows)?(?:proton|steamdeck)?|proton|steam[ ._-]?deck"),
+    mac:label("mac(?:os)?"), linux:label("linux|unix")};
   const choices = files.filter(({name}) => {
-    if (store && !os && files.some(f => tags[store].test(f.name)) && !tags[store].test(name)) return false;
     if (store && Object.values(tags).some(r => r.test(name)) && !tags[store].test(name)) return false;
     if (os && Object.values(systems).some(r => r.test(name)) && !systems[os].test(name)) return false;
     if (loader && /melonloader|bepinex/i.test(name) && !name.toLowerCase().includes(loader.split(" ")[0].toLowerCase())) return false;
@@ -94,12 +96,52 @@ function setupGuide(item,files = [],group) {
   $("guideHelp").open = false;
 }
 
-function guideSections(parent, match, orderLinks = new Map()) {
-  let include = false, count = 0;
+// Subheadings inherit both their section and any platform or loader restriction.
+function guideNodes(os, loader, help) {
+  const stack = [], result = [];
   for (const node of notes.children) {
+    const text = node.textContent.trim();
+    if (/^H[1-6]$/.test(node.tagName)) {
+      const level = Number(node.tagName[1]);
+      while (stack.length && stack.at(-1).level >= level) stack.pop();
+      const parent = stack.at(-1);
+      const id = node.id.replace(/^release-/,"");
+      const platforms = [];
+      if (/^(windows|win32|win64)/.test(id)) platforms.push("windows","deck");
+      if (/steam-?deck|proton/.test(id)) platforms.push("deck");
+      if (/macos|^mac\b/.test(id)) platforms.push("mac");
+      if (/linux|unix/.test(id)) platforms.push("linux");
+      const engine = /^(bepinex|melonloader)\b/.exec(id)?.[1];
+      const blocked = parent?.blocked || (os && platforms.length && !platforms.includes(os)) ||
+        (engine && !loader.toLowerCase().includes(engine));
+      let section = parent?.section;
+      if (/^(warnings?|important|precautions?|before-installing|recovery)\b/.test(id)) section = "both";
+      else if (/^(known-issues|troubleshooting|incompatibilities|compatibility$)/.test(id)) section = "help";
+      else if (/^(installation|install\b|automatic-install|manual-install|first-time-setup|step-by-step-instructions|supported-stores)/.test(id))
+        section = "steps";
+      else if (!section && (platforms.length || engine)) section = "steps";
+      stack.push({level,section,blocked});
+    }
+    const {section,blocked} = stack.at(-1) || {};
+    if (blocked || !text) continue;
+    if (section !== "both" && section !== (help ? "help" : "steps")) {
+      // Some releases have just a placement paragraph below the game title.
+      if (section || help || stack.at(-1)?.level > 1 || node.tagName !== "P" ||
+          !/^(copy|extract|unzip|place|put|drop|move|merge|unpack|install|restore|back up)\b/i.test(text)) continue;
+    }
+    if (!help && section !== "both" && os) {
+      const exe = /\.exe\b/i.test(text), app = /\.app\b/i.test(text);
+      if (exe !== app && (exe ? os === "mac" : os !== "mac")) continue;
+    }
+    result.push(node);
+  }
+  return result;
+}
+
+function guideSections(parent, nodes, orderLinks = new Map()) {
+  let count = 0;
+  for (const node of nodes) {
     const heading = /^H[1-6]$/.test(node.tagName);
-    if (heading) include = match(node.id.replace(/^release-/,""));
-    if (!include || !node.textContent.trim()) continue;
     if (heading) {
       guideElement(parent,"h4",node.textContent);
       continue;
@@ -178,27 +220,23 @@ function renderGuide() {
           if (req.minimum) guideElement(line,"bdi"," ≥ "+req.minimum);
           for (const notes of req.parents.values()) for (const note of notes) guideElement(line,"p",note);
         }
-        const pack = group.items.get(installRules[item.page]?.included);
+        const pack = group.bundled.get(item);
         if (pack) {
           const bundled = guideElement(steps,"p");
           guideElement(bundled,"span","Included in");
-          guideElement(bundled,"bdi"," "+pack.name);
+          guideElement(bundled,"bdi"," "+pack);
         } else guideLink(guideElement(order,"li"),item.name,$("files").href);
       }
     }
-    const inlineDownload = choices.length === 1 && notes.querySelector(".archiveStep");
+    const nodes = guideNodes(os,loader,false);
+    const inlineDownload = choices.length === 1 && nodes.some(node => node.querySelector(".archiveStep"));
     if (files.length && !inlineDownload) {
       guideElement(steps,"h4","Downloads");
       for (const file of choices) guideLink(guideElement(steps,"p"),file.name,file.url).translate = false;
     } else if (!files.length && (!group?.items.size || group.cycle)) {
       guideLink(guideElement(steps,"p"),info.redirect ? "Installation instructions" : "View on Nexus Mods",info.redirect || $("files")?.href || $("release").href);
     }
-    const count = guideSections(steps,id => {
-      if (/^(installation$|automatic-install|manual-install|first-time-setup|step-by-step-instructions|supported-stores|important$)/.test(id)) return true;
-      if (id === "bepinex" || id === "melonloader") return loader.toLowerCase().includes(id);
-      if (!/^(steam-deck|macos|unix|linux)/.test(id)) return false;
-      return !os || (os === "mac" ? id.includes("mac") : os !== "windows" && !id.startsWith("macos"));
-    },orderLinks);
+    const count = guideSections(steps,nodes,orderLinks);
     if (choices.length === 1) {
       const file = choices[0];
       for (const step of steps.querySelectorAll(".archiveStep")) {
@@ -236,7 +274,7 @@ function renderGuide() {
   }
   if (os === "deck") guideElement(checks,"li","Check the Proton launch options in the release notes.");
   guideElement(checks,"li","Check the game version and look for an older copy of the mod.");
-  guideSections(help,id => /^(known-issues|troubleshooting|incompatibilities|compatibility$)/.test(id));
+  guideSections(help,guideNodes(os,loader,true));
   if (!$("reportIssue").hidden) guideLink(help,"Report an issue on GitHub",$("reportIssue").href);
 }
 

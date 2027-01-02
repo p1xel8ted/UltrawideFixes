@@ -98,3 +98,40 @@ test("Rebirth and Trait Control retain shared version constraints and incompatib
   assert.equal(group.items.get("cotl api").minimum,"0.3.1");
   assert.equal(group.warnings.get(b.page).conflict,"Nothing Negative");
 });
+
+test("saved bundle members are explained without another install step", () => {
+  const pack = mod("sunhaven",30,"Pack");
+  const member = mod("sunhaven",31,"Keep Alive",[["Pack","",30]]);
+  const other = mod("sunhaven",9,"Other");
+  for (const selection of [[member],[member,pack],[member,pack,other]]) {
+    const [group] = plan(selection,[member,pack,other]);
+    assert.deepEqual([...group.items.keys()],[pack.page]);
+    assert.deepEqual([...group.final],selection.filter(m => m === other));
+    assert.equal(group.bundled.get(member),pack.name);
+  }
+  assert.deepEqual([...plan([pack],[pack])[0].final],[pack]);
+});
+
+test("store labels exclude game title fragments", () => {
+  const file = {name:"01.GestaltSteamCinder_v0.1.3_BepInEx.7z"};
+  assert.deepEqual(guidePackages([file],"gog","windows","BepInEx 5"),[file]);
+  assert.deepEqual(guidePackages([{name:"EpicQuest_Steam_Win.zip"}],"epic","windows"),[]);
+});
+
+test("guide retains nested steps, common instructions and recovery warnings", () => {
+  const notes = {children:[]};
+  const sections = vm.runInNewContext(guide + "\nguideNodes",
+    {notes,$:()=>({}),document:{addEventListener(){}}});
+  const h = (id,level=2) => ({tagName:"H"+level,id:"release-"+id,textContent:id});
+  const p = textContent => ({tagName:"P",textContent});
+  const read = (os,help=false) => Array.from(sections(os,"ASI",help),n=>n.textContent);
+  notes.children = [h("installation"),p("Extract beside game.exe"),p("Keep a backup"),
+    h("windows",3),h("configuration",4),p("Merge override.cfg"),h("macos",3),p("Use game.app"),
+    h("warnings"),p("Restore originals"),h("changes"),p("Unrelated")];
+  assert.deepEqual(read("windows"),["installation","Extract beside game.exe","Keep a backup",
+    "windows","configuration","Merge override.cfg","warnings","Restore originals"]);
+  assert.deepEqual(read("mac"),["installation","Keep a backup","macos","Use game.app","warnings","Restore originals"]);
+  assert.deepEqual(read("windows",true),["warnings","Restore originals"]);
+  notes.children = [h("game",1),p("Copy override.cfg beside game.exe. Merge existing settings."),p("Features")];
+  assert.deepEqual(read("windows"),[notes.children[1].textContent]);
+});

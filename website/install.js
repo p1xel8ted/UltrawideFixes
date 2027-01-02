@@ -42,7 +42,7 @@ function combinedRequirements(matches, listings) {
   function visit(mod) {
     if (visited.has(mod.page)) return;
     if (!groups.has(mod.domain)) groups.set(mod.domain, {
-      game:mod.game, items:new Map(), warnings:new Map(), final:[], cycle:false
+      game:mod.game, items:new Map(), warnings:new Map(), bundled:new Map(), final:[], cycle:false
     });
     const group = groups.get(mod.domain);
     if (visiting.has(mod.page)) {
@@ -71,7 +71,10 @@ function combinedRequirements(matches, listings) {
   for (const mod of sorted) visit(mod);
   for (const mod of sorted) {
     const group = groups.get(mod.domain);
-    if (!group.items.has(mod.page)) group.final.push(mod);
+    if (group.items.has(mod.page)) continue;
+    const pack = group.items.get(installRules[mod.page]?.included);
+    if (pack) group.bundled.set(mod,pack.name);
+    else group.final.push(mod);
   }
   for (const group of groups.values()) {
     for (const req of group.items.values()) {

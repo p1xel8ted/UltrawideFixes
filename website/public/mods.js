@@ -414,15 +414,20 @@ function renderInstallPlan(content, groups, filters, listing) {
       }
       if ([...req.parents.values()].some(notes => notes.size)) users.open = true;
     }
+    for (const [mod,pack] of group.bundled) {
+      const row = add(list,"li");
+      row.className = "bundled";
+      row.append(listing ? requirementLink({name:mod.name,url:$("files").href}) : requirementLink(mod,href(mod)));
+      if (listing?.version) add(row,"small",listing.version).translate = false;
+      bundledNote(row,pack);
+    }
     if (group.final.length) {
       const last = add(section,"div");
       last.className = "installLast";
-      const included = listing && group.items.get(installRules[listing.page]?.included);
-      if (!included) add(last,"bdi",++step).className = "installStep";
+      add(last,"bdi",++step).className = "installStep";
       if (listing) {
         last.append(requirementLink({name:listing.name,url:$("files").href}));
         if (listing.version) add(last,"small",listing.version).translate = false;
-        if (included) bundledNote(last,included.name);
         continue;
       }
       add(last,"strong",Object.hasOwn(filters,"collection") ? "Community collections" : filters.starter ? "Starter collection" : "Saved mods");
