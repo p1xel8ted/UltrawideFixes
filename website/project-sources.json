@@ -2,7 +2,7 @@
   "domains": {
     "cultofthelamb": {"steam": 1313140, "repository": "Game-Mods", "engine": "Unity", "loader": "BepInEx 5"},
     "godsworn": {"steam": 1328990, "repository": "Game-Mods", "engine": "Unity", "loader": "BepInEx 6"},
-    "graveyardkeeper": {"repository": "Graveyard-Keeper-Mods", "engine": "Unity", "loader": "BepInEx 5"},
+    "graveyardkeeper": {"steam": 599140, "repository": "Graveyard-Keeper-Mods", "engine": "Unity", "loader": "BepInEx 5"},
     "moonlighter": {"repository": "Game-Mods", "engine": "Unity", "loader": "BepInEx 5"},
     "pharaohanewera": {"steam": 1351080, "repository": "UltrawideFixes", "engine": "Unity", "loader": "BepInEx 5"},
     "potionpermit": {"steam": 1337760, "repository": "Game-Mods", "engine": "Unity", "loader": "BepInEx 5"},
@@ -11,13 +11,13 @@
   },
   "listings": {
     "pharaohanewera/1": {"status": "deprecated"},
-    "site/571": {"gameDomain": "graveyardkeeper", "repository": "Game-Mods", "loader": "Vortex"},
-    "site/580": {"gameDomain": "rootsofpacha", "loader": "Vortex"},
-    "site/663": {"gameDomain": "potionpermit", "repository": "Game-Mods", "loader": "Vortex"},
+    "site/571": {"gameDomain": "graveyardkeeper", "game": "Graveyard Keeper", "repository": "Game-Mods", "loader": "Vortex"},
+    "site/580": {"gameDomain": "rootsofpacha", "game": "Roots of Pacha", "repository": "Game-Mods", "loader": "Vortex"},
+    "site/663": {"gameDomain": "potionpermit", "game": "Potion Permit", "repository": "Game-Mods", "loader": "Vortex"},
     "site/688": {"game": "My Time at Sandrock", "steam": 1084600, "repository": "Game-Mods", "loader": "Vortex"},
-    "site/833": {"gameDomain": "godsworn", "repository": "Game-Mods", "loader": "Vortex"},
+    "site/833": {"gameDomain": "godsworn", "game": "Godsworn", "repository": "Game-Mods", "loader": "Vortex"},
     "site/834": {"game": "Farthest Frontier", "steam": 1044720, "repository": "Game-Mods", "loader": "Vortex"},
-    "site/1022": {"gameDomain": "cultofthelamb", "repository": "Game-Mods", "loader": "Vortex"}
+    "site/1022": {"gameDomain": "cultofthelamb", "game": "Cult of the Lamb", "repository": "Game-Mods", "loader": "Vortex"}
   },
   "tools": {
     "BepInExPackager": {"name": "BepInEx Packager", "icon": "pack"},

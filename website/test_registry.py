@@ -89,6 +89,22 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual((extension["game"], extension["steam"], extension["loader"]), ("Godsworn", 1328990, "Vortex"))
         self.assertEqual(follow_pages(data)[0]["game"], "Modding Tools")
 
+    def test_extensions_without_other_listings_keep_their_target_game(self):
+        for number, game, steam in [
+            (571, "Graveyard Keeper", 599140),
+            (580, "Roots of Pacha", 1245560),
+            (663, "Potion Permit", 1337760),
+            (833, "Godsworn", 1328990),
+            (1022, "Cult of the Lamb", 1313140),
+        ]:
+            with self.subTest(number=number):
+                data = build([], [mod("site", number, game="Modding Tools")])
+                extension = lookup(data, f"mod:site/{number}")
+                self.assertEqual(extension["game"], game)
+                self.assertEqual(extension["steam"], steam)
+                self.assertEqual(extension["repository"], "p1xel8ted/Game-Mods")
+                self.assertEqual(follow_pages(data)[0]["game"], "Modding Tools")
+
     def test_corrupt_references_are_rejected(self):
         for games, mods in [
             ([fix()], [mod(), mod()]),

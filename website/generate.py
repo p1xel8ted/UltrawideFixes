@@ -403,7 +403,7 @@ def issue_targets(registry, mods):
         if ("nexus" in page) != mods:
             continue
         project = registry["projects"][page["project"]]
-        # The Roots of Pacha extension has no known source repo. Use the other extensions' tracker.
+        # New extensions can use the shared tracker until their source is mapped.
         repo = project["repository"] or "p1xel8ted/Game-Mods"
         versions = sorted({p["version"] for p in page.get("packages", []) if p["version"]})
         targets[key] = [repo, page.get("version") or " / ".join(versions)]

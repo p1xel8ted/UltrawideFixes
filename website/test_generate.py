@@ -36,10 +36,10 @@ class DetailPageTests(unittest.TestCase):
         data = {"projects": {"fix:A": {"repository": "owner/fixes"}, "ext": {"repository": None}},
                 "pages": {"A": {"project": "fix:A", "packages": [{"version": "1.1"}, {"version": "1.2"}]},
                           "mod:a/1": {"project": "fix:A", "nexus": "link", "version": "1.0"},
-                          "mod:site/580": {"project": "ext", "nexus": "link"}}}
+                          "mod:site/99999": {"project": "ext", "nexus": "link"}}}
         self.assertEqual(generate.issue_targets(data, False), {"A": ["owner/fixes", "1.1 / 1.2"]})
         self.assertEqual(generate.issue_targets(data, True), {
-            "mod:a/1": ["owner/fixes", "1.0"], "mod:site/580": ["p1xel8ted/Game-Mods", ""]})
+            "mod:a/1": ["owner/fixes", "1.0"], "mod:site/99999": ["p1xel8ted/Game-Mods", ""]})
 
     @patch.dict("os.environ", {"REQUESTS_API": "https://test.example.workers.dev", "TURNSTILE_SITE_KEY": "test-site-key",
                                "UW_LOGIN_CLIENT_ID": "Iv1PublicClient"}, clear=True)
