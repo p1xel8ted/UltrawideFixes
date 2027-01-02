@@ -1,19 +1,23 @@
 #pragma once
 
 static wchar_t ini[MAX_PATH];
-static std::atomic<int> hud{1}, ui{1}, fov{100}, limit{0};
+static constexpr float standard = 16.f / 9;
+static std::atomic<float> hud{standard}, ui{standard};
+static std::atomic<int> fov{100}, limit{0};
 static std::atomic<bool> removeFringe{true}, removeCorners{true};
 static std::atomic<int> clientWidth{0}, clientHeight{0};
 
-struct Aspect
+static bool ParseAspect(const wchar_t* text, float& result)
 {
-    const wchar_t* label;
-    float ratio;
-};
-static constexpr Aspect aspects[] = {
-    { L"Auto", 0 }, { L"16:9", 16.f/9 }, { L"21:9", 21.f/9 }, { L"21.5:9", 21.5f/9 },
-    { L"24:10", 2.4f }, { L"32:10", 3.2f }, { L"32:9", 32.f/9 }, { L"48:9", 48.f/9 }
-};
+    if (!_wcsicmp(text, L"Auto")) { result = 0; return true; }
+    wchar_t* end;
+    const double width = wcstod(text, &end);
+    if (*end != L':' || !(width >= .001 && width <= 999999)) { return false; }
+    const double height = wcstod(end + 1, &end);
+    if (*end || !(height >= .001 && height <= 999999)) { return false; }
+    result = float(width / height);
+    return true;
+}
 static constexpr wchar_t displaySection[] = L"01. Display";
 static constexpr wchar_t cameraSection[] = L"02. Camera";
 static constexpr wchar_t effectSection[] = L"03. Post-Processing";
@@ -42,10 +46,10 @@ static float ScreenAspect()
 }
 
 // The chosen width, or the whole picture when the choice is Auto or no longer fits.
-static float EffectiveAspect(int choice)
+static float EffectiveAspect(float choice)
 {
     const float screen = ScreenAspect();
-    return choice && aspects[choice].ratio < screen ? aspects[choice].ratio : screen;
+    return choice && choice < screen ? choice : screen;
 }
 
 // Interface units are 1000 pixels at 1080p, so the picture is 1.08 tall and 1.92 wide at 16:9.
@@ -55,15 +59,11 @@ static float ExtraWidth(bool isHud)
     return std::max(0.f, EffectiveAspect(isHud ? hud : ui) * .54f - .96f);
 }
 
-static int ReadAspect(const wchar_t* key, int current)
+static float ReadAspect(const wchar_t* key, float current)
 {
-    wchar_t value[32];
+    wchar_t value[64];
     if (!GetPrivateProfileStringW(displaySection, key, L"", value, _countof(value), ini)) { return current; }
-    for (int i = 0; i < int(_countof(aspects)); ++i)
-    {
-        if (!_wcsicmp(value, aspects[i].label)) { return i; }
-    }
-    Log("%ls is not a width this fix knows. Keeping %ls.", key, aspects[current].label);
+    if (!ParseAspect(value, current)) { Log("Invalid %ls. Keeping the previous width.", key); }
     return current;
 }
 
@@ -81,9 +81,10 @@ static double ReadNumber(const wchar_t* section, const wchar_t* key, double low,
 static FILETIME settingsWrite;
 static void ReadView(bool startup)
 {
-    const int h = ReadAspect(L"HUDAspect", hud);
-    const int u = ReadAspect(L"UIAspect", ui);
-    const int frames = int(ReadNumber(displaySection, L"FPSLimit", 0, 1000, limit));
+    const float h = ReadAspect(L"HUDAspect", hud);
+    const float u = ReadAspect(L"UIAspect", ui);
+    const double requested = ReadNumber(displaySection, L"FPSLimit", -2, 1000, limit);
+    const int frames = requested == std::floor(requested) ? int(requested) : limit.load();
     const int percent = int(std::lround(ReadNumber(cameraSection, L"FOVMultiplier", .5, 2, fov * .01) * 100));
     const bool noFringe = ReadNumber(effectSection, L"DisableChromaticAberration", 0, 1, removeFringe) != 0;
     const bool noCorners = ReadNumber(effectSection, L"DisableVignette", 0, 1, removeCorners) != 0;
@@ -98,9 +99,9 @@ static void ReadView(bool startup)
     limit = frames;
     removeFringe = noFringe;
     removeCorners = noCorners;
-    Log("Settings %s: HUD width %ls, menu width %ls, frame limit %d%s, gameplay view multiplier %.2f, "
+    Log("Settings %s: HUD width %.5g, menu width %.5g (0 means Auto), frame limit %d%s, gameplay view multiplier %.2f, "
         "coloured outlines %s, dark corners %s.",
-        startup ? "at startup" : "changed", aspects[h].label, aspects[u].label, frames,
+        startup ? "at startup" : "changed", h, u, frames,
         frames ? "" : " (no cap)", FovMultiplier(), noFringe ? "removed" : "left on",
         noCorners ? "removed" : "left on");
 }

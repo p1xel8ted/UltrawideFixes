@@ -26,17 +26,36 @@ namespace Camera
             percent * .01, clientWidth.load(), clientHeight.load());
     }
 
+    struct FieldAngle
+    {
+        const void* owner{};
+        float original{}, applied{};
+
+        void Restore(const void* camera, float& angle)
+        {
+            if (owner == camera && angle == applied) { angle = original; }
+            owner = nullptr;
+        }
+    };
     static void (*field)(BYTE*, void*, void*, void*);
     static void FieldUpdate(BYTE* system, void* b, void* c, void* d)
     {
+        // The field update sometimes reads the old angle or returns without writing one.
+        // Give it back its own value only while our last change is still in place.
+        static thread_local FieldAngle previous;
+        auto& active = *reinterpret_cast<void***>(system + 0x58);
+        if (!system[8] || system[0x90] || system[0xDF4]) { field(system, b, c, d); return; }
+        if (active) { previous.Restore(active, *reinterpret_cast<float*>(reinterpret_cast<BYTE*>(active) + 0x5A4)); }
+        else { previous = {}; }
         field(system, b, c, d);
-        void** camera = *reinterpret_cast<void***>(system + 0x58);
+        void** camera = active;
         if (!camera) { return; }
         float& angle = *reinterpret_cast<float*>(reinterpret_cast<BYTE*>(camera) + 0x5A4);
         const float stock = angle, wanted = Scaled(stock);
         static int last;
         Note("Exploring", last, stock, wanted);
         if (wanted == stock) { return; }
+        previous = { camera, stock, wanted };
         angle = wanted;
         // The game refreshes the camera after setting the angle, so do the same.
         reinterpret_cast<void (*)(void*)>((*reinterpret_cast<void***>(camera))[7])(camera);

@@ -39,8 +39,8 @@ static DWORD WINAPI Start(void* module)
     const MH_STATUS status = MH_Initialize();
     if (status == MH_OK)
     {
-        Display::AddMonitorSize();
         Files::Install();
+        if (Files::Ready()) { Display::AddMonitorSize(); }
         Display::Install();
         Layout::Install();
         Camera::Install();

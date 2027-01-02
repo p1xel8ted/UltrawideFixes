@@ -57,6 +57,7 @@ namespace Layout
         std::atomic<Group*> group;
     };
     static Loaded loaded[64];
+    static SRWLOCK loadLock = SRWLOCK_INIT;
 
     static void Remember(const void* data, const char* model)
     {
@@ -65,24 +66,29 @@ namespace Layout
         {
             if (!_stricmp(model, known.model)) { group = &known; }
         }
+        AcquireSRWLockExclusive(&loadLock);
         Loaded* empty = nullptr;
         for (auto& entry : loaded)
         {
             if (entry.data == data)
             {
                 entry.group = group;
+                ReleaseSRWLockExclusive(&loadLock);
                 return;
             }
             if (!empty && !entry.group) { empty = &entry; }
         }
-        if (!group) { return; }
-        if (!empty)
+        if (group && empty)
+        {
+            empty->data = data;
+            empty->group = group;
+        }
+        ReleaseSRWLockExclusive(&loadLock);
+        if (group && !empty)
         {
             Log("No room to track %s. It keeps the game's 21:9 position.", model);
             return;
         }
-        empty->data = data;
-        empty->group = group;
     }
 
     static Group* Find(const void* data)
@@ -152,7 +158,12 @@ namespace Layout
         const BYTE* skeleton = current.skeleton;
         if (!current.group || !skeleton || !pose) { return pose; }
         const int count = *reinterpret_cast<const uint16_t*>(skeleton + 0x10);
-        if (!count || count > most) { return pose; }
+        if (!count || count > most)
+        {
+            if (current.group->logged.exchange(-1) != -1)
+                Log("%s: unexpected bone count %d. Keeping original positions.", current.group->model, count);
+            return pose;
+        }
         const auto bind = reinterpret_cast<const Bone*>(skeleton + 0x18 +
             *reinterpret_cast<const uint32_t*>(skeleton + 0x18));
         const auto kind = current.group->kind;

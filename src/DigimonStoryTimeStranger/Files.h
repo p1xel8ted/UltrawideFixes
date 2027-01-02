@@ -93,7 +93,7 @@ namespace Files
         {
             Mesh& mesh = meshes[i];
             const auto attributes = At<uint16_t>(data, size, mesh.attributes, mesh.attributeCount * 4u);
-            if (!attributes || !mesh.vertexCount || mesh.vertexCount > 20 || mesh.bones > 1 || mesh.stride < 12 ||
+            if (!attributes || !mesh.attributeCount || !mesh.vertexCount || mesh.vertexCount > 20 || mesh.bones > 1 || mesh.stride < 12 ||
                 mesh.stride % 4)
             {
                 continue;

@@ -1,12 +1,14 @@
 #pragma once
 
 #define DIGIMON_DISPLAY_TARGETS &Display::Picture, &Display::FrameLimit, &Display::Sizes, \
-    &Display::LogoEnter
+    &Display::LogoEnter, &Display::ResolutionUpdate
 
 namespace Display
 {
     static Target Picture{ "Picture shape update",
         "48 8B C4 48 89 58 10 48 89 70 18 57 48 81 EC D0 00 00 00 0F 29 70 E8 0F 29 78 D8 44 0F 29 40 C8 48 8B 05 ? ? ? ?" };
+    static Target ResolutionUpdate{ "Renderer size write",
+        "48 8B 05 ? ? ? ? 48 8B 88 40 98 01 00 89 51 04 44 89 41 08 66 0F 6E 41 1C" };
     static Target FrameLimit{ "Frame rate setting",
         "89 0D ? ? ? ? 89 0D ? ? ? ? 88 15 ? ? ? ?" };
     static Target Sizes{ "Resolution list",
@@ -16,9 +18,27 @@ namespace Display
 
     static void (*frameLimit)(int, char);
     static std::atomic<int> gameLimit{-1};
-    static bool special;
-    // The game ignores its VSync option when the limit is 0, so no cap is sent as 1000.
-    static int Wanted() { return limit ? limit.load() : 1000; }
+    static std::atomic<bool> special;
+    static LONG* waitRate;
+
+    static void ApplyLimit(int stock)
+    {
+        const int choice = limit;
+        int rate = choice;
+        if (choice == -2)
+        {
+            DEVMODEW mode{};
+            mode.dmSize = sizeof(mode);
+            rate = EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1
+                ? int(mode.dmDisplayFrequency) : stock;
+        }
+        if (choice == -1) { rate = stock; }
+        // The first store controls VSync interval selection. Zero there disables VSync.
+        // The second is the wait loop's independent rate. A non-positive value skips the wait.
+        frameLimit(choice == 0 ? 1000 : rate, 0);
+        if (!choice) { InterlockedExchange(waitRate, 0); }
+        Log("Game requested %d FPS. Frame wait rate %ld (0 means unlimited).", stock, *waitRate);
+    }
 
     static void SetLimit(int value, char fixedStep)
     {
@@ -31,9 +51,7 @@ namespace Display
             return;
         }
         gameLimit = value;
-        const int wanted = Wanted();
-        Log("The game asked for a limit of %d frames per second. Using %d%s.", value, wanted, limit ? "" : " (no cap)");
-        frameLimit(wanted, fixedStep);
+        ApplyLimit(value);
     }
 
     static void (*picture)(BYTE*);
@@ -54,7 +72,7 @@ namespace Display
         if (before != limit && gameLimit >= 0 && !special && frameLimit)
         {
             Log("Frame limit changed from %d to %d.", before, limit.load());
-            frameLimit(Wanted(), 0);
+            ApplyLimit(gameLimit);
         }
     }
 
@@ -88,7 +106,11 @@ namespace Display
         }
         DEVMODEW mode{};
         mode.dmSize = sizeof(mode);
-        if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode)) { return; }
+        if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode))
+        {
+            Log("Cannot read the primary display mode (error %lu). Keeping the resolution list.", GetLastError());
+            return;
+        }
         int w = int(mode.dmPelsWidth), h = int(mode.dmPelsHeight);
 #ifdef DIGIMON_TEST_MONITOR
         w = DIGIMON_TEST_MONITOR;
@@ -123,10 +145,17 @@ namespace Display
 
     static void Install()
     {
-        renderer = reinterpret_cast<BYTE**>(AddressIn(Layout::PanelOffset, 13, sizeof(BYTE*)));
-        InstallFeature("Full-width picture", {
-            Require("Renderer", renderer != nullptr), Detour(Picture, &UpdatePicture, &picture) });
+        renderer = reinterpret_cast<BYTE**>(AddressIn(ResolutionUpdate, 3, sizeof(BYTE*)));
+        if (!renderer) { renderer = reinterpret_cast<BYTE**>(AddressIn(Layout::PanelOffset, 13, sizeof(BYTE*))); }
+        InstallFeature("Full-width picture", { Detour(Picture, &UpdatePicture, &picture) });
         InstallFeature("Startup logo skip", { Detour(LogoEnter, &SkipLogo, &logoEnter) });
-        InstallFeature("Frame limit", { Detour(FrameLimit, &SetLimit, &frameLimit) });
+        waitRate = reinterpret_cast<LONG*>(AddressIn(FrameLimit, 8, sizeof(LONG)));
+        const auto syncRate = AddressIn(FrameLimit, 2, sizeof(LONG));
+        MEMORY_BASIC_INFORMATION region{};
+        InstallFeature("Frame limit", {
+            Require("Separate frame wait rate", waitRate && syncRate && reinterpret_cast<BYTE*>(waitRate) != syncRate
+                && !(reinterpret_cast<uintptr_t>(waitRate) % alignof(LONG))
+                && VirtualQuery(waitRate, &region, sizeof(region)) && region.Protect == PAGE_READWRITE),
+            Detour(FrameLimit, &SetLimit, &frameLimit) });
     }
 }
