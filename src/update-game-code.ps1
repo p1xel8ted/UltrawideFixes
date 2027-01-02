@@ -21,7 +21,7 @@
 param(
     [string]$Game = '',
     [string]$ManagedPath = '',
-    [string]$NStrip = 'G:\ProtonDrive\My files\Development\NStrip.exe',
+    [string]$NStrip = 'G:\Work\Scripts\Games\Assembly Tools\NStrip.exe',
     [string[]]$Assemblies = @(),
     [int]$MinAssemblies = 50
 )

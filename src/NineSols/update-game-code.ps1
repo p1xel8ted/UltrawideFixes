@@ -18,7 +18,7 @@
 param(
     [string]$SteamManaged = 'E:\SteamLibrary\steamapps\common\Nine Sols\NineSols_Data\Managed',
     [string]$GamePassManaged = 'F:\Games\GamePass\Nine Sols\Content\NineSols_Data\Managed',
-    [string]$NStrip = 'G:\ProtonDrive\My files\Development\NStrip.exe',
+    [string]$NStrip = 'G:\Work\Scripts\Games\Assembly Tools\NStrip.exe',
     [string[]]$Assemblies = @(),
     [switch]$SkipGamePass,
     [int]$MinAssemblies = 100

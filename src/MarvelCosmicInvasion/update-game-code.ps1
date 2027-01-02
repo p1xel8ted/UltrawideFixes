@@ -8,7 +8,7 @@
 # Needs ilspycmd: dotnet tool install -g ilspycmd
 
 param(
-    [string]$NStrip = 'G:\ProtonDrive\My files\Development\NStrip.exe',
+    [string]$NStrip = 'G:\Work\Scripts\Games\Assembly Tools\NStrip.exe',
     [string[]]$Decompile = @('Game', 'ParisEngine', 'ParisSerializers')
 )
 
